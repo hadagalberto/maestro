@@ -64,9 +64,18 @@ test('clicar numa skill mostra o detalhe e o botão remover só para user+manage
   const screen = await render(<SkillsPanel onClose={() => {}} />)
   await screen.getByTestId('skill-git-worktrees').click()
   await expect.element(screen.getByTestId('remove-git-worktrees-claude')).toBeVisible()
+  await expect.element(screen.getByTestId('enforcement-git-worktrees-claude')).toHaveTextContent('mecânico (hook)')
 
   await screen.getByTestId('skill-legacy').click()
   await expect.element(screen.getByTestId('skill-detail')).not.toContainHTML('remove-legacy-claude')
+})
+
+test('critério #6: painel mostra o nível de enforcement por CLI no seletor do catálogo', async () => {
+  const screen = await render(<SkillsPanel onClose={() => {}} />)
+  await screen.getByTestId('tab-catalog').click()
+  await expect.element(screen.getByTestId('catalog-target-enforcement')).toHaveTextContent('mecânico (hook)')
+  await screen.getByTestId('catalog-target-cli').selectOptions('codex')
+  await expect.element(screen.getByTestId('catalog-target-enforcement')).toHaveTextContent('deploy-only')
 })
 
 test('botão remover chama skills:uninstall e atualiza a lista', async () => {

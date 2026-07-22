@@ -1,8 +1,17 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { SkillInfo, SkillCli, CatalogSearchResult } from '@shared/ipc'
+import { SKILL_ENFORCEMENT, type SkillEnforcement } from '@shared/skills'
 
 const CLIS: SkillCli[] = ['claude', 'codex', 'gemini']
 const CLI_LABEL: Record<SkillCli, string> = { claude: 'claude', codex: 'codex', gemini: 'gemini' }
+// Critério de sucesso #6 (F5): o painel mostra o nível de enforcement por CLI — claude
+// bloqueia a invocação de skills fora da allowlist (hook mecânico); codex/gemini só
+// restringem o que é instalado, sem bloquear a invocação (deploy-only).
+const ENFORCEMENT_LABEL: Record<SkillEnforcement, string> = {
+  hook: 'mecânico (hook)',
+  'deploy-only': 'deploy-only',
+}
+const enforcementFor = (cli: SkillCli): string => ENFORCEMENT_LABEL[SKILL_ENFORCEMENT[cli]]
 
 function InstalledTab() {
   const [skills, setSkills] = useState<SkillInfo[]>([])
@@ -74,6 +83,13 @@ function InstalledTab() {
                 <div key={`${p.cli}-${p.scope}-${p.path}`} className="flex items-center gap-2 text-[11px] text-zinc-400">
                   <span className="rounded bg-zinc-800 px-1 text-[10px] text-zinc-300">{CLI_LABEL[p.cli]}</span>
                   <span>{p.scope}</span>
+                  <span
+                    data-testid={`enforcement-${selected.id}-${p.cli}`}
+                    className="shrink-0 text-[10px] text-zinc-500"
+                    title="nível de enforcement mecânico deste CLI (F5 critério #6)"
+                  >
+                    {enforcementFor(p.cli)}
+                  </span>
                   <span className="min-w-0 flex-1 truncate text-zinc-600" title={p.path}>{p.path}</span>
                   {p.scope === 'user' && p.managedByMaestro && (
                     <button
@@ -156,6 +172,9 @@ function CatalogTab() {
             <option key={c} value={c}>{CLI_LABEL[c]}</option>
           ))}
         </select>
+        <span data-testid="catalog-target-enforcement" className="shrink-0 text-[10px] text-zinc-500">
+          enforcement: {enforcementFor(targetCli)}
+        </span>
       </div>
       {error && <div className="px-3 py-1 text-[11px] text-red-400">{error}</div>}
       <div className="min-h-0 flex-1 overflow-y-auto" data-testid="catalog-results">

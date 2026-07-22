@@ -41,3 +41,13 @@ export interface CatalogIndex {
 export interface CatalogSearchResult extends CatalogItem {
   installed: SkillCli[]
 }
+
+// Critério de sucesso #6 (F5): nível de enforcement por CLI, para o painel mostrar e a
+// spec documentar (§6/Apêndice) — claude tem hook mecânico (PreToolUse nega a invocação);
+// codex/gemini são deploy-only (só a instalação é restrita; sem bloqueio de invocação).
+// Fonte única também consumida por src/main/skills/cliAdapters.ts.
+export const SKILL_ENFORCEMENT: Record<SkillCli, SkillEnforcement> = {
+  claude: 'hook',
+  codex: 'deploy-only',
+  gemini: 'deploy-only',
+}

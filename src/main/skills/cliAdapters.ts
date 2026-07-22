@@ -4,7 +4,7 @@
 
 import { join } from 'node:path'
 import { cliKind } from '../mcp/inject'
-import type { SkillCli, SkillScope } from '@shared/skills'
+import { SKILL_ENFORCEMENT, type SkillCli, type SkillScope } from '@shared/skills'
 
 export interface SkillDirCtx { home: string; projectRoot: string | null }
 export interface SkillDirSpec {
@@ -28,7 +28,7 @@ const ADAPTERS: Record<SkillCli, CliSkillAdapter> = {
       { scope: 'plugin', dir: ({ home }) => join(home, '.claude', 'plugins'), recursive: true },
     ],
     installDir: (home) => join(home, '.claude', 'skills'),
-    enforcement: 'hook',
+    enforcement: SKILL_ENFORCEMENT.claude,
   },
   codex: {
     cli: 'codex',
@@ -36,7 +36,7 @@ const ADAPTERS: Record<SkillCli, CliSkillAdapter> = {
       { scope: 'user', dir: ({ home }) => join(home, '.codex', 'skills') },
     ],
     installDir: (home) => join(home, '.codex', 'skills'),
-    enforcement: 'deploy-only',
+    enforcement: SKILL_ENFORCEMENT.codex,
   },
   gemini: {
     cli: 'gemini',
@@ -45,7 +45,7 @@ const ADAPTERS: Record<SkillCli, CliSkillAdapter> = {
       { scope: 'user', dir: ({ home }) => join(home, '.gemini', 'skills') },
     ],
     installDir: (home) => join(home, '.gemini', 'skills'),
-    enforcement: 'deploy-only',
+    enforcement: SKILL_ENFORCEMENT.gemini,
   },
 }
 
