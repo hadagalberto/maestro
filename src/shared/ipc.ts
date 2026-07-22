@@ -4,6 +4,7 @@ import type { QueenInfo } from './queen'
 import type { GitStatus, GitResult, PrResult } from './git'
 import type { SearchFileResult, SearchOptions, FileContent } from './files'
 import type { Pin } from './pins'
+import type { Mission, MissionMode, MissionStatus, MissionTask, MissionView } from './missions'
 
 export interface ProjectState {
   currentProject: string | null
@@ -62,6 +63,18 @@ export interface IpcRequest {
   'notes:set': { args: { notes: string }; result: void }
   'notes:append': { args: { chunk: string }; result: void }
   'app:notify': { args: { title: string; body: string; paneId?: string }; result: void }
+  'mission:create': {
+    args: { name: string; mode: MissionMode; intake: string; useWorktree: boolean }
+    result: { ok: true; mission: Mission } | { ok: false; message: string }
+  }
+  'mission:list': { args: undefined; result: MissionView[] }
+  'mission:setStatus': { args: { id: string; status: MissionStatus }; result: MissionView[] }
+  'mission:archive': {
+    args: { id: string; force?: boolean }
+    result: { ok: true; paneIds: string[] } | { ok: false; message: string }
+  }
+  'mission:attachPane': { args: { missionId: string; paneId: string }; result: void }
+  'tasks:list': { args: { missionId?: string }; result: MissionTask[] }
 }
 export type IpcChannel = keyof IpcRequest
 
@@ -87,6 +100,10 @@ export type { QueenInfo } from './queen'
 export type { GitStatus, GitFile, GitResult, PrResult } from './git'
 export type { SearchFileResult, SearchMatch, SearchOptions, FileContent } from './files'
 export type { Pin, PinsData } from './pins'
+export type { Mission, MissionMode, MissionStatus, MissionTask, MissionView, MissionsData } from './missions'
 
 // `pins:changed` is a raw push channel (main -> renderer, no payload) subscribed
 // via a dedicated preload method (api.onPinsChanged) added in a later task.
+//
+// `missions:changed` is a raw push channel (main -> renderer, no payload) subscribed
+// via a dedicated preload method (api.onMissionsChanged) added in a later task.
