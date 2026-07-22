@@ -19,8 +19,10 @@ export function DiscussionView({ id }: { id: string }) {
         <span className="text-sm font-medium">{active.topic}</span>
         <span className="rounded bg-zinc-800 px-1.5 text-[10px] text-zinc-400">{active.templateKind}</span>
         <span className="text-[10px] text-zinc-500">{active.status}</span>
-        {active.status === 'running' && <button onClick={() => window.term.invoke('discussion:abort', { id })} className="ml-auto rounded bg-red-900/50 px-2 text-xs text-red-200">abortar</button>}
-        {active.status === 'awaiting-approval' && <button onClick={() => window.term.invoke('discussion:approve', { id, approve: true })} className="ml-auto rounded bg-amber-600 px-2 text-xs text-white">aprovar</button>}
+        <span className="ml-auto flex items-center gap-2">
+          {active.status === 'awaiting-approval' && <button onClick={() => window.term.invoke('discussion:approve', { id, approve: true })} className="rounded bg-amber-600 px-2 text-xs text-white">aprovar</button>}
+          {(active.status === 'running' || active.status === 'awaiting-approval') && <button onClick={() => window.term.invoke('discussion:abort', { id })} className="rounded bg-red-900/50 px-2 text-xs text-red-200">abortar</button>}
+        </span>
       </div>
       <div className="min-h-0 flex-1 space-y-3 overflow-auto p-3">
         {active.transcript.map((t) => (

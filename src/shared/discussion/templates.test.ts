@@ -31,4 +31,21 @@ describe('buildFlow', () => {
     const flow = buildFlow('custom', assignRoles('custom', ['a', 'b']))
     expect(flow.phases.length).toBeGreaterThanOrEqual(2)
   })
+  it('decision tem gate approval na fase rebut', () => {
+    const flow = buildFlow('decision', assignRoles('decision', ['a', 'b']))
+    expect(flow.phases.find((p) => p.id === 'rebut')!.gate).toBe('approval')
+  })
+  it('dev-squad tem gate approval na fase split', () => {
+    const flow = buildFlow('dev-squad', assignRoles('dev-squad', ['a', 'b']))
+    expect(flow.phases.find((p) => p.id === 'split')!.gate).toBe('approval')
+  })
+  it('demais templates não têm gate', () => {
+    for (const kind of ['brainstorm', 'review', 'plan', 'custom'] as const) {
+      const flow = buildFlow(kind, assignRoles(kind, ['a', 'b']))
+      expect(flow.phases.every((p) => p.gate == null)).toBe(true)
+    }
+    // e nas fases fora do gate de decision/dev-squad também não
+    expect(buildFlow('decision', assignRoles('decision', ['a', 'b'])).phases.filter((p) => p.gate).map((p) => p.id)).toEqual(['rebut'])
+    expect(buildFlow('dev-squad', assignRoles('dev-squad', ['a', 'b'])).phases.filter((p) => p.gate).map((p) => p.id)).toEqual(['split'])
+  })
 })

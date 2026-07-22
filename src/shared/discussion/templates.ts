@@ -40,7 +40,7 @@ export function buildFlow(kind: TemplateKind, _participants: Participant[]): Flo
   switch (kind) {
     case 'decision': return { id: 'decision', kind, ...base, phases: [
       { id: 'diverge', label: 'Posições', speakers: roles('pro', 'con', 'panelist'), template: divergeTpl('State your position on the topic with your strongest arguments.'), mode: 'parallel' },
-      { id: 'rebut', label: 'Réplica', speakers: roles('pro', 'con', 'panelist'), template: rebutTpl(), mode: 'sequential', repeat: { until: 'converged', max: 2 } },
+      { id: 'rebut', label: 'Réplica', speakers: roles('pro', 'con', 'panelist'), template: rebutTpl(), mode: 'sequential', repeat: { until: 'converged', max: 2 }, gate: 'approval' },
       { id: 'decide', label: 'Decisão', speakers: { kind: 'orchestrator' }, template: synthCardTpl('decision'), mode: 'sequential', synthesize: { template: synthCardTpl('decision'), card: 'decision' } },
     ] }
     case 'brainstorm': return { id: 'brainstorm', kind, ...base, phases: [
@@ -57,7 +57,7 @@ export function buildFlow(kind: TemplateKind, _participants: Participant[]): Flo
       { id: 'merge', label: 'Plano', speakers: { kind: 'orchestrator' }, template: synthCardTpl('plan'), mode: 'sequential', synthesize: { template: synthCardTpl('plan'), card: 'plan' } },
     ] }
     case 'dev-squad': return { id: 'dev-squad', kind, ...base, phases: [
-      { id: 'split', label: 'Divisão', speakers: { kind: 'orchestrator' }, template: (ctx) => ({ system: 'You are the orchestrator.', prompt: `Topic: ${ctx.topic}\n\nSplit the work into one task per builder. List tasks clearly.` }), mode: 'sequential' },
+      { id: 'split', label: 'Divisão', speakers: { kind: 'orchestrator' }, template: (ctx) => ({ system: 'You are the orchestrator.', prompt: `Topic: ${ctx.topic}\n\nSplit the work into one task per builder. List tasks clearly.` }), mode: 'sequential', gate: 'approval' },
       { id: 'build', label: 'Construção', speakers: { kind: 'all' }, template: rebutTpl(), mode: 'parallel' },
       { id: 'integrate', label: 'Integração', speakers: { kind: 'orchestrator' }, template: synthCardTpl('status'), mode: 'sequential', synthesize: { template: synthCardTpl('status'), card: 'status' } },
     ] }
