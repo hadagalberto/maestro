@@ -69,3 +69,37 @@ test('telemetria vem marcada por padrão quando settings.telemetry é undefined'
   const screen = await render(<SettingsPanel onClose={() => {}} />)
   await expect.element(screen.getByLabelText('telemetry')).toBeChecked()
 })
+
+// F9 (Config Geral) — LLM padrão do orquestrador + low-gpu + referência de atalhos.
+
+test('salvar orchestratorModel/orchestratorProvider envia ambos no patch', async () => {
+  const screen = await render(<SettingsPanel onClose={() => {}} />)
+  await screen.getByLabelText('orchestratorModel').fill('claude-opus-4')
+  await screen.getByLabelText('orchestratorProvider').fill('anthropic')
+  await screen.getByRole('button', { name: 'salvar' }).click()
+  const call = invoke.mock.calls.find((c) => c[0] === 'config:set')
+  expect(call![1].patch.settings.orchestratorModel).toBe('claude-opus-4')
+  expect(call![1].patch.settings.orchestratorProvider).toBe('anthropic')
+})
+
+test('marcar lowGpu envia lowGpu: true no patch', async () => {
+  const screen = await render(<SettingsPanel onClose={() => {}} />)
+  await screen.getByLabelText('lowGpu').click()
+  await screen.getByRole('button', { name: 'salvar' }).click()
+  const call = invoke.mock.calls.find((c) => c[0] === 'config:set')
+  expect(call![1].patch.settings.lowGpu).toBe(true)
+})
+
+test('lowGpu vem desmarcado por padrão quando settings.lowGpu é undefined', async () => {
+  useSettings.setState({ settings: { ...DEFAULT_CONFIG.settings, lowGpu: undefined } })
+  const screen = await render(<SettingsPanel onClose={() => {}} />)
+  await expect.element(screen.getByLabelText('lowGpu')).not.toBeChecked()
+})
+
+test('referência de atalhos lista os bindings globais reais do App.tsx (onKey)', async () => {
+  const screen = await render(<SettingsPanel onClose={() => {}} />)
+  const list = screen.getByLabelText('shortcuts-reference')
+  await expect.element(list).toHaveTextContent('Ctrl/Cmd+P')
+  await expect.element(list).toHaveTextContent('Ctrl/Cmd+Shift+F')
+  await expect.element(list).toHaveTextContent('Ctrl/Cmd+T')
+})

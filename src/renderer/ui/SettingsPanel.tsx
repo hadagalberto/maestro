@@ -14,6 +14,10 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
   const [registryUrl, setRegistryUrl] = useState(settings.registryUrl ?? '')
   // F7 §4.13: configs antigos (schemaVersion anterior) não têm a chave — default ligado.
   const [telemetry, setTelemetry] = useState(settings.telemetry ?? true)
+  // F9 (Config Geral): LLM padrão do orquestrador + low-gpu — opcionais, sem default (vazio = sem override).
+  const [orchestratorModel, setOrchestratorModel] = useState(settings.orchestratorModel ?? '')
+  const [orchestratorProvider, setOrchestratorProvider] = useState(settings.orchestratorProvider ?? '')
+  const [lowGpu, setLowGpu] = useState(settings.lowGpu ?? false)
 
   async function save() {
     await patch({
@@ -24,9 +28,20 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
       queenPort: clamp(Number(queenPort) || settings.queenPort, 0, 65535),
       registryUrl: registryUrl.trim(),
       telemetry,
+      orchestratorModel: orchestratorModel.trim(),
+      orchestratorProvider: orchestratorProvider.trim(),
+      lowGpu,
     })
     onClose()
   }
+
+  // F9: referência read-only — espelha só os bindings globais REAIS de App.tsx (onKey).
+  // Não listar atalhos inventados; ao adicionar um novo global ali, atualize esta lista.
+  const SHORTCUTS: { keys: string; action: string }[] = [
+    { keys: 'Ctrl/Cmd+P', action: 'buscar arquivo (file finder)' },
+    { keys: 'Ctrl/Cmd+Shift+F', action: 'buscar nos arquivos do projeto' },
+    { keys: 'Ctrl/Cmd+T', action: 'novo terminal (perfil padrão do projeto)' },
+  ]
 
   const row = 'flex items-center gap-2 py-1'
   const lbl = 'w-28 text-xs text-zinc-400'
@@ -82,6 +97,50 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
           />
           <span className="text-[10px] text-zinc-500">custo/tokens por pane</span>
         </div>
+        <div className={row} title="usado quando o maestro (squad) ou agent_invoke não especificam um model">
+          <span className={lbl}>LLM do orquestrador</span>
+          <input
+            aria-label="orchestratorModel"
+            value={orchestratorModel}
+            onChange={(e) => setOrchestratorModel(e.target.value)}
+            placeholder="ex: claude-opus-4"
+            className={inp}
+          />
+          <span className="text-[10px] text-zinc-500">vazio = model do próprio agente</span>
+        </div>
+        <div className={row}>
+          <span className={lbl}>Provider padrão</span>
+          <input
+            aria-label="orchestratorProvider"
+            value={orchestratorProvider}
+            onChange={(e) => setOrchestratorProvider(e.target.value)}
+            placeholder="ex: anthropic"
+            className={inp}
+          />
+        </div>
+        <div className={row} title="desliga o renderer WebGL dos terminais e animações de fundo da UI">
+          <span className={lbl}>Modo low-GPU</span>
+          <input
+            aria-label="lowGpu"
+            type="checkbox"
+            checked={lowGpu}
+            onChange={(e) => setLowGpu(e.target.checked)}
+          />
+          <span className="text-[10px] text-zinc-500">máquinas fracas/sem GPU</span>
+        </div>
+
+        <div className="mt-3 border-t border-zinc-800 pt-2">
+          <div className="mb-1 text-xs font-semibold text-zinc-400">Atalhos</div>
+          <ul aria-label="shortcuts-reference" className="space-y-0.5">
+            {SHORTCUTS.map((s) => (
+              <li key={s.keys} className="flex items-center gap-2 text-[11px] text-zinc-400">
+                <span className="w-32 shrink-0 rounded bg-zinc-800 px-1 py-0.5 text-center font-mono text-zinc-300">{s.keys}</span>
+                <span>{s.action}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+
         <div className="mt-3 flex justify-end gap-2">
           <button onClick={onClose} className="rounded bg-zinc-800 px-2 py-0.5 text-xs text-zinc-300">cancelar</button>
           <button onClick={save} className="rounded bg-sky-600 px-2 py-0.5 text-xs text-white">salvar</button>
