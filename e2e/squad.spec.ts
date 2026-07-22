@@ -1,5 +1,5 @@
 import { test, expect, _electron as electron } from '@playwright/test'
-import { mkdtempSync, copyFileSync } from 'node:fs'
+import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -12,7 +12,28 @@ test('wizard squad → 1 pane maestro no grid + dot da missão na sidebar', asyn
   const userDataDir = mkdtempSync(join(tmpdir(), 'maestro-e2e-'))
   const proj = mkdtempSync(join(tmpdir(), 'maestro-proj-'))
   // maestro.yml com um agente role orchestrator (o maestro) + um executor (o roster)
-  copyFileSync(join(process.cwd(), 'e2e/fixtures/squad/maestro.yml'), join(proj, 'maestro.yml'))
+  // comando por-plataforma p/ o teste rodar tanto em win32 quanto em runners POSIX
+  const cmd = process.platform === 'win32' ? 'powershell.exe' : 'bash'
+  writeFileSync(
+    join(proj, 'maestro.yml'),
+    [
+      'version: 1',
+      'profiles:',
+      '  maestro:',
+      '    name: Maestro',
+      `    command: ${cmd}`,
+      '    args: []',
+      '    role: orchestrator',
+      '    color: "#d29922"',
+      '  coder:',
+      '    name: Coder',
+      `    command: ${cmd}`,
+      '    args: []',
+      '    role: executor',
+      '    color: "#3fb950"',
+      '',
+    ].join('\n'),
+  )
 
   const app = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`] })
   await app.evaluate(async ({ dialog }, dir) => {
