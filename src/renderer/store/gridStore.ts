@@ -1,6 +1,15 @@
 import { create } from 'zustand'
 import type { LayoutKind, PaneConfig } from '@shared/types'
 
+export const LAYOUT_CAPACITY: Record<LayoutKind, number> = { two: 2, three: 3, quad: 4 }
+
+// Nunca REDUZ o layout (fechar panes não encolhe o grid — reduzir surpreende o
+// usuário reorganizando terminais). Acima de 4 panes o teto é 'quad' até F1.
+export function escalateLayout(current: LayoutKind, paneCount: number): LayoutKind {
+  if (paneCount <= LAYOUT_CAPACITY[current]) return current
+  return paneCount <= 3 ? 'three' : 'quad'
+}
+
 interface GridState {
   activeLayout: LayoutKind
   panes: PaneConfig[]
@@ -21,7 +30,10 @@ export const useGrid = create<GridState>((set, get) => ({
   activePaneId: null,
   exited: {},
   setLayout: (activeLayout) => set({ activeLayout }),
-  addPane: (p) => set((s) => ({ panes: [...s.panes, p], activePaneId: p.id })),
+  addPane: (p) => set((s) => ({
+    panes: [...s.panes, p], activePaneId: p.id,
+    activeLayout: escalateLayout(s.activeLayout, s.panes.length + 1),
+  })),
   removePane: (id) => set((s) => ({
     panes: s.panes.filter((x) => x.id !== id),
     activePaneId: s.activePaneId === id ? null : s.activePaneId,
