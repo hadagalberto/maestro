@@ -1,0 +1,151 @@
+import { useEffect, useMemo, useState } from 'react'
+import type { MissionTask, TaskState } from '@shared/missions'
+import { useMissions } from '../store/missionStore'
+
+const COLUMNS: TaskState[] = ['todo', 'doing', 'done']
+
+const COLUMN_LABEL: Record<TaskState, string> = {
+  todo: 'todo',
+  doing: 'doing',
+  done: 'done',
+}
+
+function TaskCard({ task }: { task: MissionTask }) {
+  return (
+    <div
+      data-testid={`task-card-${task.id}`}
+      className="rounded border border-zinc-800 bg-zinc-950/60 px-2 py-1.5"
+    >
+      <div className="truncate text-xs text-zinc-100">{task.titulo}</div>
+      <div className="mt-0.5 truncate text-[10px] text-zinc-500" title={task.autor}>
+        {task.autor}
+      </div>
+    </div>
+  )
+}
+
+/**
+ * Board read-only de tasks (todo/doing/done).
+ * Só os agentes movem os itens via MCP; a UI não muta.
+ */
+export function TasksPanel({ onClose }: { onClose: () => void }) {
+  const missions = useMissions((s) => s.missions)
+  const tasks = useMissions((s) => s.tasks)
+  const activeMissionId = useMissions((s) => s.activeMissionId)
+  const refresh = useMissions((s) => s.refresh)
+
+  // seletor de missão — default = missão ativa
+  const [filterId, setFilterId] = useState<string>(() => activeMissionId ?? '')
+
+  useEffect(() => {
+    void refresh()
+    const off = window.term.onMissionsChanged(() => void refresh())
+    return off
+  }, [refresh])
+
+  // se a ativa mudar e o seletor ainda estiver vazio, adota a ativa
+  useEffect(() => {
+    if (!filterId && activeMissionId) setFilterId(activeMissionId)
+  }, [activeMissionId, filterId])
+
+  const selectable = useMemo(
+    () => missions.filter((m) => m.status !== 'archived'),
+    [missions],
+  )
+
+  const filtered = useMemo(() => {
+    if (!filterId) return []
+    return tasks.filter((t) => t.missionId === filterId)
+  }, [tasks, filterId])
+
+  const byState = useMemo(() => {
+    const map: Record<TaskState, MissionTask[]> = { todo: [], doing: [], done: [] }
+    for (const t of filtered) map[t.estado].push(t)
+    // ordem estável por createdAt
+    for (const k of COLUMNS) {
+      map[k].sort((a, b) => a.createdAt - b.createdAt)
+    }
+    return map
+  }, [filtered])
+
+  return (
+    <div className="absolute inset-0 z-50 flex justify-end bg-black/40" onClick={onClose}>
+      <div
+        className="flex h-full w-[420px] flex-col border-l border-zinc-700 bg-zinc-900 text-sm"
+        onClick={(e) => e.stopPropagation()}
+        data-testid="tasks-panel"
+      >
+        <div className="flex items-center gap-2 border-b border-zinc-800 px-3 py-2">
+          <span className="font-medium">Tasks</span>
+          <button type="button" onClick={onClose} className="ml-auto text-xs text-zinc-400">
+            fechar
+          </button>
+        </div>
+
+        <div className="border-b border-zinc-800 px-3 py-2">
+          <label className="mb-1 block text-[10px] uppercase text-zinc-500" htmlFor="tasks-mission-select">
+            Missão
+          </label>
+          <select
+            id="tasks-mission-select"
+            data-testid="tasks-mission-select"
+            value={filterId}
+            onChange={(e) => setFilterId(e.target.value)}
+            className="w-full rounded bg-zinc-800 px-2 py-1 text-xs text-zinc-200"
+          >
+            <option value="">— selecione —</option>
+            {selectable.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {!filterId ? (
+          <div className="flex flex-1 items-center justify-center px-4 text-xs text-zinc-600">
+            selecione uma missão para ver o placar
+          </div>
+        ) : (
+          <div className="grid min-h-0 flex-1 grid-cols-3 gap-px bg-zinc-800" data-testid="tasks-board">
+            {COLUMNS.map((col) => {
+              const list = byState[col]
+              return (
+                <div
+                  key={col}
+                  data-testid={`tasks-col-${col}`}
+                  data-count={list.length}
+                  className="flex min-h-0 flex-col bg-zinc-900"
+                >
+                  <div className="flex items-center gap-1 border-b border-zinc-800 px-2 py-1.5">
+                    <span className="text-[10px] font-medium uppercase tracking-wide text-zinc-400">
+                      {COLUMN_LABEL[col]}
+                    </span>
+                    <span
+                      data-testid={`tasks-count-${col}`}
+                      className="ml-auto rounded bg-zinc-800 px-1 text-[10px] tabular-nums text-zinc-400"
+                    >
+                      {list.length}
+                    </span>
+                  </div>
+                  <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto p-1.5">
+                    {list.length === 0 && (
+                      <div className="px-1 py-2 text-center text-[10px] text-zinc-700">vazio</div>
+                    )}
+                    {list.map((t) => (
+                      <TaskCard key={t.id} task={t} />
+                    ))}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        )}
+
+        <div className="border-t border-zinc-800 px-3 py-1.5 text-[10px] text-zinc-600">
+          só os agentes movem os itens
+        </div>
+      </div>
+    </div>
+  )
+}
