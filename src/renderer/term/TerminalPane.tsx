@@ -85,7 +85,8 @@ export function TerminalPane({ pane }: { pane: PaneConfig }) {
 
       // pula WebGL sob automação (Playwright seta navigator.webdriver): o renderer DOM
       // deixa o texto do terminal inspecionável no E2E. Sem efeito pro usuário real.
-      if (!navigator.webdriver && canEnableWebgl(pane.id)) {
+      // F9 (Config Geral): settings.lowGpu força o renderer DOM (sem WebGL) em máquinas fracas.
+      if (!st.lowGpu && !navigator.webdriver && canEnableWebgl(pane.id)) {
         try {
           const addon = new WebglAddon()
           addon.onContextLoss(() => { addon.dispose(); webgl = null; releaseWebgl(pane.id) })

@@ -63,6 +63,9 @@ export function App() {
   const [pickerOpen, setPickerOpen] = useState(false)
   const [taskNotify, setTaskNotify] = useState(true)
   const refreshDiscussions = useDiscussions((s) => s.refresh)
+  // F9 (Config Geral): settings.lowGpu marca o root — index.css usa a classe pra matar
+  // animações/transições de fundo em máquinas fracas/sem GPU (TerminalPane cuida do WebGL).
+  const lowGpu = useSettings((s) => s.settings.lowGpu)
 
   useEffect(() => {
     void (async () => {
@@ -125,6 +128,10 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
   useEffect(() => { if (!hydrated.current) return; void window.term.invoke('config:set', { patch: { panes } }) }, [panes])
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('low-gpu', Boolean(lowGpu))
+  }, [lowGpu])
 
   /** Pane a partir do perfil + missão ativa (quando houver). */
   function buildPane(p: Profile, parentId?: string, withMission = true): PaneConfig {

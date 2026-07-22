@@ -1,2 +1,9 @@
 @import "tailwindcss";
 html, body, #root { height: 100%; margin: 0; background: #0d1117; color: #c9d1d9; }
+
+/* F9 (Config Geral) — settings.lowGpu: mata animações/transições de fundo da UI em
+   máquinas fracas/sem GPU (o WebGL do terminal é gateado em TerminalPane.tsx). */
+html.low-gpu, html.low-gpu * {
+  animation: none !important;
+  transition: none !important;
+}
