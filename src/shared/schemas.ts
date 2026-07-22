@@ -54,6 +54,11 @@ const settingsPatchSchema = z.object({
   registryUrl: z.union([z.string().url(), z.literal('')]),
   // F7 §4.13: sem UI de Settings no v1 — configurável via config:set; undefined = ligado.
   telemetry: z.boolean(),
+  // F9 (Config Geral): LLM padrão do orquestrador (maestro + default de model em agent_invoke).
+  orchestratorModel: z.string(),
+  orchestratorProvider: z.string(),
+  // F9: desliga WebGL do terminal + animações de fundo (máquinas fracas/sem GPU).
+  lowGpu: z.boolean(),
 }).partial()
 export const configSet = z.object({
   patch: z.object({

@@ -73,7 +73,18 @@ export interface AppConfig {
   // F7 §4.13: telemetry? opcional de propósito — configs já persistidos (schemaVersion ===
   // CURRENT_SCHEMA) voltam verbatim de ConfigStore.get() sem merge de defaults; leitura
   // sempre com `?? true` (undefined = ligado, só `false` explícito desliga).
-  settings: { fontFamily: string; fontSize: number; scrollback: number; theme: 'system' | 'light' | 'dark'; taskNotify: boolean; queenPort: number; registryUrl?: string; telemetry?: boolean }
+  settings: {
+    fontFamily: string; fontSize: number; scrollback: number; theme: 'system' | 'light' | 'dark'
+    taskNotify: boolean; queenPort: number; registryUrl?: string; telemetry?: boolean
+    // F9 (Config Geral): LLM padrão do orquestrador — default do maestro no MissionWizard
+    // (modo squad) e default de model em agent_invoke quando a invocação não passa um. Ambos
+    // opcionais de propósito — configs antigos não têm a chave (undefined = sem default, usa
+    // o model do próprio agente/perfil).
+    orchestratorModel?: string
+    orchestratorProvider?: string
+    // F9: desliga WebGL nos terminais + animações de fundo da UI (máquinas fracas/sem GPU).
+    lowGpu?: boolean
+  }
   globalProfiles: Record<string, ProfileEntry>
   recentProjects: string[]
   currentProject: string | null

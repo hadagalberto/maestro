@@ -22,4 +22,18 @@ describe('schemas', () => {
   it('config:set rejeita registryUrl inválida e não-vazia', () => {
     expect(configSet.safeParse({ patch: { settings: { registryUrl: 'não é url' } } }).success).toBe(false)
   })
+
+  // F9 (Config Geral): LLM padrão do orquestrador + low-gpu — campos novos, opcionais.
+  it('config:set aceita orchestratorModel/orchestratorProvider', () => {
+    expect(configSet.safeParse({ patch: { settings: { orchestratorModel: 'claude-opus-4', orchestratorProvider: 'anthropic' } } }).success).toBe(true)
+  })
+  it('config:set aceita lowGpu boolean', () => {
+    expect(configSet.safeParse({ patch: { settings: { lowGpu: true } } }).success).toBe(true)
+  })
+  it('config:set rejeita lowGpu não-booleano', () => {
+    expect(configSet.safeParse({ patch: { settings: { lowGpu: 'yes' } } }).success).toBe(false)
+  })
+  it('config:set com settings vazio (todos os campos opcionais) ainda é válido', () => {
+    expect(configSet.safeParse({ patch: { settings: {} } }).success).toBe(true)
+  })
 })
