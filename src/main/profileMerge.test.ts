@@ -24,4 +24,42 @@ describe('mergeProfiles', () => {
     const x = out.find((p) => p.id === 'x')!
     expect(x.name).toBe('x'); expect(x.args).toEqual([])
   })
+  it('toProfile copia role/model/effort/skills do entry', () => {
+    const out = mergeProfiles({}, {
+      scout: {
+        command: 'claude',
+        role: 'scout',
+        model: 'sonnet',
+        effort: 'low',
+        skills: ['web-search', 'read'],
+      },
+    }, {})
+    const s = out.find((p) => p.id === 'scout')!
+    expect(s.role).toBe('scout')
+    expect(s.model).toBe('sonnet')
+    expect(s.effort).toBe('low')
+    expect(s.skills).toEqual(['web-search', 'read'])
+    expect(s.source).toBe('global')
+  })
+  it('campos de agente ausentes ficam undefined (retrocompat)', () => {
+    const out = mergeProfiles({ shell: { command: 'bash' } }, {}, {})
+    const s = out.find((p) => p.id === 'shell')!
+    expect(s.role).toBeUndefined()
+    expect(s.model).toBeUndefined()
+    expect(s.effort).toBeUndefined()
+    expect(s.skills).toBeUndefined()
+  })
+  it('projeto sobrescreve role/model/effort/skills do global', () => {
+    const out = mergeProfiles(
+      {},
+      { agent: { command: 'claude', role: 'executor', model: 'opus', effort: 'high', skills: ['a'] } },
+      { agent: { command: 'claude', role: 'reviewer', model: 'sonnet', effort: 'minimal', skills: ['b', 'c'] } },
+    )
+    const a = out.find((p) => p.id === 'agent')!
+    expect(a.source).toBe('project')
+    expect(a.role).toBe('reviewer')
+    expect(a.model).toBe('sonnet')
+    expect(a.effort).toBe('minimal')
+    expect(a.skills).toEqual(['b', 'c'])
+  })
 })

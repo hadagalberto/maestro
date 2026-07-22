@@ -15,6 +15,10 @@ function toProfile(id: string, e: ProfileEntry, source: Profile['source']): Prof
     disabled: e.disabled,
     autoRestart: e.autoRestart,
     yolo: e.yolo,
+    role: e.role,
+    model: e.model,
+    effort: e.effort,
+    skills: e.skills,
     source,
   }
 }
