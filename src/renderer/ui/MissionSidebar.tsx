@@ -1,0 +1,265 @@
+import { useEffect, useState } from 'react'
+import type { MissionStatus, MissionView } from '@shared/missions'
+import { useMissions } from '../store/missionStore'
+import { useGrid } from '../store/gridStore'
+import { closePaneTree } from '../grid/PaneFrame'
+
+/** Paleta de status de missão (paridade com dots de agente / AgentTreeView). */
+export const missionStatusColor: Record<MissionStatus, string> = {
+  draft: '#71717a',
+  running: '#3fb950',
+  gate: '#d29922',
+  done: '#58a6ff',
+  archived: '#52525b',
+}
+
+const statusLabel: Record<MissionStatus, string> = {
+  draft: 'rascunho',
+  running: 'em execução',
+  gate: 'gate',
+  done: 'concluída',
+  archived: 'arquivada',
+}
+
+type ArchivePrompt = {
+  id: string
+  paneCount: number
+  /** true = segundo modal (worktree sujo / git recusou) */
+  forceMode: boolean
+  message?: string
+}
+
+export function MissionSidebar() {
+  const missions = useMissions((s) => s.missions)
+  const tasks = useMissions((s) => s.tasks)
+  const activeMissionId = useMissions((s) => s.activeMissionId)
+  const setActive = useMissions((s) => s.setActive)
+  const refresh = useMissions((s) => s.refresh)
+
+  const [showArchived, setShowArchived] = useState(false)
+  const [showWizard, setShowWizard] = useState(false)
+  const [menuId, setMenuId] = useState<string | null>(null)
+  const [archivePrompt, setArchivePrompt] = useState<ArchivePrompt | null>(null)
+  const [archiving, setArchiving] = useState(false)
+
+  useEffect(() => {
+    void refresh()
+    const off = window.term.onMissionsChanged(() => void refresh())
+    return off
+  }, [refresh])
+
+  const visible = missions.filter((m) => showArchived || m.status !== 'archived')
+
+  function taskCounts(missionId: string): { done: number; total: number } {
+    const mt = tasks.filter((t) => t.missionId === missionId)
+    return { done: mt.filter((t) => t.estado === 'done').length, total: mt.length }
+  }
+
+  function onSelect(m: MissionView) {
+    setActive(activeMissionId === m.id ? null : m.id)
+    setMenuId(null)
+  }
+
+  function startArchive(m: MissionView) {
+    setMenuId(null)
+    setArchivePrompt({ id: m.id, paneCount: m.paneIds.length, forceMode: false })
+  }
+
+  async function confirmArchive(force?: boolean) {
+    if (!archivePrompt) return
+    setArchiving(true)
+    try {
+      const r = await window.term.invoke('mission:archive', { id: archivePrompt.id, force })
+      if (!r.ok) {
+        setArchivePrompt({
+          id: archivePrompt.id,
+          paneCount: archivePrompt.paneCount,
+          forceMode: true,
+          message: r.message,
+        })
+        return
+      }
+      // Fecha panes da missão (mesmo padrão do modal de troca de projeto / closePaneTree)
+      for (const paneId of r.paneIds) {
+        if (useGrid.getState().panes.some((p) => p.id === paneId)) closePaneTree(paneId)
+      }
+      if (useMissions.getState().activeMissionId === archivePrompt.id) setActive(null)
+      setArchivePrompt(null)
+      void refresh()
+    } finally {
+      setArchiving(false)
+    }
+  }
+
+  return (
+    <div className="shrink-0 border-b border-zinc-800 p-2">
+      <div className="mb-2 flex items-center gap-1">
+        <div className="flex-1 text-xs uppercase tracking-wide text-zinc-500">Missões</div>
+        <button
+          type="button"
+          onClick={() => setShowWizard(true)}
+          className="rounded bg-sky-800/80 px-1.5 py-0.5 text-[10px] text-sky-100 hover:bg-sky-700"
+        >
+          + Nova Missão
+        </button>
+      </div>
+
+      {visible.length === 0 && (
+        <div className="text-xs text-zinc-600">nenhuma missão</div>
+      )}
+
+      <div className="space-y-0.5">
+        {visible.map((m) => {
+          const { done, total } = taskCounts(m.id)
+          const active = activeMissionId === m.id
+          return (
+            <div key={m.id} className="relative">
+              <div
+                role="button"
+                tabIndex={0}
+                onClick={() => onSelect(m)}
+                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(m) } }}
+                className={`flex cursor-pointer items-center gap-1.5 rounded px-1.5 py-1 ${active ? 'bg-zinc-800' : 'hover:bg-zinc-900'}`}
+              >
+                <span
+                  className="h-2 w-2 shrink-0 rounded-full"
+                  style={{ background: missionStatusColor[m.status] }}
+                  title={statusLabel[m.status]}
+                  data-status={m.status}
+                />
+                <span className="min-w-0 flex-1 truncate text-xs">{m.name}</span>
+                {m.worktreePath != null && (
+                  <span
+                    className={`shrink-0 text-[11px] ${m.worktreeMissing ? 'text-red-400' : 'text-zinc-500'}`}
+                    title={m.worktreeMissing ? `worktree ausente: ${m.worktreePath}` : m.worktreePath}
+                    data-testid={`worktree-badge-${m.id}`}
+                  >
+                    ⎇
+                  </span>
+                )}
+                {total > 0 && (
+                  <span className="shrink-0 text-[10px] tabular-nums text-zinc-500" title="tasks done/total">
+                    {done}/{total}
+                  </span>
+                )}
+                {m.status !== 'archived' && (
+                  <button
+                    type="button"
+                    aria-label={`menu ${m.name}`}
+                    onClick={(e) => { e.stopPropagation(); setMenuId(menuId === m.id ? null : m.id) }}
+                    className="shrink-0 px-0.5 text-zinc-600 hover:text-zinc-300"
+                  >
+                    ⋯
+                  </button>
+                )}
+              </div>
+              {menuId === m.id && (
+                <div className="absolute right-0 z-20 mt-0.5 min-w-[7rem] rounded border border-zinc-700 bg-zinc-900 py-0.5 shadow-lg">
+                  <button
+                    type="button"
+                    onClick={(e) => { e.stopPropagation(); startArchive(m) }}
+                    className="block w-full px-2 py-1 text-left text-xs text-zinc-200 hover:bg-zinc-800"
+                  >
+                    Arquivar
+                  </button>
+                </div>
+              )}
+            </div>
+          )
+        })}
+      </div>
+
+      {missions.some((m) => m.status === 'archived') && (
+        <button
+          type="button"
+          onClick={() => setShowArchived((v) => !v)}
+          className="mt-1.5 text-[10px] text-zinc-500 hover:text-zinc-300"
+        >
+          {showArchived ? 'ocultar arquivadas' : 'mostrar arquivadas'}
+        </button>
+      )}
+
+      {/* MissionWizard completo chega na §4.13; o botão já abre o slot. */}
+      {showWizard && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60"
+          data-testid="mission-wizard-slot"
+          onClick={() => setShowWizard(false)}
+        >
+          <div
+            className="w-[420px] rounded-lg border border-zinc-700 bg-zinc-900 p-4 text-sm"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-2 font-semibold">Nova Missão</div>
+            <p className="mb-3 text-xs text-zinc-500">
+              O assistente de criação (modo → intake → worktree) chega na próxima unidade.
+            </p>
+            <div className="flex justify-end">
+              <button type="button" onClick={() => setShowWizard(false)} className="rounded px-3 py-1 text-zinc-400">
+                Fechar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {archivePrompt && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
+          <div className="w-96 rounded border border-zinc-700 bg-zinc-900 p-4 text-sm">
+            {archivePrompt.forceMode ? (
+              <>
+                <div className="mb-2 font-semibold">Não foi possível remover o worktree</div>
+                <div className="mb-3 text-xs text-zinc-400">
+                  {archivePrompt.message ?? 'O worktree tem mudanças locais. Forçar a remoção?'}
+                </div>
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    disabled={archiving}
+                    onClick={() => setArchivePrompt(null)}
+                    className="rounded bg-zinc-800 px-2 py-0.5 text-zinc-200"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={archiving}
+                    onClick={() => void confirmArchive(true)}
+                    className="rounded bg-red-700 px-2 py-0.5 text-white"
+                  >
+                    Forçar
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="mb-2 font-semibold">Arquivar missão?</div>
+                <div className="mb-3 text-xs text-zinc-400">
+                  Remove o worktree e fecha {archivePrompt.paneCount} terminal(is) da missão.
+                </div>
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    disabled={archiving}
+                    onClick={() => setArchivePrompt(null)}
+                    className="rounded bg-zinc-800 px-2 py-0.5 text-zinc-200"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={archiving}
+                    onClick={() => void confirmArchive(false)}
+                    className="rounded bg-red-700 px-2 py-0.5 text-white"
+                  >
+                    Arquivar
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

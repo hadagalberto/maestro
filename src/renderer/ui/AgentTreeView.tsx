@@ -34,11 +34,13 @@ export function AgentTreeView() {
     )
   }
 
+  // Chrome da sidebar (aside/width/borda) fica em Sidebar.tsx, que compõe
+  // MissionSidebar + AgentTreeView (§4.12).
   return (
-    <aside className="w-56 shrink-0 overflow-auto border-r border-zinc-800 p-2 text-sm">
+    <div className="p-2 text-sm">
       <div className="mb-2 text-xs uppercase tracking-wide text-zinc-500">Agentes</div>
       {panes.length === 0 && <div className="text-xs text-zinc-600">nenhum terminal</div>}
       {childrenOf(undefined).map((p) => row(p, 0))}
-    </aside>
+    </div>
   )
 }
