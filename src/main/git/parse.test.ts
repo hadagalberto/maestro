@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { parsePorcelain, parseBranchLine, parseNumstat } from './parse'
+import { parsePorcelain, parseBranchLine, parseNumstat, parseWorktreeList } from './parse'
 
 describe('parseBranchLine', () => {
   it('com upstream + ahead/behind', () => {
@@ -42,4 +42,54 @@ describe('parsePorcelain', () => {
     expect(r.files).toHaveLength(1)
     expect(r.files[0]).toMatchObject({ path: 'new.ts', status: 'renamed', staged: true })
   })
+})
+
+describe('parseWorktreeList', () => {
+  it('porcelain com 2 worktrees', () => {
+    const out = [
+      'worktree /repos/app',
+      'HEAD abc123',
+      'branch refs/heads/main',
+      '',
+      'worktree /repos/app-worktrees/fix-1a2b3c4d',
+      'HEAD def456',
+      'branch refs/heads/maestro/fix-1a2b3c4d',
+      '',
+    ].join('\n')
+    expect(parseWorktreeList(out)).toEqual([
+      { path: '/repos/app', branch: 'main', head: 'abc123' },
+      {
+        path: '/repos/app-worktrees/fix-1a2b3c4d',
+        branch: 'maestro/fix-1a2b3c4d',
+        head: 'def456',
+      },
+    ])
+  })
+
+  it('detached → branch null', () => {
+    const out = [
+      'worktree /repos/app',
+      'HEAD abc123',
+      'detached',
+      '',
+    ].join('\n')
+    expect(parseWorktreeList(out)).toEqual([
+      { path: '/repos/app', branch: null, head: 'abc123' },
+    ])
+  })
+
+  it('locked é ignorado no shape (path/branch/head ok)', () => {
+    const out = [
+      'worktree /repos/wt',
+      'HEAD deadbeef',
+      'branch refs/heads/feature',
+      'locked reason here',
+      '',
+    ].join('\n')
+    expect(parseWorktreeList(out)).toEqual([
+      { path: '/repos/wt', branch: 'feature', head: 'deadbeef' },
+    ])
+  })
+
+  it('vazio', () => expect(parseWorktreeList('')).toEqual([]))
 })

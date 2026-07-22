@@ -51,3 +51,36 @@ export function parsePorcelain(z: string): { branch: BranchInfo; files: Porcelai
   }
   return { branch, files }
 }
+
+/** Entrada de `git worktree list --porcelain`. */
+export interface WorktreeInfo { path: string; branch: string | null; head: string | null }
+
+/** Parseia saída de `git worktree list --porcelain` (blocos separados por linha em branco). */
+export function parseWorktreeList(out: string): WorktreeInfo[] {
+  const blocks = out.replace(/\r\n/g, '\n').split(/\n\n+/)
+  const result: WorktreeInfo[] = []
+  for (const block of blocks) {
+    const lines = block.split('\n').map((l) => l.trimEnd()).filter((l) => l.length > 0)
+    if (lines.length === 0) continue
+    let path: string | null = null
+    let branch: string | null = null
+    let head: string | null = null
+    let detached = false
+    for (const line of lines) {
+      if (line.startsWith('worktree ')) path = line.slice('worktree '.length)
+      else if (line.startsWith('HEAD ')) head = line.slice('HEAD '.length)
+      else if (line.startsWith('branch ')) {
+        const ref = line.slice('branch '.length)
+        branch = ref.startsWith('refs/heads/') ? ref.slice('refs/heads/'.length) : ref
+      } else if (line === 'detached') {
+        detached = true
+        branch = null
+      }
+      // locked / prunable / bare: ignorados no shape v1
+    }
+    if (path == null) continue
+    if (detached) branch = null
+    result.push({ path, branch, head })
+  }
+  return result
+}
