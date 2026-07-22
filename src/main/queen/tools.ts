@@ -235,7 +235,7 @@ export function registerQueenTools(mcp: McpServer, deps: QueenToolDeps, caller: 
 
   reg('memory_read', {
     title: 'Memory read',
-    description: 'Read durable facts from the shared project memory; filter by free-text query and/or tags',
+    description: 'Read durable facts from the shared project memory; filter by free-text query and/or tags. Returns at most `limit` facts (default 20, max 50) — pass a higher limit or filters to see more.',
     inputSchema: {
       query: z.string().optional(),
       tags: z.array(z.string()).optional(),
