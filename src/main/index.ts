@@ -41,6 +41,7 @@ import { adapterFor, cliFromCommand } from './skills/cliAdapters'
 import { RegistryClient, DEFAULT_REGISTRY_URL } from './catalog/registryClient'
 import { CatalogStore } from './catalog/catalogStore'
 import type { SkillCli, SkillInfo, CatalogSearchResult } from '@shared/skills'
+import { TelemetryService } from './telemetry/telemetryService'
 
 const DEV_URL = process.env['ELECTRON_RENDERER_URL'] ?? 'http://localhost:5173'
 const scrollbackStore = new ScrollbackStore(join(app.getPath('userData'), 'scrollback'))
@@ -79,6 +80,13 @@ const emitMemoryChanged = () => { if (win && !win.webContents.isDestroyed()) win
 const emitMissionsChanged = () => { if (win && !win.webContents.isDestroyed()) win.webContents.send('missions:changed') }
 const emitHandoffsChanged = () => { if (win && !win.webContents.isDestroyed()) win.webContents.send('handoffs:changed') }
 const emitSkillsChanged = () => { if (win && !win.webContents.isDestroyed()) win.webContents.send('skills:changed') }
+
+// F7 — telemetria de custo/tokens por pane (poll único de 2s; feature-flag settings.telemetry).
+const telemetry = new TelemetryService({
+  // `?? true`: configs já gravados não passam por migrate() e não têm a chave (ver §4.13)
+  enabled: () => config.get().settings.telemetry ?? true,
+  emit: (snap) => { if (win && !win.webContents.isDestroyed()) win.webContents.send('telemetry:changed', snap) },
+})
 
 // F5 — skills instaladas + catálogo (marketplace OSS).
 const skillScanner = new SkillScanner({ home: homedir(), projectRoot: () => config.get().currentProject })
@@ -187,7 +195,9 @@ function skillsUninstall(id: string, cli: SkillCli): SkillInfo[] {
 const handoffs = new HandoffStore()
 const wake = new WakeWriter({ write: (id, d) => ptyHost.write(id, d), isRunning: (id) => agentTree.get(id)?.status === 'running' })
 const briefing = new BriefingInjector({ write: (id, d) => ptyHost.write(id, d) })
-ptyHost.onData = (id) => briefing.noteData(id)
+// F7 §4.11: tap de output já existia (F4, alimenta o BriefingInjector) — telemetry.paneOutput
+// pendura no mesmo tap em vez de um handler próprio no PtyHostBridge (só há 1 slot onData).
+ptyHost.onData = (id, data) => { briefing.noteData(id); telemetry.paneOutput(id, Buffer.byteLength(data, 'utf8')) }
 ptyHost.onExit = (id, code) => {
   const node = agentTree.get(id)
   const r = agentTree.markExited(id, code)
@@ -195,6 +205,9 @@ ptyHost.onExit = (id, code) => {
     mailbox.send({ from: 'system', to: r.parentId, text: `agent ${id} exited (code ${code})` })
     maybeNotify('Maestro — agente concluiu', `${node?.name ?? id} (code ${code})`)
   }
+  // pane que morreu congela o valor até o pty:kill correspondente (auto-restart reabre
+  // via paneOpened idempotente); ver TelemetryService.paneClosed/paneOpened.
+  telemetry.paneClosed(id)
 }
 const bridge = new RendererBridge(() => win?.webContents ?? null)
 // SquadRuntime depende do bridge (kill do worker) — construído após ele.
@@ -387,16 +400,23 @@ app.whenReady().then(async () => {
     },
     skillsAugment: skillsAugmentImpl,
     emitSkillsChanged,
+    // --- F7 ---
+    telemetry: {
+      paneOpened: (p) => telemetry.paneOpened(p),
+      paneClosed: (id) => telemetry.paneClosed(id),
+      get: () => telemetry.snapshot(),
+    },
   })
   Menu.setApplicationMenu(null)
   createWindow()
   openProjectFromArgs(process.argv, process.cwd())
   setupAutoUpdate()
+  telemetry.start()
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow() })
 })
 
 app.on('before-quit', () => {
-  squad.dispose(); briefing.dispose(); wake.dispose()
+  squad.dispose(); briefing.dispose(); wake.dispose(); telemetry.stop()
   ptyHost.dispose(); project.stop(); discussion.abortAll(); void queen?.close()
   try { rmSync(join(app.getPath('userData'), 'queen.json'), { force: true }) } catch { /* ignore */ }
   try { rmSync(join(app.getPath('userData'), 'mcp-maestro.json'), { force: true }) } catch { /* ignore */ }

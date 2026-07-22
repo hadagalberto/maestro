@@ -69,7 +69,10 @@ export interface TrustConfig { trustedFolders: string[]; deniedFolders: string[]
 export interface AppConfig {
   schemaVersion: number
   panes: PaneConfig[]
-  settings: { fontFamily: string; fontSize: number; scrollback: number; theme: 'system' | 'light' | 'dark'; taskNotify: boolean; queenPort: number; registryUrl?: string }
+  // F7 §4.13: telemetry? opcional de propósito — configs já persistidos (schemaVersion ===
+  // CURRENT_SCHEMA) voltam verbatim de ConfigStore.get() sem merge de defaults; leitura
+  // sempre com `?? true` (undefined = ligado, só `false` explícito desliga).
+  settings: { fontFamily: string; fontSize: number; scrollback: number; theme: 'system' | 'light' | 'dark'; taskNotify: boolean; queenPort: number; registryUrl?: string; telemetry?: boolean }
   globalProfiles: Record<string, ProfileEntry>
   recentProjects: string[]
   currentProject: string | null
@@ -80,7 +83,7 @@ export interface AppConfig {
 export const DEFAULT_CONFIG: AppConfig = {
   schemaVersion: 3,
   panes: [],
-  settings: { fontFamily: 'JetBrains Mono, monospace', fontSize: 13, scrollback: 5000, theme: 'system', taskNotify: true, queenPort: 4517 },
+  settings: { fontFamily: 'JetBrains Mono, monospace', fontSize: 13, scrollback: 5000, theme: 'system', taskNotify: true, queenPort: 4517, telemetry: true },
   globalProfiles: {},
   recentProjects: [],
   currentProject: null,

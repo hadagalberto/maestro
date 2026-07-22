@@ -7,6 +7,7 @@ import type { Pin } from './pins'
 import type { MemoryFact } from './memory'
 import type { Mission, MissionMode, MissionStatus, MissionTask, MissionView, MissionRosterEntry } from './missions'
 import type { SkillInfo, SkillCli, CatalogSearchResult } from './skills'
+import type { TelemetrySnapshot } from './telemetry'
 
 export interface ProjectState {
   currentProject: string | null
@@ -92,6 +93,8 @@ export interface IpcRequest {
   'catalog:search': { args: { query: string; cli?: SkillCli }; result: { items: CatalogSearchResult[]; stale: boolean } }
   'catalog:install': { args: { id: string; cli: SkillCli }; result: { ok: boolean; message?: string; skills: SkillInfo[] } }
   'catalog:refresh': { args: undefined; result: { ok: boolean; stale: boolean } }
+  // F7 §4.12 — hidratação inicial; atualizações ao vivo chegam pelo push 'telemetry:changed'.
+  'telemetry:get': { args: undefined; result: TelemetrySnapshot }
 }
 export type IpcChannel = keyof IpcRequest
 
@@ -121,8 +124,11 @@ export type { MemoryFact, MemoryData } from './memory'
 export type { Mission, MissionMode, MissionStatus, MissionTask, MissionView, MissionsData } from './missions'
 export type { Handoff, HandoffFrom } from './queen'
 export type { SkillInfo, SkillCli, SkillScope, SkillPresence, CatalogItem, CatalogIndex, CatalogSearchResult } from './skills'
+export type { TelemetrySource, PaneTelemetry, TelemetrySnapshot } from './telemetry'
 
 // `pins:changed` / `missions:changed` / `handoffs:changed` / `skills:changed` /
 // `memory:changed` are raw push channels (main -> renderer, no payload) subscribed via
 // dedicated preload methods (onPinsChanged / onMissionsChanged / onHandoffsChanged /
 // onSkillsChanged / onMemoryChanged) — same pattern as `pins:changed`.
+// `telemetry:changed` (F7) segue o MESMO padrão raw-push, mas COM payload (TelemetrySnapshot)
+// — subscrito via preload.onTelemetryChanged, análogo a onDiscussionEvent (também com payload).

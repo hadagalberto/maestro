@@ -56,6 +56,12 @@ const api = {
     ipcRenderer.on('memory:changed', h)
     return () => ipcRenderer.removeListener('memory:changed', h)
   },
+  // F7 §4.15 — mesmo padrão de onPinsChanged, mas com payload (TelemetrySnapshot).
+  onTelemetryChanged(cb: (snap: import('@shared/telemetry').TelemetrySnapshot) => void): () => void {
+    const h = (_e: Electron.IpcRendererEvent, snap: import('@shared/telemetry').TelemetrySnapshot) => cb(snap)
+    ipcRenderer.on('telemetry:changed', h)
+    return () => ipcRenderer.removeListener('telemetry:changed', h)
+  },
 }
 
 contextBridge.exposeInMainWorld('term', api)

@@ -23,6 +23,7 @@ import type { HandoffStore } from './queen/handoffStore'
 import type { WakeWriter } from './queen/wake'
 import type { BriefingInjector } from './queen/briefing'
 import type { SkillInfo, SkillCli, CatalogSearchResult } from '@shared/skills'
+import type { TelemetrySnapshot } from '@shared/telemetry'
 
 export interface RouterDeps {
   config: ConfigStore
@@ -66,6 +67,8 @@ export interface RouterDeps {
   // paneId = a.id do pty:create (allowedSkills de missão, F2/F4).
   skillsAugment: (command: string, profileId: string | undefined, paneId: string) => { args: string[]; env: Record<string, string> }
   emitSkillsChanged: () => void
+  // --- F7 (telemetria de custo/tokens) ---
+  telemetry: { paneOpened: (p: { id: string; command: string; cwd: string }) => void; paneClosed: (id: string) => void; get: () => TelemetrySnapshot }
 }
 
 type Handler<C extends IpcChannel> = (args: IpcRequest[C]['args'], e: IpcMainInvokeEvent) => IpcRequest[C]['result'] | Promise<IpcRequest[C]['result']>
@@ -95,6 +98,7 @@ export function registerIpc(deps: RouterDeps): void {
       : a
     deps.ptyHost.spawn(spawn)
     deps.agentTree.open({ id: a.id, name: a.name ?? a.command, command: a.command, parentId: a.parentId, role: a.role })
+    deps.telemetry.paneOpened({ id: a.id, command: a.command, cwd: a.cwd })
   })
   handle('pty:write', (a) => { deps.ptyHost.write(a.id, a.data) })
   handle('pty:resize', (a) => { deps.ptyHost.resize(a.id, a.cols, a.rows) })
@@ -108,6 +112,7 @@ export function registerIpc(deps: RouterDeps): void {
     if (!a.keepScrollback) deps.scrollback.delete?.(a.id)
     deps.missions.detachPane(a.id)
     deps.emitMissionsChanged()
+    deps.telemetry.paneClosed(a.id)
   })
   handle('config:get', () => deps.config.get())
   handle('config:set', (a) => { deps.config.set(a.patch) })
@@ -294,6 +299,9 @@ export function registerIpc(deps: RouterDeps): void {
     return r
   })
   handle('catalog:refresh', () => deps.catalog.refresh())
+
+  // F7 §4.12 — hidratação inicial do renderer (atualizações ao vivo via 'telemetry:changed').
+  handle('telemetry:get', () => deps.telemetry.get())
 }
 
 export function makeSenderGuard(devUrl: string, isPackaged: boolean) {

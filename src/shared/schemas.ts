@@ -51,6 +51,8 @@ const settingsPatchSchema = z.object({
   queenPort: z.number().int().min(0).max(65535),
   // F5 §4.15: fork/mirror do maestro-registry. '' = "voltar ao default" (tratado no main).
   registryUrl: z.union([z.string().url(), z.literal('')]),
+  // F7 §4.13: sem UI de Settings no v1 — configurável via config:set; undefined = ligado.
+  telemetry: z.boolean(),
 }).partial()
 export const configSet = z.object({
   patch: z.object({

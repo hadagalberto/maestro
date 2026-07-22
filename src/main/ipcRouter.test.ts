@@ -116,6 +116,7 @@ function makeDeps(opts?: {
       install: opts?.catalog?.install ?? vi.fn(async () => ({ ok: true, skills: [] })),
       refresh: opts?.catalog?.refresh ?? vi.fn(async () => ({ ok: true, stale: false })),
     },
+    telemetry: { paneOpened: vi.fn(), paneClosed: vi.fn(), get: vi.fn(() => ({})) },
   } as unknown as RouterDeps
   return { deps, kill, spawn, open, close, del, emitMissionsChanged, mcpAugment, skillsAugment, emitSkillsChanged, missions, worktrees }
 }
@@ -312,6 +313,28 @@ describe('ipcRouter pty:kill (keepScrollback)', () => {
     handlers.get('pty:kill')!({}, { id: 'pane-old' })
     // root corrente é B, mas o pane da missão de A foi removido
     expect(missions.get('/proj/a', ma.id)!.paneIds).toEqual([])
+  })
+})
+
+describe('ipcRouter telemetry:* (F7 §4.12)', () => {
+  it('pty:create chama telemetry.paneOpened(id, command, cwd)', async () => {
+    const { deps } = makeDeps()
+    registerIpc(deps)
+    await invoke('pty:create', { ...ptyCreateBase })
+    expect(deps.telemetry.paneOpened).toHaveBeenCalledWith({ id: 'pane-1', command: 'claude', cwd: '/proj/a' })
+  })
+  it('pty:kill chama telemetry.paneClosed(id) (idempotente com hibernação)', () => {
+    const { deps } = makeDeps()
+    registerIpc(deps)
+    handlers.get('pty:kill')!({}, { id: 'pane-1', keepScrollback: true })
+    expect(deps.telemetry.paneClosed).toHaveBeenCalledWith('pane-1')
+  })
+  it('telemetry:get devolve o snapshot do service', async () => {
+    const { deps } = makeDeps()
+    ;(deps.telemetry.get as ReturnType<typeof vi.fn>).mockReturnValue({ 'pane-1': { paneId: 'pane-1', source: 'estimate' } })
+    registerIpc(deps)
+    const snap = await invoke('telemetry:get', undefined)
+    expect(snap).toEqual({ 'pane-1': { paneId: 'pane-1', source: 'estimate' } })
   })
 })
 
