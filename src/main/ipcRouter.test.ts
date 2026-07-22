@@ -46,6 +46,7 @@ function makeDeps(opts?: {
   skillsAugment?: ReturnType<typeof vi.fn>
   skills?: { scan?: ReturnType<typeof vi.fn>; uninstall?: ReturnType<typeof vi.fn> }
   catalog?: { search?: ReturnType<typeof vi.fn>; install?: ReturnType<typeof vi.fn>; refresh?: ReturnType<typeof vi.fn> }
+  inventory?: ReturnType<typeof vi.fn>
 }): {
   deps: RouterDeps
   kill: ReturnType<typeof vi.fn>
@@ -131,6 +132,7 @@ function makeDeps(opts?: {
     },
     emitRecipesChanged: vi.fn(),
     emitCronChanged: vi.fn(),
+    inventory: opts?.inventory ?? vi.fn(() => []),
   } as unknown as RouterDeps
   return { deps, kill, spawn, open, close, del, emitMissionsChanged, mcpAugment, skillsAugment, emitSkillsChanged, missions, worktrees }
 }
@@ -599,5 +601,16 @@ describe('ipcRouter recipes:* / cron:* (F8 §4.10)', () => {
     expect(deps.cron.fire).toHaveBeenCalledWith('j1')
     expect(r).toEqual({ at: 1, ok: true })
     expect(deps.emitCronChanged).not.toHaveBeenCalled()
+  })
+})
+
+describe('ipcRouter catalog:inventory (Catálogos READ-ONLY)', () => {
+  it('delega ao inventory(kind) com o kind pedido', async () => {
+    const inventory = vi.fn(() => [{ kind: 'mcp', name: 'brave', cli: ['claude'], scope: 'user' }])
+    const { deps } = makeDeps({ inventory })
+    registerIpc(deps)
+    const r = await invoke('catalog:inventory', { kind: 'mcps' })
+    expect(inventory).toHaveBeenCalledWith('mcps')
+    expect(r).toEqual([{ kind: 'mcp', name: 'brave', cli: ['claude'], scope: 'user' }])
   })
 })

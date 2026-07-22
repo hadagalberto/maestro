@@ -26,6 +26,7 @@ import type { SkillInfo, SkillCli, CatalogSearchResult } from '@shared/skills'
 import type { TelemetrySnapshot } from '@shared/telemetry'
 import type { RecipesStore } from './recipes/recipesStore'
 import type { CronService } from './cron/cronService'
+import type { InventoryKind, InventoryItem } from '@shared/inventory'
 
 export interface RouterDeps {
   config: ConfigStore
@@ -78,6 +79,8 @@ export interface RouterDeps {
   cron: CronService
   emitRecipesChanged: () => void
   emitCronChanged: () => void
+  // --- Catálogos READ-ONLY (MCPs/Hooks/Rules/Tools/Plugins por CLI) ---
+  inventory: (kind: InventoryKind) => InventoryItem[]
 }
 
 type Handler<C extends IpcChannel> = (args: IpcRequest[C]['args'], e: IpcMainInvokeEvent) => IpcRequest[C]['result'] | Promise<IpcRequest[C]['result']>
@@ -322,6 +325,9 @@ export function registerIpc(deps: RouterDeps): void {
   handle('cron:delete', (a) => { deps.cron.delete(a.id); deps.emitCronChanged(); return deps.cron.list() })
   handle('cron:setEnabled', (a) => { deps.cron.setEnabled(a.id, a.enabled); deps.emitCronChanged(); return deps.cron.list() })
   handle('cron:runNow', (a) => deps.cron.fire(a.id))
+
+  // Catálogos READ-ONLY — sem emit de changed (nunca muta nada, relê o FS a cada chamada).
+  handle('catalog:inventory', (a) => deps.inventory(a.kind))
 }
 
 export function makeSenderGuard(devUrl: string, isPackaged: boolean) {

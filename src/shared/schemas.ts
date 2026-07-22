@@ -286,6 +286,9 @@ export const catalogIndexSchema = z.object({
   items: z.array(catalogItemSchema),
 })
 
+// Catálogos READ-ONLY — validação do kind pedido (evita ler fora do inventário conhecido).
+export const catalogInventoryArgs = z.object({ kind: z.enum(['mcps', 'hooks', 'rules', 'tools', 'plugins']) })
+
 export const schemaByChannel = {
   'pty:create': ptyCreate,
   'pty:write': ptyWrite,
@@ -340,4 +343,5 @@ export const schemaByChannel = {
   'cron:delete': cronIdArgs,
   'cron:setEnabled': cronEnableArgs,
   'cron:runNow': cronIdArgs,
+  'catalog:inventory': catalogInventoryArgs,
 } as const

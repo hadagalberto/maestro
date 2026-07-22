@@ -9,6 +9,7 @@ import type { Mission, MissionMode, MissionStatus, MissionTask, MissionView, Mis
 import type { SkillInfo, SkillCli, CatalogSearchResult } from './skills'
 import type { TelemetrySnapshot } from './telemetry'
 import type { Recipe, RecipeInput, CronJob, CronAction, CronRun } from './recipes'
+import type { InventoryKind, InventoryItem } from './inventory'
 
 export interface ProjectState {
   currentProject: string | null
@@ -105,6 +106,9 @@ export interface IpcRequest {
   'cron:delete':    { args: { id: string }; result: CronJob[] }
   'cron:setEnabled':{ args: { id: string; enabled: boolean }; result: CronJob[] }
   'cron:runNow':    { args: { id: string }; result: CronRun }
+  // Catálogos READ-ONLY (molde CATALOG do Overclock) — inventário por CLI de MCPs/Hooks/
+  // Rules/Tools/Plugins. Sem mutação: só leitura do FS local, nunca instala/edita.
+  'catalog:inventory': { args: { kind: InventoryKind }; result: InventoryItem[] }
 }
 export type IpcChannel = keyof IpcRequest
 
@@ -136,6 +140,7 @@ export type { Handoff, HandoffFrom } from './queen'
 export type { SkillInfo, SkillCli, SkillScope, SkillPresence, CatalogItem, CatalogIndex, CatalogSearchResult } from './skills'
 export type { TelemetrySource, PaneTelemetry, TelemetrySnapshot } from './telemetry'
 export type { Recipe, RecipeInput, RecipeRosterEntry, RecipeIntakeField, RecipeGate, CronJob, CronAction, CronRun, CronSkipReason, MissionStartInput } from './recipes'
+export type { InventoryKind, InventoryItem, McpItem, HookItem, RuleItem, RuleEntry, ToolItem, PluginItem } from './inventory'
 
 // `pins:changed` / `missions:changed` / `handoffs:changed` / `skills:changed` /
 // `memory:changed` are raw push channels (main -> renderer, no payload) subscribed via

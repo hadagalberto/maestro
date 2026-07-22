@@ -47,6 +47,8 @@ import { CronStore } from './cron/cronStore'
 import { NodeCronDriver } from './cron/cronDriver'
 import { CronService } from './cron/cronService'
 import { MissionRunner } from './missions/missionRunner'
+import { readInventory } from './catalog/inventory'
+import type { InventoryKind } from '@shared/inventory'
 
 const DEV_URL = process.env['ELECTRON_RENDERER_URL'] ?? 'http://localhost:5173'
 const scrollbackStore = new ScrollbackStore(join(app.getPath('userData'), 'scrollback'))
@@ -457,6 +459,8 @@ app.whenReady().then(async () => {
     cron: cronService,
     emitRecipesChanged,
     emitCronChanged,
+    // --- Catálogos READ-ONLY (MCPs/Hooks/Rules/Tools/Plugins por CLI) ---
+    inventory: (kind: InventoryKind) => readInventory(kind, { home: homedir(), projectRoot: () => config.get().currentProject }),
   })
   Menu.setApplicationMenu(null)
   createWindow()
