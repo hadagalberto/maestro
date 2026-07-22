@@ -15,7 +15,8 @@ import type { WakeWriter } from './wake'
 import type { BriefingInjector } from './briefing'
 import type { QueenCaller } from '@shared/queen'
 import { toolsForRole } from '@shared/agents'
-import { effortSchema, handoffPayloadSchema } from '@shared/schemas'
+import { effortSchema, handoffPayloadSchema, skillCliSchema } from '@shared/schemas'
+import type { SkillCli, CatalogSearchResult } from '@shared/skills'
 
 export interface QueenToolDeps {
   discussionRunner: { start(a: { topic: string; templateKind: Discussion['templateKind']; orchestratorProfileId: string; participantProfileIds: string[]; autonomous: boolean }): Promise<{ id: string }> }
@@ -49,6 +50,11 @@ export interface QueenToolDeps {
   resolveAgent: (name: string, missionId: string | null) => { profileId: string; agentName: string } | null
   /** push 'handoffs:changed' (padrão pins:changed). */
   onHandoffsChanged: () => void
+  // --- F5 (skills + catálogo) ---
+  catalog: {
+    search: (query: string, cli?: SkillCli) => Promise<CatalogSearchResult[]>
+    install: (id: string, cli: SkillCli) => Promise<{ path: string }>
+  }
 }
 
 type ToolResult = { content: { type: 'text'; text: string }[]; isError?: boolean }
@@ -434,6 +440,24 @@ export function registerQueenTools(mcp: McpServer, deps: QueenToolDeps, caller: 
     projectRoot: deps.currentProject() ?? undefined,
     limit: a.limit as number | undefined,
   })))
+
+  // --- F5 §4.11 skills / catálogo (marketplace OSS) ---
+
+  reg('catalog_search', {
+    title: 'Search skill catalog',
+    description: 'Busca skills no maestro-registry (marketplace OSS)',
+    inputSchema: { query: z.string(), cli: skillCliSchema.optional() },
+  }, async (a) => json(await deps.catalog.search(a.query as string, a.cli as SkillCli | undefined)))
+
+  reg('catalog_install', {
+    title: 'Install skill from catalog',
+    description: 'Instala uma skill do maestro-registry no CLI alvo',
+    inputSchema: { id: z.string(), cli: skillCliSchema.optional() },
+  }, async (a) => {
+    if (!trusted()) return trustErr() // mesmo gate de spawn_terminal (tools.ts:36-37)
+    const r = await deps.catalog.install(a.id as string, (a.cli as SkillCli) ?? 'claude')
+    return json(r)
+  })
 
   return handlers
 }

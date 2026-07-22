@@ -51,6 +51,7 @@ function deps(over: Partial<Parameters<typeof registerQueenTools>[1]> = {}) {
     missionOf: () => null,
     resolveAgent: (name: string) => ({ profileId: name, agentName: name }),
     onHandoffsChanged: vi.fn(),
+    catalog: { search: vi.fn().mockResolvedValue([]), install: vi.fn().mockResolvedValue({ path: '/skills/x' }) },
     ...over,
   } as Parameters<typeof registerQueenTools>[1]
 }
@@ -58,16 +59,18 @@ function deps(over: Partial<Parameters<typeof registerQueenTools>[1]> = {}) {
 // helper: find a registered tool's handler via the McpServer internal registry by calling listTools through a connected client is heavy;
 // instead registerQueenTools returns a map of name->handler for direct unit testing.
 describe('registerQueenTools', () => {
-  it('registra as 31 tools e devolve o mapa de handlers (sem identidade: sem agent_invoke)', () => {
+  it('registra as 33 tools e devolve o mapa de handlers (sem identidade: sem agent_invoke)', () => {
     const mcp = new McpServer({ name: 't', version: '1' })
     const handlers = registerQueenTools(mcp, deps())
-    // 29 (F0-F3) + handoff_submit + handoff_list; agent_invoke só p/ orquestrador identificado
-    expect(Object.keys(handlers).length).toBe(31)
+    // 31 (F0-F4) + catalog_search + catalog_install; agent_invoke só p/ orquestrador identificado
+    expect(Object.keys(handlers).length).toBe(33)
     expect(handlers['notify']).toBeTypeOf('function')
     expect(handlers['mission_create']).toBeTypeOf('function')
     expect(handlers['task_list']).toBeTypeOf('function')
     expect(handlers['handoff_submit']).toBeTypeOf('function')
     expect(handlers['handoff_list']).toBeTypeOf('function')
+    expect(handlers['catalog_search']).toBeTypeOf('function')
+    expect(handlers['catalog_install']).toBeTypeOf('function')
     expect(handlers['agent_invoke']).toBeUndefined()
   })
   it('notify chama deps.notify e retorna texto', async () => {
@@ -282,13 +285,13 @@ describe('registerQueenTools', () => {
   it('sem tid registra toolset completo (retrocompat) — sem agent_invoke', () => {
     const mcp = new McpServer({ name: 't', version: '1' })
     const handlers = registerQueenTools(mcp, deps())
-    expect(Object.keys(handlers).length).toBe(31)
+    expect(Object.keys(handlers).length).toBe(33)
     expect(handlers['spawn_terminal']).toBeTypeOf('function')
     expect(handlers['task_create']).toBeTypeOf('function')
     expect(handlers['agent_invoke']).toBeUndefined()
   })
 
-  it('orchestrator registra spawn_terminal, mission_* e agent_invoke; executor não', () => {
+  it('orchestrator registra spawn_terminal, mission_*, catalog_install e agent_invoke; executor não tem spawn/mission', () => {
     const roleOf = vi.fn((id: string) => (id === 'orch' ? 'orchestrator' as const : 'executor' as const))
     const hasTerminal = vi.fn(() => true)
     const paneRole = (id: string) => (id === 'orch' ? 'orchestrator' as const : 'executor' as const)
@@ -301,9 +304,11 @@ describe('registerQueenTools', () => {
     expect(orch['mission_create']).toBeTypeOf('function')
     expect(orch['mission_set_status']).toBeTypeOf('function')
     expect(orch['list_terminals']).toBeTypeOf('function')
+    expect(orch['catalog_search']).toBeTypeOf('function')
+    expect(orch['catalog_install']).toBeTypeOf('function')
     expect(orch['agent_invoke']).toBeTypeOf('function')
-    // orchestrator: 31 da matriz + agent_invoke (fora da matriz, gated por identidade) = 32
-    expect(Object.keys(orch).length).toBe(32)
+    // orchestrator: 33 da matriz (está em todos os grupos) + agent_invoke (fora da matriz) = 34
+    expect(Object.keys(orch).length).toBe(34)
 
     const exec = registerQueenTools(new McpServer({ name: 't', version: '1' }), deps({ roleOf, hasTerminal, paneRole }), { terminalId: 'exec' })
     expect(exec['spawn_terminal']).toBeUndefined()
@@ -319,6 +324,8 @@ describe('registerQueenTools', () => {
     expect(exec['task_list']).toBeTypeOf('function')
     expect(exec['handoff_submit']).toBeTypeOf('function')
     expect(exec['handoff_list']).toBeTypeOf('function')
+    expect(exec['catalog_search']).toBeTypeOf('function')
+    expect(exec['catalog_install']).toBeTypeOf('function')
   })
 
   it('nó vivo sem role → toolset completo (retrocompat, critério 4) — sem agent_invoke', () => {
@@ -327,7 +334,7 @@ describe('registerQueenTools', () => {
       deps({ roleOf: () => undefined, hasTerminal: () => true }),
       { terminalId: 'legacy-pane' },
     )
-    expect(Object.keys(handlers).length).toBe(31)
+    expect(Object.keys(handlers).length).toBe(33)
     expect(handlers['spawn_terminal']).toBeTypeOf('function')
     expect(handlers['agent_invoke']).toBeUndefined()
   })
@@ -338,7 +345,7 @@ describe('registerQueenTools', () => {
       deps({ roleOf: () => undefined, hasTerminal: () => false }),
       { terminalId: 'ghost-tid' },
     )
-    // scout: leitura + mensageria + handoff_*; sem spawn/kill/write/create_pin/task_create/task_update
+    // scout: leitura + mensageria + handoff_* + catalog_search; sem spawn/kill/write/create_pin/task_create/task_update/catalog_install
     expect(handlers['list_terminals']).toBeTypeOf('function')
     expect(handlers['read_terminal']).toBeTypeOf('function')
     expect(handlers['send_message']).toBeTypeOf('function')
@@ -347,16 +354,18 @@ describe('registerQueenTools', () => {
     expect(handlers['get_notes']).toBeTypeOf('function')
     expect(handlers['handoff_submit']).toBeTypeOf('function')
     expect(handlers['handoff_list']).toBeTypeOf('function')
+    expect(handlers['catalog_search']).toBeTypeOf('function')
     expect(handlers['spawn_terminal']).toBeUndefined()
     expect(handlers['write_terminal']).toBeUndefined()
     expect(handlers['create_pin']).toBeUndefined()
     expect(handlers['task_create']).toBeUndefined()
     expect(handlers['task_update']).toBeUndefined()
     expect(handlers['set_notes']).toBeUndefined()
+    expect(handlers['catalog_install']).toBeUndefined()
     expect(handlers['agent_invoke']).toBeUndefined()
   })
 
-  it('reviewer tem create_pin/append_notes/task_update mas não spawn nem set_notes', () => {
+  it('reviewer tem create_pin/append_notes/task_update/catalog_search mas não spawn/set_notes/catalog_install', () => {
     const handlers = registerQueenTools(
       new McpServer({ name: 't', version: '1' }),
       deps({ roleOf: () => 'reviewer', hasTerminal: () => true }),
@@ -365,9 +374,11 @@ describe('registerQueenTools', () => {
     expect(handlers['create_pin']).toBeTypeOf('function')
     expect(handlers['append_notes']).toBeTypeOf('function')
     expect(handlers['task_update']).toBeTypeOf('function')
+    expect(handlers['catalog_search']).toBeTypeOf('function')
     expect(handlers['spawn_terminal']).toBeUndefined()
     expect(handlers['set_notes']).toBeUndefined()
     expect(handlers['delete_pin']).toBeUndefined()
+    expect(handlers['catalog_install']).toBeUndefined()
   })
 
   it('spawn_terminal repassa model/effort ao bridge', async () => {
@@ -544,6 +555,48 @@ describe('registerQueenTools', () => {
     const r = await handlers['handoff_submit']({ status: 'done', summary: 'x'.repeat(25), artifacts: [{ description: 'y' }] })
     expect(r.isError).toBe(true)
     expect(r.content[0].text).toMatch(/nenhum orquestrador/)
+  })
+
+  // --- F5 §4.11 catalog_search / catalog_install ---
+
+  it('catalog_search chama deps.catalog.search e devolve os itens', async () => {
+    const search = vi.fn().mockResolvedValue([{ id: 'git-worktrees', name: 'Git Worktrees' }])
+    const mcp = new McpServer({ name: 't', version: '1' })
+    const d = deps({ catalog: { search, install: vi.fn() } })
+    const handlers = registerQueenTools(mcp, d)
+    const r = await handlers['catalog_search']({ query: 'git', cli: 'claude' })
+    expect(search).toHaveBeenCalledWith('git', 'claude')
+    expect(JSON.parse(r.content[0].text)).toEqual([{ id: 'git-worktrees', name: 'Git Worktrees' }])
+  })
+
+  it('catalog_install bloqueia em projeto não confiável', async () => {
+    const install = vi.fn()
+    const mcp = new McpServer({ name: 't', version: '1' })
+    const d = deps({ currentProject: () => '/proj', isTrusted: () => false, catalog: { search: vi.fn(), install } })
+    const handlers = registerQueenTools(mcp, d)
+    const r = await handlers['catalog_install']({ id: 'git-worktrees' })
+    expect(r.isError).toBe(true)
+    expect(install).not.toHaveBeenCalled()
+  })
+
+  it('catalog_install confiável chama deps.catalog.install com cli default claude', async () => {
+    const install = vi.fn().mockResolvedValue({ path: '/skills/git-worktrees' })
+    const mcp = new McpServer({ name: 't', version: '1' })
+    const d = deps({ currentProject: () => '/proj', isTrusted: () => true, catalog: { search: vi.fn(), install } })
+    const handlers = registerQueenTools(mcp, d)
+    const r = await handlers['catalog_install']({ id: 'git-worktrees' })
+    expect(install).toHaveBeenCalledWith('git-worktrees', 'claude')
+    expect(r.isError).toBeFalsy()
+    expect(JSON.parse(r.content[0].text)).toEqual({ path: '/skills/git-worktrees' })
+  })
+
+  it('catalog_install repassa o cli explícito', async () => {
+    const install = vi.fn().mockResolvedValue({ path: '/x' })
+    const mcp = new McpServer({ name: 't', version: '1' })
+    const d = deps({ currentProject: () => '/proj', isTrusted: () => true, catalog: { search: vi.fn(), install } })
+    const handlers = registerQueenTools(mcp, d)
+    await handlers['catalog_install']({ id: 'foo', cli: 'codex' })
+    expect(install).toHaveBeenCalledWith('foo', 'codex')
   })
 
   it('handoff_list retorna as entregas do projeto (MRU)', async () => {

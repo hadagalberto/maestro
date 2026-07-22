@@ -70,6 +70,11 @@ export const ROLE_TOOL_MATRIX: Readonly<Record<string, readonly AgentRole[]>> = 
   handoff_submit: ALL_ROLES,
   handoff_list: ALL_ROLES,
 
+  // skills/catálogo (F5) — busca é leitura (todos); instalar escreve arquivos no CLI
+  // alvo (mutação pesada, mesma classe de update_pin/set_notes — sem scout/reviewer).
+  catalog_search: ALL_ROLES,
+  catalog_install: ORCH_EXEC,
+
   // mutações leves — sem scout
   create_pin: NO_SCOUT,
   set_pin_done: NO_SCOUT,

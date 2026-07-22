@@ -145,6 +145,7 @@ describe('matriz × registerQueenTools', () => {
       missionOf: () => null,
       resolveAgent: () => null,
       onHandoffsChanged: vi.fn(),
+      catalog: { search: vi.fn().mockResolvedValue([]), install: vi.fn().mockResolvedValue({ path: '/x' }) },
     })
     const registered = new Set(Object.keys(handlers))
     for (const name of matrixToolNames()) {

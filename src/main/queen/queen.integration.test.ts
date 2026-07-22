@@ -48,6 +48,7 @@ function deps(notify = vi.fn()) {
     missionOf: () => null,
     resolveAgent: (name: string) => ({ profileId: name, agentName: name }),
     onHandoffsChanged: vi.fn(),
+    catalog: { search: vi.fn().mockResolvedValue([]), install: vi.fn().mockResolvedValue({ path: '/x' }) },
   }
 }
 
@@ -67,8 +68,8 @@ describe('Queen integration (real MCP client)', () => {
       const { client, transport } = await connect(h.url, 'tok')
       const tools = await client.listTools()
       expect(tools.tools.map((t) => t.name)).toContain('notify')
-      // 29 (F0-F3) + handoff_submit + handoff_list; agent_invoke só p/ orquestrador identificado
-      expect(tools.tools.length).toBe(31)
+      // 31 (F0-F4) + catalog_search + catalog_install; agent_invoke só p/ orquestrador identificado
+      expect(tools.tools.length).toBe(33)
 
       await client.callTool({ name: 'notify', arguments: { title: 'T', body: 'B' } })
       expect(notify).toHaveBeenCalledWith('T', 'B')
@@ -123,9 +124,9 @@ describe('Queen integration (real MCP client)', () => {
       expect(fullNames).toContain('spawn_terminal')
       expect(fullNames).toContain('handoff_submit')
       expect(fullNames).not.toContain('agent_invoke')
-      expect(fullNames.length).toBe(31)
+      expect(fullNames.length).toBe(33)
 
-      // sessão B: token por-pane de nó scout → só matriz scout (+ handoff_*)
+      // sessão B: token por-pane de nó scout → só matriz scout (+ handoff_* + catalog_search)
       const scout = await connect(h.url, paneToken('tok', 'scout-pane'))
       const scoutNames = (await scout.client.listTools()).tools.map((t) => t.name)
       expect(scoutNames).toContain('list_terminals')
@@ -133,12 +134,14 @@ describe('Queen integration (real MCP client)', () => {
       expect(scoutNames).toContain('task_list')
       expect(scoutNames).toContain('handoff_submit')
       expect(scoutNames).toContain('handoff_list')
+      expect(scoutNames).toContain('catalog_search')
       expect(scoutNames).not.toContain('spawn_terminal')
       expect(scoutNames).not.toContain('write_terminal')
       expect(scoutNames).not.toContain('create_pin')
       expect(scoutNames).not.toContain('task_create')
+      expect(scoutNames).not.toContain('catalog_install')
       expect(scoutNames).not.toContain('agent_invoke')
-      expect(scoutNames.length).toBe(16)
+      expect(scoutNames.length).toBe(17)
 
       const r = await scout.client.callTool({ name: 'spawn_terminal', arguments: { profileId: 'claude' } })
       expect(r.isError).toBe(true)
