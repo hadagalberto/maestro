@@ -41,6 +41,11 @@ const api = {
     ipcRenderer.on('missions:changed', h)
     return () => ipcRenderer.removeListener('missions:changed', h)
   },
+  onHandoffsChanged(cb: () => void): () => void {
+    const h = () => cb()
+    ipcRenderer.on('handoffs:changed', h)
+    return () => ipcRenderer.removeListener('handoffs:changed', h)
+  },
 }
 
 contextBridge.exposeInMainWorld('term', api)

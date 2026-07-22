@@ -1,6 +1,6 @@
 import type { AppConfig, PaneConfig, Profile, ConfigProblem, ProfileEntry, ConfigPatch, AgentRole } from './types'
 import type { Discussion, DiscussionEvent, TemplateKind } from './discussion/types'
-import type { QueenInfo } from './queen'
+import type { QueenInfo, Handoff } from './queen'
 import type { GitStatus, GitResult, PrResult } from './git'
 import type { SearchFileResult, SearchOptions, FileContent } from './files'
 import type { Pin } from './pins'
@@ -74,7 +74,13 @@ export interface IpcRequest {
     result: { ok: true; paneIds: string[] } | { ok: false; message: string }
   }
   'mission:attachPane': { args: { missionId: string; paneId: string }; result: void }
+  // F4 §4.11 — decisão humana do gate; acorda o maestro via wake com o veredito.
+  'mission:gate': { args: { id: string; approve: boolean; note?: string }; result: void }
+  // F4 §4.12 — injeta preâmbulo/intake no PTY do maestro após o spawn (wizard squad).
+  'mission:injectBriefing': { args: { paneId: string; briefing: string }; result: void }
   'tasks:list': { args: { missionId?: string }; result: MissionTask[] }
+  // F4 — feed de handoffs no TasksPanel.
+  'handoffs:list': { args: { missionId?: string; limit?: number }; result: Handoff[] }
 }
 export type IpcChannel = keyof IpcRequest
 
@@ -101,6 +107,8 @@ export type { GitStatus, GitFile, GitResult, PrResult } from './git'
 export type { SearchFileResult, SearchMatch, SearchOptions, FileContent } from './files'
 export type { Pin, PinsData } from './pins'
 export type { Mission, MissionMode, MissionStatus, MissionTask, MissionView, MissionsData } from './missions'
+export type { Handoff, HandoffFrom } from './queen'
 
-// `pins:changed` / `missions:changed` are raw push channels (main -> renderer, no
-// payload) subscribed via dedicated preload methods (onPinsChanged / onMissionsChanged).
+// `pins:changed` / `missions:changed` / `handoffs:changed` are raw push channels
+// (main -> renderer, no payload) subscribed via dedicated preload methods
+// (onPinsChanged / onMissionsChanged / onHandoffsChanged).

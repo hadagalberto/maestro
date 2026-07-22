@@ -18,6 +18,9 @@ import type { FileService } from './files/fileService'
 import type { PinsStore } from './pins/pinsStore'
 import type { MissionStore } from './missions/missionStore'
 import type { WorktreeService } from './git/worktreeService'
+import type { HandoffStore } from './queen/handoffStore'
+import type { WakeWriter } from './queen/wake'
+import type { BriefingInjector } from './queen/briefing'
 
 export interface RouterDeps {
   config: ConfigStore
@@ -37,6 +40,11 @@ export interface RouterDeps {
   missions: MissionStore
   worktrees: WorktreeService
   emitMissionsChanged: () => void
+  // --- F4 ---
+  handoffs: HandoffStore
+  wake: Pick<WakeWriter, 'wake'>
+  briefing: Pick<BriefingInjector, 'inject'>
+  emitHandoffsChanged: () => void
   currentProjectRoot: () => string | null
   suggestProfile: () => { command: string; args: string[]; stdin?: boolean } | null   // AI cmd+args for commit suggestion
   notifyTask: (title: string, body: string) => void                  // OS notification (gated in main)
@@ -217,9 +225,37 @@ export function registerIpc(deps: RouterDeps): void {
     deps.emitMissionsChanged()
   })
 
+  // F4 §4.11 — decisão humana do gate. Aprova → running + wake "prossiga"; rejeita →
+  // mantém em gate + wake com a nota. Acorda o pane orquestrador da missão.
+  handle('mission:gate', (a) => {
+    const r = root()
+    if (!r) throw new Error('nenhum projeto aberto')
+    const m = deps.missions.get(r, a.id)
+    if (!m) throw new Error('missão não encontrada')
+    if (m.status !== 'gate') throw new Error('missão não está aguardando gate')
+    const orchId = m.paneIds.find((id) => deps.agentTree.roleOf(id) === 'orchestrator') ?? m.paneIds[0]
+    if (a.approve) {
+      deps.missions.setStatus(r, a.id, 'running')
+      if (orchId) deps.wake.wake(orchId, '[maestro] gate aprovado — prossiga.')
+    } else {
+      // mantém 'gate'; o maestro ajusta e propõe novo gate
+      const note = (a.note ?? '').trim()
+      if (orchId) deps.wake.wake(orchId, `[maestro] gate rejeitado${note ? `: ${note}` : ''} — ajuste e proponha novo gate.`)
+    }
+    deps.emitMissionsChanged()
+  })
+
+  // F4 §4.12 — injeta preâmbulo/intake no PTY do maestro spawnado pelo wizard.
+  handle('mission:injectBriefing', (a) => { deps.briefing.inject(a.paneId, a.briefing) })
+
   handle('tasks:list', (a) => {
     const r = root()
     return r ? deps.missions.listTasks(r, a.missionId) : []
+  })
+
+  handle('handoffs:list', (a) => {
+    const r = root()
+    return deps.handoffs.list({ projectRoot: r ?? undefined, missionId: a.missionId, limit: a.limit })
   })
 }
 

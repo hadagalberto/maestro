@@ -79,6 +79,10 @@ function makeDeps(opts?: {
     missions,
     worktrees,
     emitMissionsChanged,
+    handoffs: { list: vi.fn(() => []), add: vi.fn(), get: vi.fn() },
+    wake: { wake: vi.fn() },
+    briefing: { inject: vi.fn() },
+    emitHandoffsChanged: vi.fn(),
     currentProjectRoot: () => root ?? null,
     // stubs mínimos para canais que o registerIpc registra mas não usamos nos testes
     config: { get: () => ({ trust: [] }) },

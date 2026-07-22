@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import type {
   Mission,
   MissionMode,
+  MissionRosterEntry,
   MissionStatus,
   MissionTask,
   MissionsData,
@@ -43,7 +44,7 @@ export class MissionStore {
 
   create(
     root: string,
-    a: { id?: string; name: string; mode: MissionMode; intake: string; worktreePath?: string },
+    a: { id?: string; name: string; mode: MissionMode; intake: string; worktreePath?: string; roster?: MissionRosterEntry[] },
   ): Mission {
     const d = this.data(root)
     let missions = [...d.missions]
@@ -73,16 +74,20 @@ export class MissionStore {
       paneIds: [],
       worktreePath: a.worktreePath,
       createdAt: Date.now(),
+      ...(a.roster && a.roster.length ? { roster: a.roster } : {}),
     }
     this.save(root, { ...d, missions: [...missions, mission] })
     return mission
   }
 
-  setStatus(root: string, id: string, status: MissionStatus): Mission | null {
+  /** Ao entrar em 'gate' grava o motivo; ao sair de 'gate' limpa gateReason. */
+  setStatus(root: string, id: string, status: MissionStatus, reason?: string): Mission | null {
     const d = this.data(root)
     const idx = d.missions.findIndex((m) => m.id === id)
     if (idx < 0) return null
-    const updated: Mission = { ...d.missions[idx], status }
+    const prev = d.missions[idx]
+    const gateReason = status === 'gate' ? (reason ?? prev.gateReason) : undefined
+    const updated: Mission = { ...prev, status, gateReason }
     const missions = d.missions.map((m, i) => (i === idx ? updated : m))
     this.save(root, { ...d, missions })
     return updated

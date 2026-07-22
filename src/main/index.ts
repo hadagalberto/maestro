@@ -17,6 +17,10 @@ import { RendererBridge } from './queen/rendererBridge'
 import { Mailbox } from './queen/mailbox'
 import { AgentTree } from './queen/agentTree'
 import { QueenStore } from './queen/queenStore'
+import { HandoffStore } from './queen/handoffStore'
+import { SquadRuntime } from './queen/squadRuntime'
+import { WakeWriter } from './queen/wake'
+import { BriefingInjector } from './queen/briefing'
 import { GitService } from './git/gitService'
 import { FileService } from './files/fileService'
 import { PinsStore } from './pins/pinsStore'
@@ -61,6 +65,12 @@ const missions = new MissionStore()
 const worktrees = new WorktreeService()
 const emitPinsChanged = () => { if (win && !win.webContents.isDestroyed()) win.webContents.send('pins:changed') }
 const emitMissionsChanged = () => { if (win && !win.webContents.isDestroyed()) win.webContents.send('missions:changed') }
+const emitHandoffsChanged = () => { if (win && !win.webContents.isDestroyed()) win.webContents.send('handoffs:changed') }
+// F4 (squad mode): estado vivo + entregas duráveis + wake event-driven + injeção de briefing.
+const handoffs = new HandoffStore()
+const wake = new WakeWriter({ write: (id, d) => ptyHost.write(id, d), isRunning: (id) => agentTree.get(id)?.status === 'running' })
+const briefing = new BriefingInjector({ write: (id, d) => ptyHost.write(id, d) })
+ptyHost.onData = (id) => briefing.noteData(id)
 ptyHost.onExit = (id, code) => {
   const node = agentTree.get(id)
   const r = agentTree.markExited(id, code)
@@ -70,6 +80,8 @@ ptyHost.onExit = (id, code) => {
   }
 }
 const bridge = new RendererBridge(() => win?.webContents ?? null)
+// SquadRuntime depende do bridge (kill do worker) — construído após ele.
+const squad = new SquadRuntime({ kill: async (id) => { try { await bridge.request('terminals.kill', { id }) } catch { /* pane já fechado */ } } })
 let queen: QueenHandle | null = null
 let mcpConfigPath: string | null = null
 function queenInfo(): QueenInfo {
@@ -165,6 +177,34 @@ app.whenReady().then(async () => {
     onMissionsChanged: emitMissionsChanged,
     roleOf: (id) => agentTree.roleOf(id),
     hasTerminal: (id) => agentTree.get(id) !== undefined,
+    // --- F4 ---
+    handoffs,
+    squad,
+    wake,
+    briefing,
+    paneRole: (id) => agentTree.roleOf(id) ?? null,
+    missionOf: (id) => {
+      const root = config.get().currentProject
+      if (!root) return null
+      return missions.list(root).find((m) => m.paneIds.includes(id))?.id ?? null
+    },
+    resolveAgent: (name, missionId) => {
+      const root = config.get().currentProject
+      const entries = project.effectiveEntries()
+      // roster da missão vence o catálogo
+      if (missionId && root) {
+        const m = missions.get(root, missionId)
+        const rosterEntry = m?.roster?.find((r) => r.agent === name)
+        if (rosterEntry && entries[rosterEntry.profileId]) {
+          return { profileId: rosterEntry.profileId, agentName: name }
+        }
+      }
+      // fallback catálogo: casa por id, senão por nome do agente
+      if (entries[name]) return { profileId: name, agentName: entries[name].name ?? name }
+      const byName = Object.entries(entries).find(([id, e]) => (e.name ?? id) === name)
+      return byName ? { profileId: byName[0], agentName: byName[1].name ?? byName[0] } : null
+    },
+    onHandoffsChanged: emitHandoffsChanged,
   }, new QueenAuth(config.getOrCreateQueenToken()), { port: config.get().settings.queenPort })
   // publish url+token for agents/users (the panel references this file)
   try {
@@ -191,6 +231,10 @@ app.whenReady().then(async () => {
     missions,
     worktrees,
     emitMissionsChanged,
+    handoffs,
+    wake,
+    briefing,
+    emitHandoffsChanged,
     currentProjectRoot: () => config.get().currentProject,
     suggestProfile: () => {
       const entries = project.effectiveEntries()
@@ -212,6 +256,7 @@ app.whenReady().then(async () => {
 })
 
 app.on('before-quit', () => {
+  squad.dispose(); briefing.dispose(); wake.dispose()
   ptyHost.dispose(); project.stop(); discussion.abortAll(); void queen?.close()
   try { rmSync(join(app.getPath('userData'), 'queen.json'), { force: true }) } catch { /* ignore */ }
   try { rmSync(join(app.getPath('userData'), 'mcp-maestro.json'), { force: true }) } catch { /* ignore */ }

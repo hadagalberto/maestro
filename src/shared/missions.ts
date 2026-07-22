@@ -1,5 +1,14 @@
+import type { AgentRole } from './types'
+
 export type MissionMode = 'free' | 'squad'
 export type MissionStatus = 'draft' | 'running' | 'gate' | 'done' | 'archived'
+
+/** Entrada do roster de uma missão squad (F4 §4.12) — nome do agente + perfil + role. */
+export interface MissionRosterEntry {
+  agent: string       // nome invocável via agent_invoke
+  profileId: string
+  role: AgentRole
+}
 
 export interface Mission {
   id: string            // randomUUID
@@ -10,6 +19,8 @@ export interface Mission {
   paneIds: string[]
   worktreePath?: string // ausente = missão na pasta do projeto
   createdAt: number
+  roster?: MissionRosterEntry[]   // F4 — squad: agentes invocáveis pelo maestro
+  gateReason?: string             // F4 — motivo do último gate solicitado pelo maestro
 }
 
 // visão computada (não persistida) devolvida por mission:list
