@@ -4,7 +4,6 @@ import { Toolbar } from './ui/Toolbar'
 import { ProjectBar } from './ui/ProjectBar'
 import { RestrictedBanner } from './ui/RestrictedBanner'
 import { MaestroProblems } from './ui/MaestroProblems'
-import { GlobalProfiles } from './ui/GlobalProfiles'
 import { DiscussionsButton } from './ui/DiscussionsButton'
 import { NewDiscussionModal } from './ui/NewDiscussionModal'
 import { DiscussionList } from './ui/DiscussionList'
@@ -38,7 +37,6 @@ export function App() {
   const autoStarted = useRef<Set<string>>(new Set())
   const prevProject = useRef<string | null>(null)
   const [switchPrompt, setSwitchPrompt] = useState<{ oldIds: string[] } | null>(null)
-  const [showGlobals, setShowGlobals] = useState(false)
   const [showModal, setShowModal] = useState(false)
   const [openId, setOpenId] = useState<string | null>(null)
   const [showDiscussions, setShowDiscussions] = useState(false)
@@ -167,8 +165,6 @@ export function App() {
         {showDiscussions && <DiscussionList onOpen={(id) => setOpenId(id)} />}
       </div>
       {openId && <button onClick={() => setOpenId(null)} className="absolute bottom-2 right-2 z-40 rounded bg-zinc-800 px-2 py-0.5 text-[10px] text-zinc-300">← terminais</button>}
-      <button onClick={() => setShowGlobals(true)} className="absolute bottom-2 left-2 z-40 rounded bg-zinc-800 px-2 py-0.5 text-[10px] text-zinc-400">perfis globais</button>
-      {showGlobals && <GlobalProfiles onClose={() => setShowGlobals(false)} />}
       {showModal && <NewDiscussionModal onClose={() => setShowModal(false)} onStarted={(id) => { setShowModal(false); setShowDiscussions(true); setOpenId(id); void refreshDiscussions() }} />}
       {showQueen && <QueenPanel onClose={() => setShowQueen(false)} />}
       {showGit && <GitPanel onClose={() => setShowGit(false)} />}

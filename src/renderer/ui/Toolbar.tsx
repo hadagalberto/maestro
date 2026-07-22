@@ -1,5 +1,7 @@
+import { useState } from 'react'
 import { useProject } from '../store/projectStore'
 import { ProfilePicker } from './ProfilePicker'
+import { AgentCatalog } from './AgentCatalog'
 import type { Profile } from '@shared/ipc'
 
 export function Toolbar({ onPickProfile, pickerOpen, setPickerOpen }: {
@@ -10,8 +12,15 @@ export function Toolbar({ onPickProfile, pickerOpen, setPickerOpen }: {
   const profiles = useProject((s) => s.profiles)
   const defaultProfileId = useProject((s) => s.defaultProfile)
   const def = defaultProfileId ? profiles.find((p) => p.id === defaultProfileId) ?? null : null
+  const [showCatalog, setShowCatalog] = useState(false)
   return (
     <div className="relative flex items-center gap-2 border-b border-zinc-800 px-3 py-1.5">
+      <button
+        onClick={() => setShowCatalog(true)}
+        className="rounded bg-zinc-800 px-2 py-0.5 text-xs text-zinc-200"
+      >
+        Agentes
+      </button>
       {def ? (
         <span className="ml-auto flex items-center gap-1">
           <button onClick={() => onPickProfile(def)} title={`abrir terminal padrão do projeto (${def.command})`}
@@ -23,6 +32,7 @@ export function Toolbar({ onPickProfile, pickerOpen, setPickerOpen }: {
         <button onClick={() => setPickerOpen(!pickerOpen)} className="ml-auto rounded bg-zinc-800 px-2 py-0.5 text-xs text-zinc-200">+ terminal</button>
       )}
       {pickerOpen && <ProfilePicker onPick={(p) => { setPickerOpen(false); onPickProfile(p) }} onClose={() => setPickerOpen(false)} />}
+      {showCatalog && <AgentCatalog onClose={() => setShowCatalog(false)} />}
     </div>
   )
 }
