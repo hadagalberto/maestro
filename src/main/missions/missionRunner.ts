@@ -1,0 +1,124 @@
+// F8 §3/4.8 — MissionRunner: componente NOVO desta fase. Nem a F2 nem a F4 têm um
+// caminho main-process que crie E inicie uma missão de ponta a ponta (na F2 a criação é
+// renderer-driven — wizard → mission:create, status só vira 'running' no attach de pane
+// feito pelo renderer; na F4 o spawn do maestro passa pelo wizard/terminals.spawn via
+// RendererBridge). O cron precisa disparar sem intervenção do usuário (janela minimizada,
+// mas o renderer segue vivo) — este runner cobre esse caminho.
+import { randomUUID } from 'node:crypto'
+import { basename } from 'node:path'
+import type { MissionStore } from './missionStore'
+import type { WorktreeService } from '../git/worktreeService'
+import type { RendererBridge } from '../queen/rendererBridge'
+import type { BriefingInjector } from '../queen/briefing'
+import type { MissionRosterEntry } from '@shared/missions'
+import type { MissionStartInput, RecipeRosterEntry } from '@shared/recipes'
+import type { ProfileEntry } from '@shared/types'
+
+export interface MissionRunnerDeps {
+  missions: Pick<MissionStore, 'create' | 'attachPane'>
+  worktrees: Pick<WorktreeService, 'add'>
+  currentProject: () => string | null
+  effectiveEntries: () => Record<string, ProfileEntry>
+  bridge: Pick<RendererBridge, 'request'>
+  briefing: Pick<BriefingInjector, 'inject'>
+}
+
+/**
+ * Resolve profileId de um roster entry contra o catálogo efetivo: profileId direto (se
+ * existir), senão profileHint por id, senão por basename do command (mesma regra do
+ * MissionWizard §4.14). null = não resolveu — cron falha o disparo (apêndice: "o cron,
+ * ao contrário [do wizard], falha o disparo se o roster não resolver").
+ */
+function resolveProfileId(entry: RecipeRosterEntry, entries: Record<string, ProfileEntry>): string | null {
+  if (entry.profileId && entries[entry.profileId]) return entry.profileId
+  const hint = entry.profileHint
+  if (!hint) return null
+  if (entries[hint]) return hint
+  const hintBase = basename(hint).toLowerCase()
+  const match = Object.entries(entries).find(
+    ([id, e]) => id.toLowerCase() === hintBase || basename(e.command).toLowerCase() === hintBase,
+  )
+  return match ? match[0] : null
+}
+
+/** Preâmbulo de protocolo injetado no maestro — espelha squadPreamble do MissionWizard (F2/F4). */
+function buildSquadBriefing(roster: MissionRosterEntry[], intake: string): string {
+  const names = roster.map((r) => `- ${r.agent} (${r.role})`).join('\n')
+  return [
+    'Você é o maestro (orchestrator) desta missão squad no Maestro, iniciada por um agendamento (cron).',
+    'Coordene delegando — você não edita arquivos nem roda shell.',
+    'Roster disponível (invoque por nome com agent_invoke):',
+    names || '- (roster vazio)',
+    'Protocolo: use agent_invoke(agent, briefing, effort?) para delegar; cada worker',
+    'devolve via handoff_submit e você acompanha com handoff_list. Ao concluir uma etapa',
+    'que precise de aprovação humana, chame mission_set_status(status:"gate", reason).',
+    '',
+    'Intake da missão:',
+    intake || '(sem intake)',
+  ].join('\n')
+}
+
+export class MissionRunner {
+  constructor(private deps: MissionRunnerDeps) {}
+
+  /** Cria a missão e inicia o(s) pane(s) — status vai a 'running' via attachPane. */
+  async start(input: MissionStartInput): Promise<{ id: string }> {
+    const root = this.deps.currentProject()
+    if (!root) throw new Error('nenhum projeto aberto')
+
+    const id = randomUUID()
+    let worktreePath: string | undefined
+    if (input.useWorktree) {
+      const wt = await this.deps.worktrees.add(root, { id, name: input.name })
+      if (!wt.ok) throw new Error(wt.message)
+      worktreePath = wt.path
+    }
+
+    const entries = this.deps.effectiveEntries()
+    let missionRoster: MissionRosterEntry[] | undefined
+    if (input.mode === 'squad') {
+      if (!input.roster || input.roster.length === 0) throw new Error('missão squad sem roster')
+      missionRoster = input.roster.map((r) => {
+        const profileId = resolveProfileId(r, entries)
+        if (!profileId) {
+          throw new Error(`agente "${r.name ?? r.profileHint ?? r.role}" não resolveu perfil — roster incompleto`)
+        }
+        const entry = entries[profileId]
+        return { agent: r.name ?? entry.name ?? profileId, profileId, role: r.role }
+      })
+    }
+
+    const mission = this.deps.missions.create(root, {
+      id,
+      name: input.name,
+      mode: input.mode,
+      intake: input.intake,
+      worktreePath,
+      roster: missionRoster,
+    })
+
+    if (input.mode === 'squad' && missionRoster) {
+      const orchestrator = missionRoster.find((r) => r.role === 'orchestrator')
+      if (!orchestrator) throw new Error('roster sem orchestrator')
+      const res = (await this.deps.bridge.request('terminals.spawn', {
+        profileId: orchestrator.profileId,
+        name: orchestrator.agent,
+      })) as { id?: string }
+      if (!res?.id) throw new Error('spawn não retornou id do pane')
+      this.deps.missions.attachPane(root, mission.id, res.id)
+      this.deps.briefing.inject(res.id, buildSquadBriefing(missionRoster, mission.intake))
+    } else if (input.mode === 'free') {
+      // free mode: sem roster/gates a resolver. Melhor esforço — spawna o 1º perfil do
+      // catálogo para a missão ganhar um pane e virar 'running' (paridade com o attach
+      // feito pelo wizard); sem catálogo configurado, a missão fica em 'draft'.
+      // Decisão arbitrária (spec não detalha o disparo free-mode; builtins são todas squad).
+      const firstId = Object.keys(entries)[0]
+      if (firstId) {
+        const res = (await this.deps.bridge.request('terminals.spawn', { profileId: firstId })) as { id?: string }
+        if (res?.id) this.deps.missions.attachPane(root, mission.id, res.id)
+      }
+    }
+
+    return { id: mission.id }
+  }
+}
