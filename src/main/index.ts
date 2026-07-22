@@ -175,7 +175,8 @@ function skillsUninstall(id: string, cli: SkillCli): SkillInfo[] {
   const scanned = skillScanner.scan()
   const info = scanned.find((s) => s.id.toLowerCase() === id.toLowerCase())
   const presence = info?.presences.find((p) => p.cli === cli && p.scope === 'user' && p.managedByMaestro)
-  if (presence) uninstallSkill(dirname(presence.path))
+  if (!presence) throw new Error('skill não gerenciada pelo Maestro ou fora do escopo user — remova manualmente')
+  uninstallSkill(dirname(presence.path))
   return skillScanner.scan()
 }
 // F4 (squad mode): estado vivo + entregas duráveis + wake event-driven + injeção de briefing.

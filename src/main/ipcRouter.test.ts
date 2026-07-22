@@ -231,6 +231,14 @@ describe('ipcRouter skills:* / catalog:* (F5 §4.12)', () => {
     expect(emitSkillsChanged).toHaveBeenCalled()
   })
 
+  it('skills:uninstall inválido (sem presence user+managed) → rejeição, sem emitir skills:changed', async () => {
+    const uninstall = vi.fn(() => { throw new Error('skill não gerenciada pelo Maestro ou fora do escopo user — remova manualmente') })
+    const { deps, emitSkillsChanged } = makeDeps({ skills: { uninstall } })
+    registerIpc(deps)
+    expect(() => invoke('skills:uninstall', { id: 'x', cli: 'claude' })).toThrow(/não gerenciada pelo Maestro/)
+    expect(emitSkillsChanged).not.toHaveBeenCalled()
+  })
+
   it('catalog:search delega ao dep com query/cli', async () => {
     const search = vi.fn(async () => ({ items: [{ id: 'z' }], stale: true }))
     const { deps } = makeDeps({ catalog: { search } })
