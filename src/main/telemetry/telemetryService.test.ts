@@ -1,0 +1,198 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { mkdtempSync, mkdirSync, writeFileSync, appendFileSync, rmSync, utimesSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { TelemetryService } from './telemetryService'
+import { claudeProjectSlug } from './slug'
+
+let dir: string
+let claudeRoot: string
+let cwd: string
+let t: number
+
+// Alinha o mtime real do arquivo com o relógio sintético `t` — sem isso, o filtro de
+// elegibilidade (mtimeMs >= spawnedAt - 2000) compararia contra o wall-clock real, que
+// diverge do `t` sintético usado pelos testes (avançamos `t` em saltos de segundos).
+function write(file: string, content: string): void {
+  writeFileSync(file, content)
+  utimesSync(file, new Date(t), new Date(t))
+}
+function append(file: string, content: string): void {
+  appendFileSync(file, content)
+  utimesSync(file, new Date(t), new Date(t))
+}
+
+function makeSvc(overrides: Partial<{ enabled: () => boolean }> = {}) {
+  const emit = vi.fn()
+  const enabled = overrides.enabled ?? (() => true)
+  const svc = new TelemetryService({
+    enabled,
+    emit,
+    env: { MAESTRO_TELEMETRY_CLAUDE_ROOT: claudeRoot },
+    now: () => t,
+    pollMs: 2000,
+  })
+  return { svc, emit }
+}
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'maestro-telemetry-'))
+  claudeRoot = join(dir, 'claude-projects')
+  mkdirSync(claudeRoot, { recursive: true })
+  cwd = join(dir, 'proj')
+  mkdirSync(cwd, { recursive: true })
+  t = Date.now()
+})
+afterEach(() => { rmSync(dir, { recursive: true, force: true }) })
+
+function sessionFile(): string {
+  const slugDir = join(claudeRoot, claudeProjectSlug(cwd))
+  mkdirSync(slugDir, { recursive: true })
+  return join(slugDir, 'sess1.jsonl')
+}
+
+describe('TelemetryService — integração (roots fake)', () => {
+  it('pane claude fake ganha snapshot real via bind + parse', () => {
+    const { svc } = makeSvc()
+    const file = sessionFile()
+    write(file, '{"type":"user","message":{"content":"hi"}}\n')
+
+    svc.paneOpened({ id: 'p1', command: 'claude', cwd })
+    svc.paneOutput('p1', 10)
+    svc.poll() // observa candidato por 1ª vez (sem hit ainda)
+    expect(svc.snapshot()['p1'].source).toBe('none')
+
+    t += 2500
+    append(file, '{"type":"assistant","message":{"id":"m1","model":"claude-sonnet-5","usage":{"input_tokens":100,"output_tokens":20}}}\n')
+    svc.paneOutput('p1', 10)
+    svc.poll() // hit 1 (cresceu + output correlacionado)
+    expect(svc.snapshot()['p1'].source).toBe('none')
+
+    t += 2500
+    append(file, '{"type":"assistant","message":{"id":"m2","model":"claude-sonnet-5","usage":{"input_tokens":50,"output_tokens":30}}}\n')
+    svc.paneOutput('p1', 10)
+    svc.poll() // hit 2 → bind → re-parse do byte 0 no mesmo ciclo
+
+    const snap = svc.snapshot()['p1']
+    expect(snap.source).toBe('claude')
+    expect(snap.tokensIn).toBe(150)
+    expect(snap.tokensOut).toBe(50)
+    expect(snap.costUsd).toBeGreaterThan(0)
+    expect(snap.model).toBe('claude-sonnet-5')
+  })
+
+  it('flag off: nenhum bind ocorre (comportamento equivalente a "sem acesso a disco" útil)', () => {
+    const { svc, emit } = makeSvc({ enabled: () => false })
+    const file = sessionFile()
+    write(file, '{"type":"assistant","message":{"id":"m1","model":"claude-sonnet-5","usage":{"input_tokens":100,"output_tokens":20}}}\n')
+
+    svc.paneOpened({ id: 'p1', command: 'claude', cwd })
+    svc.paneOutput('p1', 10)
+    svc.poll()
+    t += 2500
+    append(file, '{"type":"assistant","message":{"id":"m2","model":"claude-sonnet-5","usage":{"input_tokens":50,"output_tokens":30}}}\n')
+    svc.paneOutput('p1', 10)
+    svc.poll()
+    t += 2500
+    svc.paneOutput('p1', 10)
+    svc.poll()
+
+    // desligado: emit({}) na 1ª chamada, nunca bindou.
+    expect(emit).toHaveBeenCalledWith({})
+    expect(svc.snapshot()['p1']).toBeUndefined()
+  })
+
+  it('fallback estimator: shell desconhecido usa estimate desde o 1º poll', () => {
+    const { svc } = makeSvc()
+    svc.paneOpened({ id: 'p1', command: 'bash', cwd })
+    svc.paneOutput('p1', 40) // 40 bytes ≈ 10 tokens
+    svc.poll()
+    const snap = svc.snapshot()['p1']
+    expect(snap.source).toBe('estimate')
+    expect(snap.tokensOut).toBe(10)
+  })
+
+  it('fallback estimator: claude sem arquivo cai em estimate após grace de 30s', () => {
+    const { svc } = makeSvc()
+    svc.paneOpened({ id: 'p1', command: 'claude', cwd }) // dir de sessão não existe
+    svc.paneOutput('p1', 20)
+    svc.poll()
+    expect(svc.snapshot()['p1'].source).toBe('none')
+
+    t += 31_000
+    svc.paneOutput('p1', 20)
+    svc.poll()
+    expect(svc.snapshot()['p1'].source).toBe('estimate')
+  })
+
+  it('paneClosed libera claim: outro pane pode bindar o mesmo arquivo depois', () => {
+    const { svc: svcA } = makeSvc()
+    const file = sessionFile()
+    write(file, '{"type":"assistant","message":{"id":"m1","model":"claude-sonnet-5","usage":{"input_tokens":10,"output_tokens":5}}}\n')
+    svcA.paneOpened({ id: 'pA', command: 'claude', cwd })
+    svcA.paneOutput('pA', 10)
+    svcA.poll()
+    t += 2500
+    append(file, '{"type":"assistant","message":{"id":"m2","model":"claude-sonnet-5","usage":{"input_tokens":10,"output_tokens":5}}}\n')
+    svcA.paneOutput('pA', 10)
+    svcA.poll()
+    t += 2500
+    append(file, '{"type":"assistant","message":{"id":"m3","model":"claude-sonnet-5","usage":{"input_tokens":10,"output_tokens":5}}}\n')
+    svcA.paneOutput('pA', 10)
+    svcA.poll()
+    expect(svcA.snapshot()['pA'].source).toBe('claude')
+
+    svcA.paneClosed('pA')
+    expect(svcA.snapshot()['pA']).toBeUndefined()
+
+    // 2º "pane" simulado na MESMA instância (claim é global no service) — como o arquivo
+    // já foi liberado, um pane B deve poder correlacionar e bindar o mesmo arquivo.
+    svcA.paneOpened({ id: 'pB', command: 'claude', cwd })
+    svcA.paneOutput('pB', 10)
+    svcA.poll()
+    t += 2500
+    append(file, '{"type":"assistant","message":{"id":"m4","model":"claude-sonnet-5","usage":{"input_tokens":10,"output_tokens":5}}}\n')
+    svcA.paneOutput('pB', 10)
+    svcA.poll() // hit 1
+    t += 2500
+    append(file, '{"type":"assistant","message":{"id":"m5","model":"claude-sonnet-5","usage":{"input_tokens":10,"output_tokens":5}}}\n')
+    svcA.paneOutput('pB', 10)
+    svcA.poll() // hit 2 → bind
+    expect(svcA.snapshot()['pB'].source).toBe('claude')
+  })
+
+  it('>50 linhas ruins consecutivas → unbind + fallback estimate (1 warn só)', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { svc } = makeSvc()
+    const file = sessionFile()
+    write(file, '{"type":"assistant","message":{"id":"m1","model":"claude-sonnet-5","usage":{"input_tokens":10,"output_tokens":5}}}\n')
+    svc.paneOpened({ id: 'p1', command: 'claude', cwd })
+    svc.paneOutput('p1', 10)
+    svc.poll()
+    t += 2500
+    append(file, '{"type":"assistant","message":{"id":"m2","model":"claude-sonnet-5","usage":{"input_tokens":10,"output_tokens":5}}}\n')
+    svc.paneOutput('p1', 10)
+    svc.poll()
+    t += 2500
+    append(file, '{"type":"assistant","message":{"id":"m3","model":"claude-sonnet-5","usage":{"input_tokens":10,"output_tokens":5}}}\n')
+    svc.paneOutput('p1', 10)
+    svc.poll()
+    expect(svc.snapshot()['p1'].source).toBe('claude') // bindou
+
+    // formato "mudou": 51 linhas corrompidas consecutivas no arquivo vinculado
+    t += 2500
+    const junk = Array.from({ length: 51 }, (_, i) => `not json at all #${i}`).join('\n') + '\n'
+    append(file, junk)
+    svc.paneOutput('p1', 10)
+    svc.poll()
+
+    t += 31_000 // além da grace do estimator, pra sair de 'none' e virar 'estimate'
+    svc.paneOutput('p1', 10)
+    svc.poll()
+
+    expect(svc.snapshot()['p1'].source).toBe('estimate')
+    expect(warnSpy).toHaveBeenCalledTimes(1)
+    expect(warnSpy).toHaveBeenCalledWith('[telemetry] formato inesperado', file)
+    warnSpy.mockRestore()
+  })
+})

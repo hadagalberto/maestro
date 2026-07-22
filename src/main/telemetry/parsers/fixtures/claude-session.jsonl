@@ -1,0 +1,7 @@
+{"type":"user","message":{"role":"user","content":"olá"},"cwd":"E:\\proj","timestamp":"2026-07-21T10:00:00.000Z"}
+{"type":"assistant","message":{"id":"msg_001","model":"claude-sonnet-5","usage":{"input_tokens":100,"output_tokens":20,"cache_creation_input_tokens":0,"cache_read_input_tokens":0}},"cwd":"E:\\proj","requestId":"req_1","timestamp":"2026-07-21T10:00:01.000Z"}
+{"type":"assistant","message":{"id":"msg_001","model":"claude-sonnet-5","usage":{"input_tokens":100,"output_tokens":50,"cache_creation_input_tokens":0,"cache_read_input_tokens":0}},"cwd":"E:\\proj","requestId":"req_1","timestamp":"2026-07-21T10:00:02.000Z"}
+{"type":"assistant","message":{"id":"msg_002","model":"<synthetic>","usage":{"input_tokens":0,"output_tokens":0}},"cwd":"E:\\proj","timestamp":"2026-07-21T10:00:03.000Z"}
+{"type":"assistant","isApiErrorMessage":true,"message":{"id":"msg_003","model":"claude-sonnet-5","usage":{"input_tokens":5,"output_tokens":0}},"cwd":"E:\\proj","timestamp":"2026-07-21T10:00:04.000Z"}
+not a json line at all
+{"type":"assistant","message":{"id":"msg_004","model":"claude-opus-4-1","usage":{"input_tokens":200,"output_tokens":80,"cache_creation_input_tokens":30,"cache_read_input_tokens":10}},"cwd":"E:\\proj","requestId":"req_2","timestamp":"2026-07-21T10:00:05.000Z"}
