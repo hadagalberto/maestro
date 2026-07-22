@@ -45,7 +45,10 @@ describe('MissionRunner', () => {
     const input: MissionStartInput = { name: 'M', mode: 'free', intake: 'faça x' }
     const res = await runner.start(input)
     expect(res.id).toBe('mission-1')
-    expect(deps.bridge.request).toHaveBeenCalledWith('terminals.spawn', { profileId: 'claude' })
+    expect(deps.bridge.request).toHaveBeenCalledWith('terminals.spawn', {
+      profileId: 'claude',
+      mission: { id: 'mission-1', worktreePath: undefined },
+    })
     expect(deps.missions.attachPane).toHaveBeenCalledWith('/proj', 'mission-1', 'pane-1')
     expect(deps.briefing.inject).toHaveBeenCalledWith(
       'pane-1',
@@ -82,6 +85,34 @@ describe('MissionRunner', () => {
     const createArgs = (deps.missions.create as ReturnType<typeof vi.fn>).mock.calls[0][1]
     expect(createArgs.intake).toBe('faça x')
     expect(createArgs.intake).not.toMatch(/Gates de aprovação/)
+  })
+
+  it('worktree da missão é repassado ao spawn via mission ctx (squad)', async () => {
+    const deps = fakeDeps()
+    const runner = new MissionRunner(deps)
+    const input: MissionStartInput = {
+      name: 'M',
+      mode: 'squad',
+      intake: 'faça x',
+      roster: [{ role: 'orchestrator', profileHint: 'claude' }],
+      useWorktree: true,
+    }
+    await runner.start(input)
+    expect(deps.worktrees.add).toHaveBeenCalledOnce()
+    expect(deps.bridge.request).toHaveBeenCalledWith('terminals.spawn', expect.objectContaining({
+      mission: { id: 'mission-1', worktreePath: '/proj/.worktrees/mission-1' },
+    }))
+  })
+
+  it('worktree da missão é repassado ao spawn via mission ctx (free)', async () => {
+    const deps = fakeDeps({ defaultProfile: vi.fn().mockResolvedValue('claude') })
+    const runner = new MissionRunner(deps)
+    const input: MissionStartInput = { name: 'M', mode: 'free', intake: 'faça x', useWorktree: true }
+    await runner.start(input)
+    expect(deps.bridge.request).toHaveBeenCalledWith('terminals.spawn', {
+      profileId: 'claude',
+      mission: { id: 'mission-1', worktreePath: '/proj/.worktrees/mission-1' },
+    })
   })
 
   it('gates da receita chegam via briefing injetado (free)', async () => {

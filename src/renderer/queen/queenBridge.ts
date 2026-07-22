@@ -22,6 +22,9 @@ async function handle(req: QueenRequest): Promise<unknown> {
         parentId?: string
         model?: string
         effort?: EffortLevel
+        // arg interno main→renderer (MissionRunner) — NÃO exposto no inputSchema da tool
+        // spawn_terminal (tools.ts); agentes MCP não ganham esse poder.
+        mission?: { id: string; worktreePath?: string }
       }
       let pane: PaneConfig
       if (a.profileId) {
@@ -36,6 +39,7 @@ async function handle(req: QueenRequest): Promise<unknown> {
           projectRoot: proj.currentProject,
           parentId: a.parentId,
           invocation,
+          mission: a.mission ?? null,
         })
       } else if (a.command) {
         // command cru: sem role → toolset completo na Queen (retrocompat)

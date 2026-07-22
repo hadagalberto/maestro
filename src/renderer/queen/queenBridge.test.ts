@@ -98,4 +98,15 @@ describe('queenBridge terminals.spawn (F3 §4.12)', () => {
       __test.handle(req('terminals.spawn', {})),
     ).rejects.toThrow(/profileId or command required/)
   })
+
+  it('mission ctx (MissionRunner, F8): cwd vence para o worktree e pane.missionId é setado', async () => {
+    const r = await __test.handle(req('terminals.spawn', {
+      profileId: 'claude',
+      mission: { id: 'mission-1', worktreePath: '/proj/.worktrees/mission-1' },
+    })) as { id: string }
+    const pane = useGrid.getState().panes.find((p) => p.id === r.id)!
+    expect(pane.cwd).toBe('/proj/.worktrees/mission-1')
+    expect(pane.missionId).toBe('mission-1')
+    expect(pane.env?.MAESTRO_MISSION_ID).toBe('mission-1')
+  })
 })

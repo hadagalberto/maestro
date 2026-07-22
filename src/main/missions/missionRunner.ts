@@ -122,6 +122,7 @@ export class MissionRunner {
       const res = (await this.deps.bridge.request('terminals.spawn', {
         profileId: orchestrator.profileId,
         name: orchestrator.agent,
+        mission: { id: mission.id, worktreePath },
       })) as { id?: string }
       if (!res?.id) throw new Error('spawn não retornou id do pane')
       this.deps.missions.attachPane(root, mission.id, res.id)
@@ -129,7 +130,10 @@ export class MissionRunner {
     } else if (input.mode === 'free' && freeProfileId) {
       // free mode: sem roster a resolver — spawna o defaultProfile e injeta o intake no
       // pane (senão nasce mudo e a missão disparada por cron não faz nada).
-      const res = (await this.deps.bridge.request('terminals.spawn', { profileId: freeProfileId })) as { id?: string }
+      const res = (await this.deps.bridge.request('terminals.spawn', {
+        profileId: freeProfileId,
+        mission: { id: mission.id, worktreePath },
+      })) as { id?: string }
       if (!res?.id) throw new Error('spawn não retornou id do pane')
       this.deps.missions.attachPane(root, mission.id, res.id)
       this.deps.briefing.inject(
