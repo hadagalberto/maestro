@@ -28,8 +28,9 @@ export async function loadMaestroConfig(file: string): Promise<LoadResult> {
       kind: 'schema', path: i.path.join('.') || '(root)', message: i.message,
     })) }
   }
-  // F3 §4.2: profiles/agents opcionais no schema; normalização agents→profiles é §4.5.
-  return { ok: true, profiles: parsed.data.profiles ?? {}, defaultProfile: parsed.data.defaultProfile }
+  // F3 §4.5: agents: é alias de profiles: (v2) — o resto do app só vê profiles.
+  const profiles = parsed.data.profiles ?? parsed.data.agents ?? {}
+  return { ok: true, profiles, defaultProfile: parsed.data.defaultProfile }
 }
 
 export async function scaffoldMaestroConfig(file: string): Promise<void> {
@@ -41,6 +42,23 @@ export async function scaffoldMaestroConfig(file: string): Promise<void> {
       codex: { command: 'codex', args: [] },
     },
   }
-  const header = '# maestro.yml — perfis de CLI por projeto (config as code). Edite à mão.\n'
+  // Starter continua v1 (simples). Header documenta a forma v2 com role.
+  const header = [
+    '# maestro.yml — perfis de CLI por projeto (config as code). Edite à mão.',
+    '#',
+    '# Formato v2 (agents: é alias de profiles:; role/model/effort/skills opcionais):',
+    '# version: 2',
+    '# defaultProfile: queen',
+    '# agents:',
+    '#   queen:',
+    '#     command: claude',
+    '#     role: orchestrator',
+    '#     model: sonnet',
+    '#     effort: medium',
+    '#   worker:',
+    '#     command: claude',
+    '#     role: executor',
+    '',
+  ].join('\n')
   await writeFile(file, header + stringify(starter), 'utf8')
 }
