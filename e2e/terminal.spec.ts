@@ -32,6 +32,9 @@ test('app abre e spawna um terminal', async () => {
 test('3 panes em layout two → grid auto-escala para three', async () => {
   const userDataDir = mkdtempSync(join(tmpdir(), 'hiveterm-e2e-'))
   const app = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`] })
+  await app.evaluate(async ({ dialog }) => {
+    dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] })
+  })
   const win = await app.firstWindow()
 
   for (let i = 0; i < 3; i++) {
