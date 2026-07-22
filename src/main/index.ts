@@ -142,7 +142,10 @@ async function catalogSearch(query: string, cli?: SkillCli): Promise<{ items: Ca
 }
 
 // Núcleo do install — usado tanto pela tool MCP (propaga throw; o SDK devolve isError) quanto
-// pelo IPC (catalogInstall abaixo, que envolve em {ok,message,skills} pro painel).
+// pelo IPC (catalogInstall abaixo, que envolve em {ok,message,skills} pro painel). Emite
+// skills:changed aqui (não no handler IPC) para que o install via MCP também atualize o
+// painel sem reiniciar — o fluxo §5 "agente instala via MCP" exige isso mesmo sem passar
+// pelo chokepoint do ipcRouter.
 async function installFromRegistry(id: string, cli: SkillCli): Promise<{ path: string }> {
   const { index } = await registry.index()
   const item = index.items.find((it) => it.id === id)
@@ -151,6 +154,7 @@ async function installFromRegistry(id: string, cli: SkillCli): Promise<{ path: s
   const targetDir = adapterFor(cli).installDir(homedir())
   const r = installSkill({ id: item.id, files, targetDir })
   catalogStore.pushInstall(item.id, cli)
+  emitSkillsChanged()
   return r
 }
 
