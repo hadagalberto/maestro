@@ -13,13 +13,21 @@ export class CliAdapter implements AgentAdapter {
     const d = profile.discuss
     const template = d?.argsTemplate ?? FALLBACK
     const useStdin = d?.stdin === true
+    // Entrega do system prompt dos papéis: template nativo (ex. claude
+    // --append-system-prompt) quando o perfil declara systemArgsTemplate com o
+    // placeholder {{system}}; senão fallback prepend no prompt. Template sem o
+    // placeholder é tratado como ausente — nunca injeta flag órfã.
+    const sys = req.system?.trim()
+    const hasSysTpl = !!d?.systemArgsTemplate?.includes('{{system}}')
+    const sysArgs = sys && hasSysTpl ? d!.systemArgsTemplate!.map((a) => (a === '{{system}}' ? sys : a)) : []
+    const prompt = sys && !hasSysTpl ? `${sys}\n\n${req.prompt}` : req.prompt
     const args = useStdin
-      ? [...(profile.args ?? []), ...template.filter((a) => a !== '{{prompt}}')]
-      : [...(profile.args ?? []), ...template.map((a) => (a === '{{prompt}}' ? req.prompt : a))]
+      ? [...(profile.args ?? []), ...template.filter((a) => a !== '{{prompt}}'), ...sysArgs]
+      : [...(profile.args ?? []), ...template.map((a) => (a === '{{prompt}}' ? prompt : a)), ...sysArgs]
     try {
       const r = await captureOnce({
         command: profile.command, args, cwd: req.cwd,
-        env: profile.env, stdin: useStdin ? req.prompt : undefined,
+        env: profile.env, stdin: useStdin ? prompt : undefined,
         timeoutMs: d?.timeoutMs, signal: req.signal,
       })
       yield { type: 'final', text: r.stdout.trim() }

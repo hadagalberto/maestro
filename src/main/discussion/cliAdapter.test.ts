@@ -8,6 +8,9 @@ import type { ProfileEntry } from '@shared/types'
 const profiles: Record<string, ProfileEntry> = {
   claude: { command: 'claude', discuss: { argsTemplate: ['-p', '{{prompt}}'] } },
   withStdin: { command: 'foo', discuss: { argsTemplate: [], stdin: true } },
+  withSysTpl: { command: 'claude', discuss: { argsTemplate: ['-p', '{{prompt}}'], systemArgsTemplate: ['--append-system-prompt', '{{system}}'] } },
+  brokenSysTpl: { command: 'claude', discuss: { argsTemplate: ['-p', '{{prompt}}'], systemArgsTemplate: ['--append-system-prompt'] } },
+  sysStdin: { command: 'claude', discuss: { argsTemplate: ['-p'], stdin: true, systemArgsTemplate: ['--append-system-prompt', '{{system}}'] } },
 }
 
 async function drain(it: AsyncIterable<{ type: string; text?: string; message?: string }>) {
@@ -30,6 +33,42 @@ describe('CliAdapter', () => {
     const a = new CliAdapter((id) => profiles[id])
     await drain(a.run({ participantId: 'p', profileId: 'withStdin', role: 'x', prompt: 'PP', cwd: '/x', signal: new AbortController().signal }))
     expect((captureOnce as any).mock.calls[0][0].stdin).toBe('PP')
+  })
+  it('systemArgsTemplate → args finais com --append-system-prompt e prompt sem prepend', async () => {
+    ;(captureOnce as any).mockReset()
+    ;(captureOnce as any).mockResolvedValue({ stdout: 'r', stderr: '', code: 0 })
+    const a = new CliAdapter((id) => profiles[id])
+    await drain(a.run({ participantId: 'p', profileId: 'withSysTpl', role: 'con', system: 'You are the con', prompt: 'oi', cwd: '/x', signal: new AbortController().signal }))
+    expect((captureOnce as any).mock.calls[0][0].args).toEqual(['-p', 'oi', '--append-system-prompt', 'You are the con'])
+  })
+  it('sem systemArgsTemplate → system prepended no prompt', async () => {
+    ;(captureOnce as any).mockReset()
+    ;(captureOnce as any).mockResolvedValue({ stdout: 'r', stderr: '', code: 0 })
+    const a = new CliAdapter((id) => profiles[id])
+    await drain(a.run({ participantId: 'p', profileId: 'claude', role: 'con', system: 'SYS', prompt: 'oi', cwd: '/x', signal: new AbortController().signal }))
+    expect((captureOnce as any).mock.calls[0][0].args).toEqual(['-p', 'SYS\n\noi'])
+  })
+  it('systemArgsTemplate sem {{system}} → fallback prepend, sem flag órfã', async () => {
+    ;(captureOnce as any).mockReset()
+    ;(captureOnce as any).mockResolvedValue({ stdout: 'r', stderr: '', code: 0 })
+    const a = new CliAdapter((id) => profiles[id])
+    await drain(a.run({ participantId: 'p', profileId: 'brokenSysTpl', role: 'con', system: 'SYS', prompt: 'oi', cwd: '/x', signal: new AbortController().signal }))
+    expect((captureOnce as any).mock.calls[0][0].args).toEqual(['-p', 'SYS\n\noi'])
+  })
+  it('stdin + system → sysArgs presentes e prompt via stdin sem prepend', async () => {
+    ;(captureOnce as any).mockReset()
+    ;(captureOnce as any).mockResolvedValue({ stdout: 'r', stderr: '', code: 0 })
+    const a = new CliAdapter((id) => profiles[id])
+    await drain(a.run({ participantId: 'p', profileId: 'sysStdin', role: 'con', system: 'SYS', prompt: 'PP', cwd: '/x', signal: new AbortController().signal }))
+    expect((captureOnce as any).mock.calls[0][0].args).toEqual(['-p', '--append-system-prompt', 'SYS'])
+    expect((captureOnce as any).mock.calls[0][0].stdin).toBe('PP')
+  })
+  it('system vazio → nenhum arg extra', async () => {
+    ;(captureOnce as any).mockReset()
+    ;(captureOnce as any).mockResolvedValue({ stdout: 'r', stderr: '', code: 0 })
+    const a = new CliAdapter((id) => profiles[id])
+    await drain(a.run({ participantId: 'p', profileId: 'withSysTpl', role: 'con', system: '  ', prompt: 'oi', cwd: '/x', signal: new AbortController().signal }))
+    expect((captureOnce as any).mock.calls[0][0].args).toEqual(['-p', 'oi'])
   })
   it('CaptureError -> chunk error', async () => {
     ;(captureOnce as any).mockReset()

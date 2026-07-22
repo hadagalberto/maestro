@@ -76,7 +76,8 @@ export interface DiscussionInput { topic: string; flow: FlowSpec; participants: 
 
 // per-profile headless invocation config
 export interface DiscussInvoke {
-  argsTemplate: string[]      // '{{prompt}}' placeholder replaced; if absent & stdin, prompt via stdin
+  argsTemplate: string[]          // '{{prompt}}' placeholder replaced; if absent & stdin, prompt via stdin
+  systemArgsTemplate?: string[]   // ex.: ['--append-system-prompt', '{{system}}']; ausente → prepend no prompt
   stdin?: boolean
   captureMode?: 'pipe' | 'pty'
   timeoutMs?: number

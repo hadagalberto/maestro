@@ -67,6 +67,7 @@ export const profileEntrySchema = z.object({
   yolo: z.boolean().optional(),
   discuss: z.object({
     argsTemplate: z.array(z.string()),
+    systemArgsTemplate: z.array(z.string()).optional(),
     stdin: z.boolean().optional(),
     captureMode: z.enum(['pipe', 'pty']).optional(),
     timeoutMs: z.number().int().positive().optional(),

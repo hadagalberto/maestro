@@ -27,7 +27,7 @@ export interface ProfileEntry {
   disabled?: boolean
   autoRestart?: boolean
   yolo?: boolean   // inicia o CLI pulando todas as permissões/aprovações (flag por-CLI)
-  discuss?: { argsTemplate: string[]; stdin?: boolean; captureMode?: 'pipe' | 'pty'; timeoutMs?: number }
+  discuss?: { argsTemplate: string[]; systemArgsTemplate?: string[]; stdin?: boolean; captureMode?: 'pipe' | 'pty'; timeoutMs?: number }
 }
 
 // Resolved profile presented to the renderer.
