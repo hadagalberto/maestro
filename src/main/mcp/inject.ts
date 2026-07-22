@@ -23,15 +23,23 @@ export function cliKind(command: string): string {
   return (command.split(/[\\/]/).pop() ?? command).replace(/\.(exe|cmd|bat|ps1)$/i, '').toLowerCase()
 }
 
+/** URL da Queen com `?tid=` quando o spawn tem id de pane (codex/opencode embutem literal). */
+function queenUrlFor(queen: QueenLive, terminalId?: string): string {
+  return terminalId ? `${queen.url}?tid=${terminalId}` : queen.url
+}
+
 // --- flag/env (puro) ---
-export function flagEnvFor(command: string, queen: QueenLive, claudeConfigPath: string | null): SpawnAug {
+// terminalId: anexado à URL literal de codex/opencode para a Queen filtrar tools por role (F3).
+// claude/gemini/amp expandem ${MAESTRO_MCP_URL} (já com ?tid= no env do pane); antigravity fica sem tid.
+export function flagEnvFor(command: string, queen: QueenLive, claudeConfigPath: string | null, terminalId?: string): SpawnAug {
+  const url = queenUrlFor(queen, terminalId)
   switch (cliKind(command)) {
     case 'claude':
       return claudeConfigPath ? { args: ['--mcp-config', claudeConfigPath], env: {} } : { args: [], env: {} }
     case 'codex':
-      return { args: ['-c', `mcp_servers.${NAME}.url="${queen.url}"`, '-c', `mcp_servers.${NAME}.bearer_token_env_var="${TOKEN_ENV}"`], env: {} }
+      return { args: ['-c', `mcp_servers.${NAME}.url="${url}"`, '-c', `mcp_servers.${NAME}.bearer_token_env_var="${TOKEN_ENV}"`], env: {} }
     case 'opencode':
-      return { args: [], env: { OPENCODE_CONFIG_CONTENT: JSON.stringify({ mcp: { [NAME]: { type: 'remote', url: queen.url, enabled: true, headers: { Authorization: `Bearer {env:${TOKEN_ENV}}` } } } }) } }
+      return { args: [], env: { OPENCODE_CONFIG_CONTENT: JSON.stringify({ mcp: { [NAME]: { type: 'remote', url, enabled: true, headers: { Authorization: `Bearer {env:${TOKEN_ENV}}` } } } }) } }
     default:
       return { args: [], env: {} }
   }
@@ -83,9 +91,10 @@ function ensureGitignore(cwd: string, line: string): void {
 }
 
 // Aplica a injeção: devolve args/env p/ o spawn e escreve os arquivos de config necessários.
-export function applyMcp(command: string, cwd: string, queen: QueenLive | null, claudeConfigPath: string | null): SpawnAug {
+// terminalId: repassado a flagEnvFor (codex/opencode com ?tid=); antigravity/arquivos por-cwd não usam tid.
+export function applyMcp(command: string, cwd: string, queen: QueenLive | null, claudeConfigPath: string | null, terminalId?: string): SpawnAug {
   if (!queen) return { args: [], env: {} }
-  const aug = flagEnvFor(command, queen, claudeConfigPath)
+  const aug = flagEnvFor(command, queen, claudeConfigPath, terminalId)
   const targets = fileTargetsFor(command, queen)
   if (targets.length && isDir(cwd)) {
     for (const t of targets) {

@@ -25,11 +25,24 @@ describe('flagEnvFor', () => {
     expect(r.args).toEqual(['-c', `mcp_servers.maestro.url="${Q.url}"`, '-c', 'mcp_servers.maestro.bearer_token_env_var="MAESTRO_MCP_TOKEN"'])
     expect(r.env).toEqual({})
   })
+  it('codex com terminalId → url com ?tid=', () => {
+    const r = flagEnvFor('codex', Q, null, 'pane-abc')
+    expect(r.args).toEqual([
+      '-c', `mcp_servers.maestro.url="${Q.url}?tid=pane-abc"`,
+      '-c', 'mcp_servers.maestro.bearer_token_env_var="MAESTRO_MCP_TOKEN"',
+    ])
+  })
   it('opencode → env OPENCODE_CONFIG_CONTENT com {env:VAR}', () => {
     const r = flagEnvFor('opencode', Q, null)
     expect(r.args).toEqual([])
     const cfg = JSON.parse(r.env.OPENCODE_CONFIG_CONTENT)
     expect(cfg.mcp.maestro.url).toBe(Q.url)
+    expect(cfg.mcp.maestro.headers.Authorization).toBe('Bearer {env:MAESTRO_MCP_TOKEN}')
+  })
+  it('opencode com terminalId → OPENCODE_CONFIG_CONTENT url com ?tid=', () => {
+    const r = flagEnvFor('opencode', Q, null, 'pane-xyz')
+    const cfg = JSON.parse(r.env.OPENCODE_CONFIG_CONTENT)
+    expect(cfg.mcp.maestro.url).toBe(`${Q.url}?tid=pane-xyz`)
     expect(cfg.mcp.maestro.headers.Authorization).toBe('Bearer {env:MAESTRO_MCP_TOKEN}')
   })
   it('CLI baseado em arquivo (gemini) → sem flag/env aqui', () => {
@@ -85,5 +98,24 @@ describe('applyMcp', () => {
     writeFileSync(join(dir, '.gemini/settings.json'), bad)
     applyMcp('gemini', dir, Q, null)
     expect(readFileSync(join(dir, '.gemini/settings.json'), 'utf8')).toBe(bad)
+  })
+  it('codex com terminalId → args com url ?tid=', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mcp-codex-'))
+    const r = applyMcp('codex', dir, Q, null, 'tid-1')
+    expect(r.args).toContain(`mcp_servers.maestro.url="${Q.url}?tid=tid-1"`)
+  })
+  it('opencode com terminalId → env url com ?tid=', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mcp-oc-'))
+    const r = applyMcp('opencode', dir, Q, null, 'tid-2')
+    const cfg = JSON.parse(r.env.OPENCODE_CONFIG_CONTENT)
+    expect(cfg.mcp.maestro.url).toBe(`${Q.url}?tid=tid-2`)
+  })
+  it('antigravity com terminalId → serverUrl SEM tid (arquivo por-cwd compartilhado)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mcp-agy-'))
+    applyMcp('antigravity', dir, Q, null, 'tid-3')
+    const cfg = JSON.parse(readFileSync(join(dir, '.agents/mcp_config.json'), 'utf8'))
+    expect(cfg.mcpServers.maestro.serverUrl).toBe(Q.url)
+    expect(cfg.mcpServers.maestro.serverUrl).not.toContain('tid=')
+    expect(cfg.mcpServers.maestro.headers.Authorization).toBe(`Bearer ${Q.token}`)
   })
 })
