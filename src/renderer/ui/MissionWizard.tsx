@@ -6,6 +6,7 @@ import type { Profile } from '@shared/ipc'
 import { useMissions } from '../store/missionStore'
 import { useProject } from '../store/projectStore'
 import { useGrid } from '../store/gridStore'
+import { useSettings } from '../store/settingsStore'
 import { paneFromProfile } from '../missions/paneFromProfile'
 import { basename } from '../util/basename'
 
@@ -267,9 +268,14 @@ export function MissionWizard({ onClose, initialRecipeId }: { onClose: () => voi
       if (mode === 'squad' && roster) {
         const maestro = profiles.find((p) => p.id === maestroId)
         if (maestro) {
+          // F9 (Config Geral): settings.orchestratorModel só entra quando o próprio
+          // perfil do maestro não define um model — o default do agente continua vencendo.
+          const orchestratorModel = useSettings.getState().settings.orchestratorModel
+          const invocation = !maestro.model && orchestratorModel ? { model: orchestratorModel } : undefined
           const pane = paneFromProfile(maestro, {
             projectRoot: currentProject,
             mission: { id: r.mission.id, worktreePath: r.mission.worktreePath },
+            invocation,
           })
           useGrid.getState().addPane(pane)
           await window.term.invoke('mission:attachPane', { missionId: r.mission.id, paneId: pane.id })

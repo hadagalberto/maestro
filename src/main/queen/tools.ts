@@ -68,6 +68,10 @@ export interface QueenToolDeps {
   cron: Pick<CronService, 'create' | 'list' | 'delete'>
   onRecipesChanged: () => void
   onCronChanged: () => void
+  // --- F9 (Config Geral) ---
+  /** settings.orchestratorModel — fallback de `model` em agent_invoke quando nem a invocação
+   *  nem o profile do worker especificam um (opcional; ausente = sem fallback, retrocompat). */
+  defaultModel?: () => string | undefined
 }
 
 type ToolResult = { content: { type: 'text'; text: string }[]; isError?: boolean }
@@ -393,11 +397,16 @@ export function registerQueenTools(mcp: McpServer, deps: QueenToolDeps, caller: 
       const resolved = deps.resolveAgent(a.agent as string, missionId)
       if (!resolved) return err(`agente "${String(a.agent)}" não está no roster/catálogo — verifique list_profiles`)
       try {
+        // F9 (Config Geral): sem model explícito na invocação NEM no próprio profile do
+        // worker, cai no settings.orchestratorModel (deps.defaultModel) — o override da
+        // invocação (a.model) e o default do agente (entry.model) continuam vencendo.
+        const entryModel = deps.effectiveEntries()[resolved.profileId]?.model
+        const model = (a.model as string | undefined) ?? entryModel ?? deps.defaultModel?.()
         const res = await deps.bridge.request('terminals.spawn', {
           profileId: resolved.profileId,
           name: resolved.agentName,
           parentId: caller.terminalId,
-          model: a.model,
+          model,
           effort: a.effort,
         })
         const workerId = (res as { id?: string })?.id

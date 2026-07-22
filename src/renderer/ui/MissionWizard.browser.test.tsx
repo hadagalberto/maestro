@@ -6,6 +6,8 @@ import { MissionWizard, missionSlug, previewWorktree, squadPreamble, resolveReci
 import { useMissions } from '../store/missionStore'
 import { useProject } from '../store/projectStore'
 import { useGrid } from '../store/gridStore'
+import { useSettings } from '../store/settingsStore'
+import { DEFAULT_CONFIG } from '@shared/types'
 
 const SQUAD_PROFILES = [
   { id: 'maestro', name: 'Maestro', command: 'claude', args: [], autoStart: false, role: 'orchestrator' as const, source: 'project' as const },
@@ -69,6 +71,7 @@ function mockTerm(opts: {
 beforeEach(() => {
   useMissions.setState({ missions: [], tasks: [], activeMissionId: null })
   useProject.setState({ ...emptyProject, currentProject: '/repos/app' })
+  useSettings.setState({ settings: { ...DEFAULT_CONFIG.settings } })
 })
 
 test('slug: lowercase, [a-z0-9-], máx. 24', () => {
@@ -276,6 +279,70 @@ test('squad: cria com roster, spawna o maestro e injeta o briefing', async () =>
   expect(panes).toHaveLength(1)
   expect(panes[0].role).toBe('orchestrator')
   expect(invoke).toHaveBeenCalledWith('mission:injectBriefing', expect.objectContaining({ paneId: panes[0].id }))
+})
+
+// F9 (Config Geral) — settings.orchestratorModel entra como default do maestro só quando
+// o próprio perfil não define um model (não quebra o override por-agente).
+test('squad: sem model no perfil do maestro, usa settings.orchestratorModel como default', async () => {
+  useProject.setState({ ...emptyProject, currentProject: '/repos/app', profiles: SQUAD_PROFILES as never })
+  useGrid.setState({ panes: [], activePaneId: null, exited: {}, status: {}, maximizedId: null })
+  useSettings.setState({ settings: { ...DEFAULT_CONFIG.settings, orchestratorModel: 'claude-opus-4' } })
+  mockTerm({
+    isRepo: false,
+    create: async (args) => ({
+      ok: true,
+      mission: {
+        id: 'm-squad-2', name: (args as { name: string }).name, mode: 'squad', status: 'draft',
+        intake: (args as { intake: string }).intake, paneIds: [], createdAt: 1,
+      },
+    }),
+  })
+  const screen = await render(<MissionWizard onClose={() => {}} />)
+
+  await screen.getByTestId('mode-squad').click()
+  await screen.getByRole('button', { name: 'Continuar' }).click()
+  await screen.getByPlaceholder('ex: fix auth').fill('squad mission')
+  await screen.getByTestId('maestro-select').selectOptions('Maestro')
+  await screen.getByTestId('roster-chip-coder').click()
+  await screen.getByRole('button', { name: 'Continuar' }).click()
+  await screen.getByTestId('create-mission').click()
+
+  await vi.waitFor(() => expect(useGrid.getState().panes).toHaveLength(1))
+  expect(useGrid.getState().panes[0].args).toContain('claude-opus-4')
+})
+
+test('squad: perfil do maestro com model próprio vence settings.orchestratorModel', async () => {
+  const profilesWithModel = [
+    { ...SQUAD_PROFILES[0], model: 'sonnet' },
+    SQUAD_PROFILES[1],
+  ]
+  useProject.setState({ ...emptyProject, currentProject: '/repos/app', profiles: profilesWithModel as never })
+  useGrid.setState({ panes: [], activePaneId: null, exited: {}, status: {}, maximizedId: null })
+  useSettings.setState({ settings: { ...DEFAULT_CONFIG.settings, orchestratorModel: 'claude-opus-4' } })
+  mockTerm({
+    isRepo: false,
+    create: async (args) => ({
+      ok: true,
+      mission: {
+        id: 'm-squad-3', name: (args as { name: string }).name, mode: 'squad', status: 'draft',
+        intake: (args as { intake: string }).intake, paneIds: [], createdAt: 1,
+      },
+    }),
+  })
+  const screen = await render(<MissionWizard onClose={() => {}} />)
+
+  await screen.getByTestId('mode-squad').click()
+  await screen.getByRole('button', { name: 'Continuar' }).click()
+  await screen.getByPlaceholder('ex: fix auth').fill('squad mission')
+  await screen.getByTestId('maestro-select').selectOptions('Maestro')
+  await screen.getByTestId('roster-chip-coder').click()
+  await screen.getByRole('button', { name: 'Continuar' }).click()
+  await screen.getByTestId('create-mission').click()
+
+  await vi.waitFor(() => expect(useGrid.getState().panes).toHaveLength(1))
+  const pane = useGrid.getState().panes[0]
+  expect(pane.args).toContain('sonnet')
+  expect(pane.args).not.toContain('claude-opus-4')
 })
 
 test('checkbox worktree + preview com repo git', async () => {

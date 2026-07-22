@@ -678,6 +678,79 @@ describe('registerQueenTools', () => {
     expect(spawn).toHaveBeenCalledWith('terminals.spawn', expect.objectContaining({ model: 'haiku', effort: 'low' }))
   })
 
+  // F9 (Config Geral) — settings.orchestratorModel como fallback quando nem a invocação
+  // nem o profile do worker especificam um model.
+  it('agent_invoke: sem model na invocação nem no profile → usa deps.defaultModel (settings.orchestratorModel)', async () => {
+    const spawn = vi.fn().mockResolvedValue({ id: 'worker-3' })
+    const d = deps({
+      currentProject: () => '/proj',
+      isTrusted: () => true,
+      paneRole: () => 'orchestrator',
+      bridge: { request: spawn },
+      resolveAgent: () => ({ profileId: 'exec', agentName: 'exec-1' }),
+      briefing: { inject: vi.fn() } as never,
+      missionOf: () => 'm1',
+      effectiveEntries: () => ({ exec: { command: 'claude' } }), // sem model próprio
+      defaultModel: () => 'claude-opus-4',
+    })
+    const handlers = registerQueenTools(new McpServer({ name: 't', version: '1' }), d, { terminalId: 'orch' })
+    await handlers['agent_invoke']({ agent: 'exec-1', briefing: 'tarefa' })
+    expect(spawn).toHaveBeenCalledWith('terminals.spawn', expect.objectContaining({ model: 'claude-opus-4' }))
+  })
+
+  it('agent_invoke: model explícito da invocação vence o default de settings.orchestratorModel', async () => {
+    const spawn = vi.fn().mockResolvedValue({ id: 'worker-4' })
+    const d = deps({
+      currentProject: () => '/proj',
+      isTrusted: () => true,
+      paneRole: () => 'orchestrator',
+      bridge: { request: spawn },
+      resolveAgent: () => ({ profileId: 'exec', agentName: 'exec-1' }),
+      briefing: { inject: vi.fn() } as never,
+      missionOf: () => 'm1',
+      effectiveEntries: () => ({ exec: { command: 'claude' } }),
+      defaultModel: () => 'claude-opus-4',
+    })
+    const handlers = registerQueenTools(new McpServer({ name: 't', version: '1' }), d, { terminalId: 'orch' })
+    await handlers['agent_invoke']({ agent: 'exec-1', briefing: 'tarefa', model: 'haiku' })
+    expect(spawn).toHaveBeenCalledWith('terminals.spawn', expect.objectContaining({ model: 'haiku' }))
+  })
+
+  it('agent_invoke: model próprio do profile do worker vence o default de settings.orchestratorModel', async () => {
+    const spawn = vi.fn().mockResolvedValue({ id: 'worker-5' })
+    const d = deps({
+      currentProject: () => '/proj',
+      isTrusted: () => true,
+      paneRole: () => 'orchestrator',
+      bridge: { request: spawn },
+      resolveAgent: () => ({ profileId: 'exec', agentName: 'exec-1' }),
+      briefing: { inject: vi.fn() } as never,
+      missionOf: () => 'm1',
+      effectiveEntries: () => ({ exec: { command: 'claude', model: 'sonnet' } }),
+      defaultModel: () => 'claude-opus-4',
+    })
+    const handlers = registerQueenTools(new McpServer({ name: 't', version: '1' }), d, { terminalId: 'orch' })
+    await handlers['agent_invoke']({ agent: 'exec-1', briefing: 'tarefa' })
+    expect(spawn).toHaveBeenCalledWith('terminals.spawn', expect.objectContaining({ model: 'sonnet' }))
+  })
+
+  it('agent_invoke: sem deps.defaultModel (retrocompat) e sem model algum → model undefined', async () => {
+    const spawn = vi.fn().mockResolvedValue({ id: 'worker-6' })
+    const d = deps({
+      currentProject: () => '/proj',
+      isTrusted: () => true,
+      paneRole: () => 'orchestrator',
+      bridge: { request: spawn },
+      resolveAgent: () => ({ profileId: 'exec', agentName: 'exec-1' }),
+      briefing: { inject: vi.fn() } as never,
+      missionOf: () => 'm1',
+      effectiveEntries: () => ({ exec: { command: 'claude' } }),
+    })
+    const handlers = registerQueenTools(new McpServer({ name: 't', version: '1' }), d, { terminalId: 'orch' })
+    await handlers['agent_invoke']({ agent: 'exec-1', briefing: 'tarefa' })
+    expect(spawn).toHaveBeenCalledWith('terminals.spawn', expect.objectContaining({ model: undefined }))
+  })
+
   it('agent_invoke: fato relevante (overlap de tokens) entra no briefing injetado', async () => {
     const spawn = vi.fn().mockResolvedValue({ id: 'worker-1' })
     const inject = vi.fn()

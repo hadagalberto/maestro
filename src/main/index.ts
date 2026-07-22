@@ -386,6 +386,9 @@ app.whenReady().then(async () => {
     cron: cronService,
     onRecipesChanged: emitRecipesChanged,
     onCronChanged: emitCronChanged,
+    // --- F9 (Config Geral) --- '' (campo limpo no Settings) = sem default, mesma
+    // convenção do registryUrl (linha acima: `|| DEFAULT_REGISTRY_URL`).
+    defaultModel: () => config.get().settings.orchestratorModel || undefined,
   }, new QueenAuth(config.getOrCreateQueenToken()), { port: config.get().settings.queenPort })
   // publish url+token for agents/users (the panel references this file)
   try {
