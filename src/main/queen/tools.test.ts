@@ -662,6 +662,22 @@ describe('registerQueenTools', () => {
     expect(inject).toHaveBeenCalledWith('worker-1', 'faça X')
   })
 
+  it('agent_invoke: model da invocação é repassado ao spawn (roteamento por complexidade)', async () => {
+    const spawn = vi.fn().mockResolvedValue({ id: 'worker-2' })
+    const d = deps({
+      currentProject: () => '/proj',
+      isTrusted: () => true,
+      paneRole: () => 'orchestrator',
+      bridge: { request: spawn },
+      resolveAgent: () => ({ profileId: 'exec', agentName: 'exec-1' }),
+      briefing: { inject: vi.fn() } as never,
+      missionOf: () => 'm1',
+    })
+    const handlers = registerQueenTools(new McpServer({ name: 't', version: '1' }), d, { terminalId: 'orch' })
+    await handlers['agent_invoke']({ agent: 'exec-1', briefing: 'tarefa simples', model: 'haiku', effort: 'low' })
+    expect(spawn).toHaveBeenCalledWith('terminals.spawn', expect.objectContaining({ model: 'haiku', effort: 'low' }))
+  })
+
   it('agent_invoke: fato relevante (overlap de tokens) entra no briefing injetado', async () => {
     const spawn = vi.fn().mockResolvedValue({ id: 'worker-1' })
     const inject = vi.fn()

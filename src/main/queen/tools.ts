@@ -397,6 +397,7 @@ export function registerQueenTools(mcp: McpServer, deps: QueenToolDeps, caller: 
           profileId: resolved.profileId,
           name: resolved.agentName,
           parentId: caller.terminalId,
+          model: a.model,
           effort: a.effort,
         })
         const workerId = (res as { id?: string })?.id
@@ -425,10 +426,11 @@ export function registerQueenTools(mcp: McpServer, deps: QueenToolDeps, caller: 
     handlers['agent_invoke'] = agentInvoke
     mcp.registerTool('agent_invoke', {
       title: 'Invoke agent',
-      description: 'Spawn a roster/catalog agent in a new pane with a briefing (orchestrator only). The worker delivers back via handoff_submit; its pane auto-closes ~30s after an accepted handoff.',
+      description: 'Spawn a roster/catalog agent in a new pane with a briefing (orchestrator only). The worker delivers back via handoff_submit; its pane auto-closes ~30s after an accepted handoff. Route by task complexity: pass a cheaper/faster model for simple work (model), reserve the strong default for hard tasks; effort dials reasoning depth.',
       inputSchema: {
         agent: z.string(),
         briefing: z.string().min(1),
+        model: z.string().optional(),
         effort: effortSchema.optional(),
       },
     }, agentInvoke as never)
