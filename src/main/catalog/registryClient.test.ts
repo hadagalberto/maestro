@@ -1,0 +1,160 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { createHash } from 'node:crypto'
+import { RegistryClient } from './registryClient'
+import type { CatalogIndex, CatalogItem } from '@shared/skills'
+
+function fakeCache() {
+  let cache: { index: CatalogIndex; fetchedAt: number; baseUrl: string } | null = null
+  return {
+    getCache: (baseUrl: string) => (cache && cache.baseUrl === baseUrl ? { index: cache.index, fetchedAt: cache.fetchedAt } : null),
+    setCache: (baseUrl: string, index: CatalogIndex, fetchedAt: number) => { cache = { index, fetchedAt, baseUrl } },
+  }
+}
+
+const item: CatalogItem = {
+  id: 'git-worktrees', name: 'Git Worktrees', description: 'helpers for worktrees',
+  version: '1.0.0', tags: ['git'], clis: ['claude'], dir: 'skills/git-worktrees',
+  files: ['SKILL.md'],
+}
+
+const validIndex: CatalogIndex = { version: 1, updatedAt: '2026-01-01', items: [item] }
+
+function client(over: Partial<{ fetchText: (url: string) => Promise<string>; fetchBin: (url: string) => Promise<Buffer>; now: () => number }> = {}) {
+  const cache = fakeCache()
+  const fetchText = over.fetchText ?? vi.fn().mockResolvedValue(JSON.stringify(validIndex))
+  const fetchBin = over.fetchBin ?? vi.fn().mockResolvedValue(Buffer.from('body'))
+  const now = over.now ?? (() => 1_000_000)
+  const rc = new RegistryClient(() => 'https://reg.example', { fetchText, fetchBin, now, cache: cache as never })
+  return { rc, fetchText, fetchBin, cache }
+}
+
+describe('RegistryClient.index', () => {
+  it('busca e cacheia o índice válido', async () => {
+    const { rc, fetchText } = client()
+    const r = await rc.index()
+    expect(r.stale).toBe(false)
+    expect(r.index.items).toHaveLength(1)
+    expect(fetchText).toHaveBeenCalledWith('https://reg.example/index.json')
+  })
+
+  it('TTL: segunda chamada dentro de 15min não re-busca', async () => {
+    let t = 1_000_000
+    const { rc, fetchText } = client({ now: () => t })
+    await rc.index()
+    t += 5 * 60 * 1000 // 5min depois
+    await rc.index()
+    expect(fetchText).toHaveBeenCalledTimes(1)
+  })
+
+  it('TTL expirado (>15min) → re-busca', async () => {
+    let t = 1_000_000
+    const { rc, fetchText } = client({ now: () => t })
+    await rc.index()
+    t += 16 * 60 * 1000
+    await rc.index()
+    expect(fetchText).toHaveBeenCalledTimes(2)
+  })
+
+  it('force=true sempre re-busca mesmo dentro do TTL', async () => {
+    const { rc, fetchText } = client()
+    await rc.index()
+    await rc.index(true)
+    expect(fetchText).toHaveBeenCalledTimes(2)
+  })
+
+  it('offline com cache → stale:true, devolve o cache antigo', async () => {
+    let t = 1_000_000
+    const fetchText = vi.fn()
+      .mockResolvedValueOnce(JSON.stringify(validIndex))
+      .mockRejectedValueOnce(new Error('network down'))
+    const { rc } = client({ fetchText, now: () => t })
+    await rc.index()
+    t += 16 * 60 * 1000
+    const r = await rc.index()
+    expect(r.stale).toBe(true)
+    expect(r.index.items).toHaveLength(1)
+  })
+
+  it('offline sem cache → throw', async () => {
+    const fetchText = vi.fn().mockRejectedValue(new Error('network down'))
+    const { rc } = client({ fetchText })
+    await expect(rc.index()).rejects.toThrow('network down')
+  })
+
+  it('índice inválido (zod falha) com cache → mantém cache anterior, stale:true', async () => {
+    let t = 1_000_000
+    const fetchText = vi.fn()
+      .mockResolvedValueOnce(JSON.stringify(validIndex))
+      .mockResolvedValueOnce(JSON.stringify({ garbage: true }))
+    const { rc } = client({ fetchText, now: () => t })
+    await rc.index()
+    t += 16 * 60 * 1000
+    const r = await rc.index()
+    expect(r.stale).toBe(true)
+    expect(r.index.items).toHaveLength(1)
+  })
+
+  it('índice inválido sem cache → throw amigável', async () => {
+    const fetchText = vi.fn().mockResolvedValue(JSON.stringify({ garbage: true }))
+    const { rc } = client({ fetchText })
+    await expect(rc.index()).rejects.toThrow(/inválido/)
+  })
+})
+
+describe('RegistryClient.search', () => {
+  it('filtra por substring em id/name/description/tags (case-insensitive)', async () => {
+    const { rc } = client()
+    expect((await rc.search('WORKTREE')).map((i) => i.id)).toEqual(['git-worktrees'])
+    expect((await rc.search('helpers')).map((i) => i.id)).toEqual(['git-worktrees'])
+    expect((await rc.search('git')).map((i) => i.id)).toEqual(['git-worktrees'])
+    expect(await rc.search('nada-a-ver')).toEqual([])
+  })
+
+  it('filtra por CLI compatível', async () => {
+    const { rc } = client()
+    expect((await rc.search('', 'claude')).map((i) => i.id)).toEqual(['git-worktrees'])
+    expect(await rc.search('', 'gemini')).toEqual([])
+  })
+})
+
+describe('RegistryClient.fetchItemFiles', () => {
+  it('baixa cada arquivo do item', async () => {
+    const { rc, fetchBin } = client()
+    const files = await rc.fetchItemFiles(item)
+    expect(files).toEqual([{ rel: 'SKILL.md', content: Buffer.from('body') }])
+    expect(fetchBin).toHaveBeenCalledWith('https://reg.example/skills/git-worktrees/SKILL.md')
+  })
+
+  it('rejeita rel path perigoso antes de baixar', async () => {
+    const { rc, fetchBin } = client()
+    const evil: CatalogItem = { ...item, files: ['../escape.txt'] }
+    await expect(rc.fetchItemFiles(evil)).rejects.toThrow(/inválido/)
+    expect(fetchBin).not.toHaveBeenCalled()
+  })
+
+  it('aborta quando um arquivo excede o cap de 512KB', async () => {
+    const fetchBin = vi.fn().mockResolvedValue(Buffer.alloc(512 * 1024 + 1))
+    const { rc } = client({ fetchBin })
+    await expect(rc.fetchItemFiles(item)).rejects.toThrow(/512KB/)
+  })
+
+  it('aborta quando o total excede o cap de 2MB (cada arquivo abaixo do cap de 512KB)', async () => {
+    const chunk = Buffer.alloc(500 * 1024) // < 512KB por arquivo
+    const fetchBin = vi.fn().mockResolvedValue(chunk)
+    const multi: CatalogItem = { ...item, files: ['a.txt', 'b.txt', 'c.txt', 'd.txt', 'e.txt'] } // 5*500KB > 2MB
+    const { rc } = client({ fetchBin })
+    await expect(rc.fetchItemFiles(multi)).rejects.toThrow(/2MB/)
+  })
+
+  it('verifica sha256 quando declarado; mismatch aborta', async () => {
+    const content = Buffer.from('body')
+    const good = createHash('sha256').update(content).digest('hex')
+    const { rc } = client({ fetchBin: vi.fn().mockResolvedValue(content) })
+    const withSha: CatalogItem = { ...item, sha256: { 'SKILL.md': good } }
+    await expect(rc.fetchItemFiles(withSha)).resolves.toEqual([{ rel: 'SKILL.md', content }])
+
+    const badSha: CatalogItem = { ...item, sha256: { 'SKILL.md': 'deadbeef' } }
+    const { rc: rc2 } = client({ fetchBin: vi.fn().mockResolvedValue(content) })
+    await expect(rc2.fetchItemFiles(badSha)).rejects.toThrow(/sha256/)
+  })
+})
