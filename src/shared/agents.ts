@@ -53,6 +53,8 @@ export const ROLE_TOOL_MATRIX: Readonly<Record<string, readonly AgentRole[]>> = 
   list_pins: ALL_ROLES,
   get_notes: ALL_ROLES,
   task_list: ALL_ROLES,
+  // memória compartilhada (F6) — leitura é dado, todos; escrita segue a classe de create_pin.
+  memory_read: ALL_ROLES,
 
   // coordenação — só orchestrator
   spawn_terminal: ORCH_ONLY,
@@ -80,6 +82,7 @@ export const ROLE_TOOL_MATRIX: Readonly<Record<string, readonly AgentRole[]>> = 
   set_pin_done: NO_SCOUT,
   append_notes: NO_SCOUT,
   task_update: NO_SCOUT,
+  memory_write: NO_SCOUT,
 
   // mutações pesadas — orchestrator + executor
   update_pin: ORCH_EXEC,

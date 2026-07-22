@@ -17,6 +17,7 @@ import { QueenAuth } from './auth'
 import { Mailbox } from './mailbox'
 import { AgentTree } from './agentTree'
 import { PinsStore } from '../pins/pinsStore'
+import { MemoryStore } from '../memory/memoryStore'
 import { MissionStore } from '../missions/missionStore'
 import { HandoffStore } from './handoffStore'
 import { SquadRuntime } from './squadRuntime'
@@ -42,6 +43,8 @@ function deps(notify = vi.fn()): Parameters<typeof startQueen>[0] {
     agentTree,
     pins: new PinsStore(),
     onPinsChanged: vi.fn(),
+    memory: new MemoryStore(),
+    onMemoryChanged: vi.fn(),
     missions: new MissionStore(),
     worktrees: { add: vi.fn(), remove: vi.fn(), list: vi.fn(), prune: vi.fn() },
     onMissionsChanged: vi.fn(),
@@ -75,8 +78,9 @@ describe('Queen integration (real MCP client)', () => {
       const { client, transport } = await connect(h.url, 'tok')
       const tools = await client.listTools()
       expect(tools.tools.map((t) => t.name)).toContain('notify')
-      // 31 (F0-F4) + catalog_search + catalog_install; agent_invoke só p/ orquestrador identificado
-      expect(tools.tools.length).toBe(33)
+      // 31 (F0-F4) + catalog_search + catalog_install + memory_write + memory_read (F6);
+      // agent_invoke só p/ orquestrador identificado
+      expect(tools.tools.length).toBe(35)
 
       await client.callTool({ name: 'notify', arguments: { title: 'T', body: 'B' } })
       expect(notify).toHaveBeenCalledWith('T', 'B')
@@ -131,7 +135,7 @@ describe('Queen integration (real MCP client)', () => {
       expect(fullNames).toContain('spawn_terminal')
       expect(fullNames).toContain('handoff_submit')
       expect(fullNames).not.toContain('agent_invoke')
-      expect(fullNames.length).toBe(33)
+      expect(fullNames.length).toBe(35)
 
       // sessão B: token por-pane de nó scout → só matriz scout (+ handoff_* + catalog_search)
       const scout = await connect(h.url, paneToken('tok', 'scout-pane'))
@@ -142,13 +146,15 @@ describe('Queen integration (real MCP client)', () => {
       expect(scoutNames).toContain('handoff_submit')
       expect(scoutNames).toContain('handoff_list')
       expect(scoutNames).toContain('catalog_search')
+      expect(scoutNames).toContain('memory_read')
       expect(scoutNames).not.toContain('spawn_terminal')
       expect(scoutNames).not.toContain('write_terminal')
       expect(scoutNames).not.toContain('create_pin')
       expect(scoutNames).not.toContain('task_create')
       expect(scoutNames).not.toContain('catalog_install')
+      expect(scoutNames).not.toContain('memory_write')
       expect(scoutNames).not.toContain('agent_invoke')
-      expect(scoutNames.length).toBe(17)
+      expect(scoutNames.length).toBe(18)
 
       const r = await scout.client.callTool({ name: 'spawn_terminal', arguments: { profileId: 'claude' } })
       expect(r.isError).toBe(true)
@@ -272,5 +278,27 @@ describe('Queen integration (real MCP client)', () => {
     } finally {
       rmSync(targetDir, { recursive: true, force: true })
     }
+  })
+
+  // --- F6 §7: memory_write → memory_read round-trip main-owned (sem renderer) ---
+
+  it('memory_write → memory_read round-trip via cliente MCP real', async () => {
+    const d = deps()
+    const root = mkdtempSync(join(tmpdir(), 'maestro-memory-e2e-'))
+    d.currentProject = () => root
+    const h = await startQueen(d, new QueenAuth('tok'))
+    try {
+      const { client, transport } = await connect(h.url, 'tok')
+      const written = await client.callTool({ name: 'memory_write', arguments: { text: 'deploy é via Coolify', tags: ['deploy'] } })
+      expect(written.isError).toBeFalsy()
+      const fact = JSON.parse((written.content as { text: string }[])[0].text)
+      expect(fact).toMatchObject({ text: 'deploy é via Coolify', tags: ['deploy'], author: 'agent' })
+
+      const read = await client.callTool({ name: 'memory_read', arguments: { query: 'coolify' } })
+      const facts = JSON.parse((read.content as { text: string }[])[0].text)
+      expect(facts).toHaveLength(1)
+      expect(facts[0].id).toBe(fact.id)
+      await transport.close()
+    } finally { await h.close() }
   })
 })

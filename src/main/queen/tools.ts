@@ -7,6 +7,7 @@ import type { Discussion } from '@shared/discussion/types'
 import type { AgentRole, ProfileEntry } from '@shared/types'
 import type { AgentTree } from './agentTree'
 import type { PinsStore } from '../pins/pinsStore'
+import type { MemoryStore } from '../memory/memoryStore'
 import type { MissionStore } from '../missions/missionStore'
 import type { WorktreeService } from '../git/worktreeService'
 import type { HandoffStore } from './handoffStore'
@@ -30,6 +31,9 @@ export interface QueenToolDeps {
   agentTree: AgentTree
   pins: PinsStore
   onPinsChanged: () => void
+  // --- F6 (memória compartilhada) ---
+  memory: MemoryStore
+  onMemoryChanged: () => void
   missions: MissionStore
   worktrees: Pick<WorktreeService, 'add' | 'remove' | 'list' | 'prune'>
   onMissionsChanged: () => void
@@ -210,6 +214,37 @@ export function registerQueenTools(mcp: McpServer, deps: QueenToolDeps, caller: 
     (a) => { const r = proj(); if (!r) return noProj(); deps.pins.setNotes(r, a.notes as string); return changed(ok('saved')) })
   reg('append_notes', { title: 'Append notes', description: 'Append a line to the project notes', inputSchema: { chunk: z.string() } },
     (a) => { const r = proj(); if (!r) return noProj(); deps.pins.appendNotes(r, a.chunk as string); return changed(ok('appended')) })
+
+  // --- F6 §4.4 memória compartilhada (OverMemory-like) — sem trust gate, exige projeto aberto ---
+
+  reg('memory_write', {
+    title: 'Memory write',
+    description: 'Record a durable fact in the shared project memory (all agents of this project can read it later, across sessions)',
+    inputSchema: {
+      text: z.string().min(1).max(2000),
+      tags: z.array(z.string().min(1).max(32)).max(8).optional(),
+      author: z.string().max(64).optional(), // recomende MAESTRO_TERMINAL_ID ou nome do perfil; default 'agent'
+    },
+  }, (a) => {
+    const r = proj(); if (!r) return noProj()
+    const f = deps.memory.write(r, { text: a.text as string, tags: a.tags as string[] | undefined, author: (a.author as string) ?? 'agent' })
+    deps.onMemoryChanged()
+    return json(f)
+  })
+
+  reg('memory_read', {
+    title: 'Memory read',
+    description: 'Read durable facts from the shared project memory; filter by free-text query and/or tags',
+    inputSchema: {
+      query: z.string().optional(),
+      tags: z.array(z.string()).optional(),
+      limit: z.number().int().positive().max(50).optional(),
+    },
+  }, (a) => {
+    const r = proj(); return r
+      ? json(deps.memory.search(r, { query: a.query as string | undefined, tags: a.tags as string[] | undefined, limit: a.limit as number | undefined }))
+      : noProj()
+  })
 
   // Missões / tasks board (F2 §4.7) — tasks sem trust gate; mission_create com worktree gated.
   const missionsChanged = <T>(v: T): T => { deps.onMissionsChanged(); return v }

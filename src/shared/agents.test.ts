@@ -34,6 +34,8 @@ describe('toolsForRole', () => {
     expect(t.has('create_pin')).toBe(true)
     expect(t.has('update_pin')).toBe(true)
     expect(t.has('list_terminals')).toBe(true)
+    expect(t.has('memory_write')).toBe(true)
+    expect(t.has('memory_read')).toBe(true)
   })
 
   it('scout é read-only + mensageria (sem pins mutáveis, sem task_update)', () => {
@@ -53,6 +55,8 @@ describe('toolsForRole', () => {
     expect(t.has('append_notes')).toBe(false)
     expect(t.has('task_update')).toBe(false)
     expect(t.has('spawn_terminal')).toBe(false)
+    expect(t.has('memory_read')).toBe(true)
+    expect(t.has('memory_write')).toBe(false)
   })
 
   it('reviewer = scout + anotar veredito (pin leve, append_notes, task_update)', () => {
@@ -68,6 +72,8 @@ describe('toolsForRole', () => {
     expect(t.has('set_notes')).toBe(false)
     expect(t.has('spawn_terminal')).toBe(false)
     expect(t.has('task_create')).toBe(false)
+    expect(t.has('memory_write')).toBe(true)
+    expect(t.has('memory_read')).toBe(true)
   })
 
   it('os 4 roles cobrem a amostra da matriz (snapshot estrutural)', () => {
@@ -83,6 +89,8 @@ describe('toolsForRole', () => {
       task_list: { orchestrator: true, executor: true, scout: true, reviewer: true },
       mission_create: { orchestrator: true, executor: false, scout: false, reviewer: false },
       mission_set_status: { orchestrator: true, executor: false, scout: false, reviewer: false },
+      memory_read: { orchestrator: true, executor: true, scout: true, reviewer: true },
+      memory_write: { orchestrator: true, executor: true, scout: false, reviewer: true },
     }
     for (const [tool, expected] of Object.entries(sample)) {
       for (const role of roles) {
@@ -106,6 +114,7 @@ import { registerQueenTools } from '../main/queen/tools'
 import { Mailbox } from '../main/queen/mailbox'
 import { AgentTree } from '../main/queen/agentTree'
 import { PinsStore } from '../main/pins/pinsStore'
+import { MemoryStore } from '../main/memory/memoryStore'
 import { MissionStore } from '../main/missions/missionStore'
 import { HandoffStore } from '../main/queen/handoffStore'
 import { SquadRuntime } from '../main/queen/squadRuntime'
@@ -132,6 +141,8 @@ describe('matriz × registerQueenTools', () => {
       agentTree: new AgentTree(() => 1),
       pins: new PinsStore(),
       onPinsChanged: vi.fn(),
+      memory: new MemoryStore(),
+      onMemoryChanged: vi.fn(),
       missions: new MissionStore(),
       worktrees: { add: vi.fn(), remove: vi.fn(), list: vi.fn(), prune: vi.fn() },
       onMissionsChanged: vi.fn(),

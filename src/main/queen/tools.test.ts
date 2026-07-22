@@ -12,6 +12,7 @@ import { registerQueenTools } from './tools'
 import { Mailbox } from './mailbox'
 import { AgentTree } from './agentTree'
 import { PinsStore } from '../pins/pinsStore'
+import { MemoryStore } from '../memory/memoryStore'
 import { MissionStore } from '../missions/missionStore'
 import { HandoffStore } from './handoffStore'
 import { SquadRuntime } from './squadRuntime'
@@ -38,6 +39,8 @@ function deps(over: Partial<Parameters<typeof registerQueenTools>[1]> = {}) {
     agentTree,
     pins: new PinsStore(),
     onPinsChanged: vi.fn(),
+    memory: new MemoryStore(),
+    onMemoryChanged: vi.fn(),
     missions: new MissionStore(),
     worktrees: { add: vi.fn(), remove: vi.fn(), list: vi.fn(), prune: vi.fn() },
     onMissionsChanged: vi.fn(),
@@ -59,11 +62,12 @@ function deps(over: Partial<Parameters<typeof registerQueenTools>[1]> = {}) {
 // helper: find a registered tool's handler via the McpServer internal registry by calling listTools through a connected client is heavy;
 // instead registerQueenTools returns a map of name->handler for direct unit testing.
 describe('registerQueenTools', () => {
-  it('registra as 33 tools e devolve o mapa de handlers (sem identidade: sem agent_invoke)', () => {
+  it('registra as 35 tools e devolve o mapa de handlers (sem identidade: sem agent_invoke)', () => {
     const mcp = new McpServer({ name: 't', version: '1' })
     const handlers = registerQueenTools(mcp, deps())
-    // 31 (F0-F4) + catalog_search + catalog_install; agent_invoke só p/ orquestrador identificado
-    expect(Object.keys(handlers).length).toBe(33)
+    // 31 (F0-F4) + catalog_search + catalog_install + memory_write + memory_read (F6);
+    // agent_invoke só p/ orquestrador identificado
+    expect(Object.keys(handlers).length).toBe(35)
     expect(handlers['notify']).toBeTypeOf('function')
     expect(handlers['mission_create']).toBeTypeOf('function')
     expect(handlers['task_list']).toBeTypeOf('function')
@@ -71,6 +75,8 @@ describe('registerQueenTools', () => {
     expect(handlers['handoff_list']).toBeTypeOf('function')
     expect(handlers['catalog_search']).toBeTypeOf('function')
     expect(handlers['catalog_install']).toBeTypeOf('function')
+    expect(handlers['memory_write']).toBeTypeOf('function')
+    expect(handlers['memory_read']).toBeTypeOf('function')
     expect(handlers['agent_invoke']).toBeUndefined()
   })
   it('notify chama deps.notify e retorna texto', async () => {
@@ -148,6 +154,54 @@ describe('registerQueenTools', () => {
     await handlers['set_notes']({ notes: 'oi' })
     const r = await handlers['get_notes']({})
     expect((r as { content: { text: string }[] }).content[0].text).toBe('oi')
+  })
+
+  // --- F6 §4.4 memory_write / memory_read ---
+
+  it('memory_write sem projeto → isError "nenhum projeto aberto"', async () => {
+    const mcp = new McpServer({ name: 't', version: '1' }); const d = deps({ currentProject: () => null })
+    const handlers = registerQueenTools(mcp, d)
+    const r = await handlers['memory_write']({ text: 'x' })
+    expect(r.isError).toBe(true)
+    expect(r.content[0].text).toMatch(/nenhum projeto aberto/)
+  })
+
+  it('memory_write com projeto grava e chama deps.onMemoryChanged', async () => {
+    const mcp = new McpServer({ name: 't', version: '1' }); const d = deps({ currentProject: () => '/proj' })
+    const handlers = registerQueenTools(mcp, d)
+    const r = await handlers['memory_write']({ text: 'deploy é via Coolify', tags: ['deploy'] })
+    const body = JSON.parse(r.content[0].text)
+    expect(body).toMatchObject({ text: 'deploy é via Coolify', tags: ['deploy'], author: 'agent' })
+    expect(d.onMemoryChanged).toHaveBeenCalled()
+  })
+
+  it('memory_read devolve o que foi gravado e filtra por query/tags', async () => {
+    const mcp = new McpServer({ name: 't', version: '1' }); const d = deps({ currentProject: () => '/proj' })
+    const handlers = registerQueenTools(mcp, d)
+    await handlers['memory_write']({ text: 'deploy é via Coolify', tags: ['deploy'] })
+    await handlers['memory_write']({ text: 'nada a ver com isso' })
+    const all = JSON.parse((await handlers['memory_read']({})).content[0].text)
+    expect(all).toHaveLength(2)
+    const byQuery = JSON.parse((await handlers['memory_read']({ query: 'coolify' })).content[0].text)
+    expect(byQuery).toHaveLength(1)
+    expect(byQuery[0].text).toBe('deploy é via Coolify')
+    const byTags = JSON.parse((await handlers['memory_read']({ tags: ['deploy'] })).content[0].text)
+    expect(byTags).toHaveLength(1)
+  })
+
+  it('memory_read sem projeto → isError', async () => {
+    const mcp = new McpServer({ name: 't', version: '1' }); const d = deps({ currentProject: () => null })
+    const handlers = registerQueenTools(mcp, d)
+    const r = await handlers['memory_read']({})
+    expect(r.isError).toBe(true)
+  })
+
+  it('memory_write NÃO exige trust (projeto não confiável ainda grava — igual pins)', async () => {
+    const mcp = new McpServer({ name: 't', version: '1' })
+    const d = deps({ currentProject: () => '/proj', isTrusted: () => false })
+    const handlers = registerQueenTools(mcp, d)
+    const r = await handlers['memory_write']({ text: 'x' })
+    expect(r.isError).toBeFalsy()
   })
 
   // --- F2 §4.7 mission/task tools ---
@@ -285,7 +339,7 @@ describe('registerQueenTools', () => {
   it('sem tid registra toolset completo (retrocompat) — sem agent_invoke', () => {
     const mcp = new McpServer({ name: 't', version: '1' })
     const handlers = registerQueenTools(mcp, deps())
-    expect(Object.keys(handlers).length).toBe(33)
+    expect(Object.keys(handlers).length).toBe(35)
     expect(handlers['spawn_terminal']).toBeTypeOf('function')
     expect(handlers['task_create']).toBeTypeOf('function')
     expect(handlers['agent_invoke']).toBeUndefined()
@@ -307,8 +361,10 @@ describe('registerQueenTools', () => {
     expect(orch['catalog_search']).toBeTypeOf('function')
     expect(orch['catalog_install']).toBeTypeOf('function')
     expect(orch['agent_invoke']).toBeTypeOf('function')
-    // orchestrator: 33 da matriz (está em todos os grupos) + agent_invoke (fora da matriz) = 34
-    expect(Object.keys(orch).length).toBe(34)
+    expect(orch['memory_write']).toBeTypeOf('function')
+    expect(orch['memory_read']).toBeTypeOf('function')
+    // orchestrator: 35 da matriz (está em todos os grupos) + agent_invoke (fora da matriz) = 36
+    expect(Object.keys(orch).length).toBe(36)
 
     const exec = registerQueenTools(new McpServer({ name: 't', version: '1' }), deps({ roleOf, hasTerminal, paneRole }), { terminalId: 'exec' })
     expect(exec['spawn_terminal']).toBeUndefined()
@@ -326,6 +382,8 @@ describe('registerQueenTools', () => {
     expect(exec['handoff_list']).toBeTypeOf('function')
     expect(exec['catalog_search']).toBeTypeOf('function')
     expect(exec['catalog_install']).toBeTypeOf('function')
+    expect(exec['memory_write']).toBeTypeOf('function')
+    expect(exec['memory_read']).toBeTypeOf('function')
   })
 
   it('nó vivo sem role → toolset completo (retrocompat, critério 4) — sem agent_invoke', () => {
@@ -334,7 +392,7 @@ describe('registerQueenTools', () => {
       deps({ roleOf: () => undefined, hasTerminal: () => true }),
       { terminalId: 'legacy-pane' },
     )
-    expect(Object.keys(handlers).length).toBe(33)
+    expect(Object.keys(handlers).length).toBe(35)
     expect(handlers['spawn_terminal']).toBeTypeOf('function')
     expect(handlers['agent_invoke']).toBeUndefined()
   })
@@ -355,6 +413,7 @@ describe('registerQueenTools', () => {
     expect(handlers['handoff_submit']).toBeTypeOf('function')
     expect(handlers['handoff_list']).toBeTypeOf('function')
     expect(handlers['catalog_search']).toBeTypeOf('function')
+    expect(handlers['memory_read']).toBeTypeOf('function')
     expect(handlers['spawn_terminal']).toBeUndefined()
     expect(handlers['write_terminal']).toBeUndefined()
     expect(handlers['create_pin']).toBeUndefined()
@@ -362,6 +421,7 @@ describe('registerQueenTools', () => {
     expect(handlers['task_update']).toBeUndefined()
     expect(handlers['set_notes']).toBeUndefined()
     expect(handlers['catalog_install']).toBeUndefined()
+    expect(handlers['memory_write']).toBeUndefined()
     expect(handlers['agent_invoke']).toBeUndefined()
   })
 
@@ -375,6 +435,8 @@ describe('registerQueenTools', () => {
     expect(handlers['append_notes']).toBeTypeOf('function')
     expect(handlers['task_update']).toBeTypeOf('function')
     expect(handlers['catalog_search']).toBeTypeOf('function')
+    expect(handlers['memory_write']).toBeTypeOf('function')
+    expect(handlers['memory_read']).toBeTypeOf('function')
     expect(handlers['spawn_terminal']).toBeUndefined()
     expect(handlers['set_notes']).toBeUndefined()
     expect(handlers['delete_pin']).toBeUndefined()
