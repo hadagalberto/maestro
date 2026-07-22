@@ -1,6 +1,9 @@
+import { existsSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import { ipcMain, shell, dialog, type IpcMainInvokeEvent } from 'electron'
 import { schemaByChannel } from '@shared/schemas'
 import { TRUST_REQUIRED, type IpcChannel, type IpcRequest, type ProjectState } from '@shared/ipc'
+import type { MissionView } from '@shared/missions'
 import type { QueenInfo, QueenResponse } from '@shared/queen'
 import { ConfigStore } from './configStore'
 import { PtyHostBridge } from './ptyHostBridge'
@@ -13,6 +16,8 @@ import type { AgentTree } from './queen/agentTree'
 import type { GitService } from './git/gitService'
 import type { FileService } from './files/fileService'
 import type { PinsStore } from './pins/pinsStore'
+import type { MissionStore } from './missions/missionStore'
+import type { WorktreeService } from './git/worktreeService'
 
 export interface RouterDeps {
   config: ConfigStore
@@ -29,6 +34,9 @@ export interface RouterDeps {
   files: FileService
   pins: PinsStore
   emitPinsChanged: () => void
+  missions: MissionStore
+  worktrees: WorktreeService
+  emitMissionsChanged: () => void
   currentProjectRoot: () => string | null
   suggestProfile: () => { command: string; args: string[]; stdin?: boolean } | null   // AI cmd+args for commit suggestion
   notifyTask: (title: string, body: string) => void                  // OS notification (gated in main)
@@ -66,7 +74,15 @@ export function registerIpc(deps: RouterDeps): void {
   handle('pty:resize', (a) => { deps.ptyHost.resize(a.id, a.cols, a.rows) })
   // keepScrollback (hibernação): mata o PTY mas preserva o arquivo de scrollback.
   // Fechar pane definitivo chama sem o flag → o delete roda (caminho único da F0).
-  handle('pty:kill', (a) => { deps.ptyHost.kill(a.id); deps.agentTree.close(a.id); if (!a.keepScrollback) deps.scrollback.delete?.(a.id) })
+  // detachPane varre TODOS os roots (paneId é UUID global) — na troca de projeto o
+  // root corrente já é o novo quando o renderer manda pty:kill dos panes antigos.
+  handle('pty:kill', (a) => {
+    deps.ptyHost.kill(a.id)
+    deps.agentTree.close(a.id)
+    if (!a.keepScrollback) deps.scrollback.delete?.(a.id)
+    deps.missions.detachPane(a.id)
+    deps.emitMissionsChanged()
+  })
   handle('config:get', () => deps.config.get())
   handle('config:set', (a) => { deps.config.set(a.patch) })
   handle('scrollback:save', (a) => { deps.scrollback.save(a.id, a.data) })
@@ -132,6 +148,78 @@ export function registerIpc(deps: RouterDeps): void {
   handle('notes:append', (a) => { const r = proot(); if (r) { deps.pins.appendNotes(r, a.chunk); pinsChanged() } })
 
   handle('app:notify', (a) => { deps.notifyTask(a.title, a.body) })
+
+  // Missões / tasks — root sempre via currentProjectRoot (nunca path do renderer).
+  const asViews = (r: string): MissionView[] =>
+    deps.missions.list(r).map((m) => ({
+      ...m,
+      worktreeMissing: m.worktreePath != null && !existsSync(m.worktreePath),
+    }))
+
+  handle('mission:create', async (a) => {
+    const r = root()
+    if (!r) return { ok: false as const, message: 'nenhum projeto aberto' }
+    const id = randomUUID()
+    let worktreePath: string | undefined
+    if (a.useWorktree) {
+      const wt = await deps.worktrees.add(r, { id, name: a.name })
+      if (!wt.ok) return { ok: false as const, message: wt.message }
+      worktreePath = wt.path
+    }
+    try {
+      const mission = deps.missions.create(r, {
+        id, name: a.name, mode: a.mode, intake: a.intake, worktreePath,
+      })
+      deps.emitMissionsChanged()
+      return { ok: true as const, mission }
+    } catch (e) {
+      return { ok: false as const, message: e instanceof Error ? e.message : String(e) }
+    }
+  })
+
+  handle('mission:list', () => {
+    const r = root()
+    return r ? asViews(r) : []
+  })
+
+  handle('mission:setStatus', (a) => {
+    const r = root()
+    if (!r) return []
+    deps.missions.setStatus(r, a.id, a.status)
+    deps.emitMissionsChanged()
+    return asViews(r)
+  })
+
+  handle('mission:archive', async (a) => {
+    const r = root()
+    if (!r) return { ok: false as const, message: 'nenhum projeto aberto' }
+    const m = deps.missions.get(r, a.id)
+    if (!m) return { ok: false as const, message: 'missão não encontrada' }
+    if (m.worktreePath) {
+      if (existsSync(m.worktreePath)) {
+        const rem = await deps.worktrees.remove(r, m.worktreePath, a.force)
+        if (!rem.ok) return { ok: false as const, message: rem.message ?? 'falha ao remover worktree' }
+      } else {
+        // órfão: pasta sumiu fora do app — só prune (apêndice F2)
+        await deps.worktrees.prune(r)
+      }
+    }
+    deps.missions.setStatus(r, a.id, 'archived')
+    deps.emitMissionsChanged()
+    return { ok: true as const, paneIds: m.paneIds }
+  })
+
+  handle('mission:attachPane', (a) => {
+    const r = root()
+    if (!r) return
+    deps.missions.attachPane(r, a.missionId, a.paneId)
+    deps.emitMissionsChanged()
+  })
+
+  handle('tasks:list', (a) => {
+    const r = root()
+    return r ? deps.missions.listTasks(r, a.missionId) : []
+  })
 }
 
 export function makeSenderGuard(devUrl: string, isPackaged: boolean) {

@@ -20,6 +20,8 @@ import { QueenStore } from './queen/queenStore'
 import { GitService } from './git/gitService'
 import { FileService } from './files/fileService'
 import { PinsStore } from './pins/pinsStore'
+import { MissionStore } from './missions/missionStore'
+import { WorktreeService } from './git/worktreeService'
 import { discussionEventChannel, type ProjectState } from '@shared/ipc'
 import type { QueenInfo } from '@shared/queen'
 import { randomUUID } from 'node:crypto'
@@ -55,7 +57,10 @@ const agentTree = new AgentTree(undefined, queenStore)
 const git = new GitService()
 const files = new FileService()
 const pins = new PinsStore()
+const missions = new MissionStore()
+const worktrees = new WorktreeService()
 const emitPinsChanged = () => { if (win && !win.webContents.isDestroyed()) win.webContents.send('pins:changed') }
+const emitMissionsChanged = () => { if (win && !win.webContents.isDestroyed()) win.webContents.send('missions:changed') }
 ptyHost.onExit = (id, code) => {
   const node = agentTree.get(id)
   const r = agentTree.markExited(id, code)
@@ -178,6 +183,9 @@ app.whenReady().then(async () => {
     files,
     pins,
     emitPinsChanged,
+    missions,
+    worktrees,
+    emitMissionsChanged,
     currentProjectRoot: () => config.get().currentProject,
     suggestProfile: () => {
       const entries = project.effectiveEntries()

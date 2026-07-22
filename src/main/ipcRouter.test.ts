@@ -1,4 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
 
 // Captura os handlers registrados via ipcMain.handle para invocá-los direto.
 const handlers = new Map<string, (e: unknown, raw: unknown) => unknown>()
@@ -10,31 +13,99 @@ vi.mock('electron', () => ({
   shell: { openExternal: vi.fn() },
   dialog: { showOpenDialog: vi.fn() },
 }))
-vi.mock('electron-store', () => ({ default: vi.fn(function () { return { get: () => undefined, set: vi.fn() } }) }))
+
+// MissionStore real com electron-store em memória
+const mem = new Map<string, unknown>()
+vi.mock('electron-store', () => ({
+  default: vi.fn(function (this: { get: (k: string) => unknown; set: (k: string, v: unknown) => void }) {
+    this.get = (k: string) => mem.get(k)
+    this.set = (k: string, v: unknown) => { mem.set(k, v) }
+  }),
+}))
 
 import { registerIpc, type RouterDeps } from './ipcRouter'
+import { MissionStore } from './missions/missionStore'
 
-function makeDeps(): { deps: RouterDeps; kill: ReturnType<typeof vi.fn>; del: ReturnType<typeof vi.fn> } {
+const ROOT = '/proj/a'
+
+function invoke<T = unknown>(ch: string, raw?: unknown): T | Promise<T> {
+  return handlers.get(ch)!( {}, raw ) as T | Promise<T>
+}
+
+type WtMocks = {
+  add: ReturnType<typeof vi.fn>
+  remove: ReturnType<typeof vi.fn>
+  prune: ReturnType<typeof vi.fn>
+  list: ReturnType<typeof vi.fn>
+}
+
+function makeDeps(opts?: {
+  root?: string | null
+  worktrees?: Partial<WtMocks>
+}): {
+  deps: RouterDeps
+  kill: ReturnType<typeof vi.fn>
+  del: ReturnType<typeof vi.fn>
+  emitMissionsChanged: ReturnType<typeof vi.fn>
+  missions: MissionStore
+  worktrees: WtMocks
+} {
   const kill = vi.fn()
   const del = vi.fn()
+  const emitMissionsChanged = vi.fn()
+  const missions = new MissionStore()
+  const worktrees: WtMocks = {
+    add: vi.fn(async () => ({ ok: true as const, path: '/wt/path', branch: 'maestro/x-abcd' })),
+    remove: vi.fn(async () => ({ ok: true as const })),
+    prune: vi.fn(async () => {}),
+    list: vi.fn(async () => []),
+    ...opts?.worktrees,
+  }
+  const root = opts && 'root' in opts ? opts.root : ROOT
   const deps = {
     ptyHost: { kill },
     agentTree: { close: vi.fn() },
     scrollback: { delete: del, save: vi.fn(), load: vi.fn() },
     isTrustedSender: () => true,
+    missions,
+    worktrees,
+    emitMissionsChanged,
+    currentProjectRoot: () => root ?? null,
+    // stubs mínimos para canais que o registerIpc registra mas não usamos nos testes
+    config: { get: () => ({ trust: [] }) },
+    project: {},
+    discussion: {},
+    discussionStore: {},
+    queenInfo: () => ({}),
+    bridge: { handleResponse: vi.fn() },
+    git: {},
+    files: {},
+    pins: {},
+    emitPinsChanged: vi.fn(),
+    suggestProfile: () => null,
+    notifyTask: vi.fn(),
+    mcpAugment: () => ({ args: [], env: {} }),
   } as unknown as RouterDeps
-  return { deps, kill, del }
+  return { deps, kill, del, emitMissionsChanged, missions, worktrees }
 }
 
-beforeEach(() => handlers.clear())
+beforeEach(() => {
+  handlers.clear()
+  mem.clear()
+})
 
 describe('ipcRouter pty:kill (keepScrollback)', () => {
-  it('sem keepScrollback → apaga o scrollback', () => {
-    const { deps, kill, del } = makeDeps()
+  it('sem keepScrollback → apaga o scrollback + detachPane + emit', () => {
+    const { deps, kill, del, emitMissionsChanged, missions } = makeDeps()
+    missions.create(ROOT, { name: 'M', mode: 'free', intake: '' })
+    const m = missions.list(ROOT)[0]
+    missions.attachPane(ROOT, m.id, 'pane-1')
     registerIpc(deps)
     handlers.get('pty:kill')!({}, { id: 'pane-1' })
     expect(kill).toHaveBeenCalledWith('pane-1')
     expect(del).toHaveBeenCalledWith('pane-1')
+    expect(missions.get(ROOT, m.id)!.paneIds).toEqual([])
+    expect(emitMissionsChanged).toHaveBeenCalled()
   })
   it('keepScrollback:false → apaga o scrollback', () => {
     const { deps, del } = makeDeps()
@@ -42,11 +113,226 @@ describe('ipcRouter pty:kill (keepScrollback)', () => {
     handlers.get('pty:kill')!({}, { id: 'pane-1', keepScrollback: false })
     expect(del).toHaveBeenCalledWith('pane-1')
   })
-  it('keepScrollback:true → NÃO apaga o scrollback', () => {
-    const { deps, kill, del } = makeDeps()
+  it('keepScrollback:true → NÃO apaga o scrollback, mas detach', () => {
+    const { deps, kill, del, emitMissionsChanged } = makeDeps()
     registerIpc(deps)
     handlers.get('pty:kill')!({}, { id: 'pane-1', keepScrollback: true })
     expect(kill).toHaveBeenCalledWith('pane-1')
     expect(del).not.toHaveBeenCalled()
+    expect(emitMissionsChanged).toHaveBeenCalled()
+  })
+  it('detachPane varre todos os roots (troca de projeto)', () => {
+    const { deps, missions } = makeDeps({ root: '/proj/b' })
+    const ma = missions.create('/proj/a', { name: 'A', mode: 'free', intake: '' })
+    missions.attachPane('/proj/a', ma.id, 'pane-old')
+    registerIpc(deps)
+    handlers.get('pty:kill')!({}, { id: 'pane-old' })
+    // root corrente é B, mas o pane da missão de A foi removido
+    expect(missions.get('/proj/a', ma.id)!.paneIds).toEqual([])
+  })
+})
+
+describe('ipcRouter mission:* / tasks:list', () => {
+  it('mission:create sem projeto → ok:false', async () => {
+    const { deps, worktrees, emitMissionsChanged } = makeDeps({ root: null })
+    registerIpc(deps)
+    const r = await invoke<{ ok: false; message: string }>('mission:create', {
+      name: 'X', mode: 'free', intake: '', useWorktree: false,
+    })
+    expect(r).toEqual({ ok: false, message: 'nenhum projeto aberto' })
+    expect(worktrees.add).not.toHaveBeenCalled()
+    expect(emitMissionsChanged).not.toHaveBeenCalled()
+  })
+
+  it('mission:create sem worktree persiste draft e emite push', async () => {
+    const { deps, missions, worktrees, emitMissionsChanged } = makeDeps()
+    registerIpc(deps)
+    const r = await invoke<{ ok: true; mission: { name: string; status: string; worktreePath?: string } }>('mission:create', {
+      name: 'Auth', mode: 'free', intake: 'fix login', useWorktree: false,
+    })
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(r.mission.name).toBe('Auth')
+    expect(r.mission.status).toBe('draft')
+    expect(r.mission.worktreePath).toBeUndefined()
+    expect(worktrees.add).not.toHaveBeenCalled()
+    expect(missions.list(ROOT)).toHaveLength(1)
+    expect(emitMissionsChanged).toHaveBeenCalledOnce()
+  })
+
+  it('mission:create com worktree: add falha → não persiste', async () => {
+    const { deps, missions, emitMissionsChanged } = makeDeps({
+      worktrees: {
+        add: vi.fn(async () => ({ ok: false as const, message: 'git: fatal' })),
+      },
+    })
+    registerIpc(deps)
+    const r = await invoke<{ ok: false; message: string }>('mission:create', {
+      name: 'Auth', mode: 'free', intake: '', useWorktree: true,
+    })
+    expect(r).toEqual({ ok: false, message: 'git: fatal' })
+    expect(missions.list(ROOT)).toHaveLength(0)
+    expect(emitMissionsChanged).not.toHaveBeenCalled()
+  })
+
+  it('mission:create com worktree: sucesso grava worktreePath', async () => {
+    const wtPath = '/proj/a-worktrees/auth-abcd1234'
+    const { deps, worktrees } = makeDeps({
+      worktrees: {
+        add: vi.fn(async () => ({ ok: true as const, path: wtPath, branch: 'maestro/auth-abcd1234' })),
+      },
+    })
+    registerIpc(deps)
+    const r = await invoke<{ ok: true; mission: { worktreePath?: string; id: string } }>('mission:create', {
+      name: 'Auth', mode: 'squad', intake: 'x', useWorktree: true,
+    })
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(r.mission.worktreePath).toBe(wtPath)
+    expect(worktrees.add).toHaveBeenCalledWith(ROOT, { id: r.mission.id, name: 'Auth' })
+  })
+
+  it('mission:list marca worktreeMissing quando pasta sumiu', async () => {
+    const { deps, missions } = makeDeps()
+    const ghost = join(tmpdir(), 'maestro-wt-missing-' + Date.now())
+    missions.create(ROOT, {
+      name: 'Ghost', mode: 'free', intake: '', worktreePath: ghost,
+    })
+    // pasta não existe
+    registerIpc(deps)
+    const list = await invoke<Array<{ worktreeMissing?: boolean; name: string }>>('mission:list')
+    expect(list).toHaveLength(1)
+    expect(list[0].worktreeMissing).toBe(true)
+  })
+
+  it('mission:list com worktree existente → worktreeMissing false', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'maestro-wt-'))
+    try {
+      const { deps, missions } = makeDeps()
+      missions.create(ROOT, { name: 'Ok', mode: 'free', intake: '', worktreePath: dir })
+      registerIpc(deps)
+      const list = await invoke<Array<{ worktreeMissing: boolean }>>('mission:list')
+      expect(list[0].worktreeMissing).toBe(false)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('mission:setStatus atualiza e devolve lista + emit', async () => {
+    const { deps, missions, emitMissionsChanged } = makeDeps()
+    const m = missions.create(ROOT, { name: 'M', mode: 'free', intake: '' })
+    registerIpc(deps)
+    const list = await invoke<Array<{ id: string; status: string }>>('mission:setStatus', {
+      id: m.id, status: 'gate',
+    })
+    expect(list[0].status).toBe('gate')
+    expect(missions.get(ROOT, m.id)!.status).toBe('gate')
+    expect(emitMissionsChanged).toHaveBeenCalled()
+  })
+
+  it('mission:archive remove worktree e arquiva, devolve paneIds', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'maestro-wt-'))
+    try {
+      const { deps, missions, worktrees, emitMissionsChanged } = makeDeps()
+      const m = missions.create(ROOT, { name: 'M', mode: 'free', intake: '', worktreePath: dir })
+      missions.attachPane(ROOT, m.id, 'p1')
+      missions.attachPane(ROOT, m.id, 'p2')
+      registerIpc(deps)
+      const r = await invoke<{ ok: true; paneIds: string[] }>('mission:archive', { id: m.id })
+      expect(r).toEqual({ ok: true, paneIds: ['p1', 'p2'] })
+      expect(worktrees.remove).toHaveBeenCalledWith(ROOT, dir, undefined)
+      expect(missions.get(ROOT, m.id)!.status).toBe('archived')
+      expect(emitMissionsChanged).toHaveBeenCalled()
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('mission:archive com worktree sujo → ok:false sem arquivar', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'maestro-wt-'))
+    try {
+      const { deps, missions, emitMissionsChanged } = makeDeps({
+        worktrees: {
+          remove: vi.fn(async () => ({ ok: false as const, message: 'contains modified or untracked files' })),
+        },
+      })
+      const m = missions.create(ROOT, { name: 'M', mode: 'free', intake: '', worktreePath: dir })
+      registerIpc(deps)
+      const r = await invoke<{ ok: false; message: string }>('mission:archive', { id: m.id })
+      expect(r.ok).toBe(false)
+      if (r.ok) return
+      expect(r.message).toMatch(/modified|untracked/)
+      expect(missions.get(ROOT, m.id)!.status).toBe('draft')
+      expect(emitMissionsChanged).not.toHaveBeenCalled()
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('mission:archive force repassa force ao remove', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'maestro-wt-'))
+    try {
+      const { deps, missions, worktrees } = makeDeps()
+      const m = missions.create(ROOT, { name: 'M', mode: 'free', intake: '', worktreePath: dir })
+      registerIpc(deps)
+      const r = await invoke<{ ok: true }>('mission:archive', { id: m.id, force: true })
+      expect(r.ok).toBe(true)
+      expect(worktrees.remove).toHaveBeenCalledWith(ROOT, dir, true)
+      expect(missions.get(ROOT, m.id)!.status).toBe('archived')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('mission:archive com worktree órfão → prune, sem remove, arquiva', async () => {
+    const ghost = join(tmpdir(), 'maestro-orphan-wt-' + Date.now())
+    const { deps, missions, worktrees } = makeDeps()
+    const m = missions.create(ROOT, { name: 'M', mode: 'free', intake: '', worktreePath: ghost })
+    registerIpc(deps)
+    const r = await invoke<{ ok: true; paneIds: string[] }>('mission:archive', { id: m.id })
+    expect(r.ok).toBe(true)
+    expect(worktrees.remove).not.toHaveBeenCalled()
+    expect(worktrees.prune).toHaveBeenCalledWith(ROOT)
+    expect(missions.get(ROOT, m.id)!.status).toBe('archived')
+  })
+
+  it('mission:archive sem worktree só arquiva', async () => {
+    const { deps, missions, worktrees } = makeDeps()
+    const m = missions.create(ROOT, { name: 'M', mode: 'free', intake: '' })
+    registerIpc(deps)
+    const r = await invoke<{ ok: true; paneIds: string[] }>('mission:archive', { id: m.id })
+    expect(r).toEqual({ ok: true, paneIds: [] })
+    expect(worktrees.remove).not.toHaveBeenCalled()
+    expect(missions.get(ROOT, m.id)!.status).toBe('archived')
+  })
+
+  it('mission:attachPane promove draft→running e emite', async () => {
+    const { deps, missions, emitMissionsChanged } = makeDeps()
+    const m = missions.create(ROOT, { name: 'M', mode: 'free', intake: '' })
+    registerIpc(deps)
+    await invoke('mission:attachPane', { missionId: m.id, paneId: 'pane-x' })
+    const got = missions.get(ROOT, m.id)!
+    expect(got.paneIds).toEqual(['pane-x'])
+    expect(got.status).toBe('running')
+    expect(emitMissionsChanged).toHaveBeenCalled()
+  })
+
+  it('tasks:list filtra por missionId', async () => {
+    const { deps, missions } = makeDeps()
+    const m1 = missions.create(ROOT, { name: 'A', mode: 'free', intake: '' })
+    const m2 = missions.create(ROOT, { name: 'B', mode: 'free', intake: '' })
+    missions.createTask(ROOT, { missionId: m1.id, titulo: 't1', autor: 'a' })
+    missions.createTask(ROOT, { missionId: m2.id, titulo: 't2', autor: 'b' })
+    registerIpc(deps)
+    const all = await invoke<Array<{ titulo: string }>>('tasks:list', {})
+    expect(all).toHaveLength(2)
+    const only = await invoke<Array<{ titulo: string }>>('tasks:list', { missionId: m1.id })
+    expect(only).toEqual([expect.objectContaining({ titulo: 't1' })])
+  })
+
+  it('tasks:list sem projeto → []', async () => {
+    const { deps } = makeDeps({ root: null })
+    registerIpc(deps)
+    expect(await invoke('tasks:list', {})).toEqual([])
   })
 })
