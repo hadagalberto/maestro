@@ -13,6 +13,10 @@ import { Mailbox } from './mailbox'
 import { AgentTree } from './agentTree'
 import { PinsStore } from '../pins/pinsStore'
 import { MissionStore } from '../missions/missionStore'
+import { HandoffStore } from './handoffStore'
+import { SquadRuntime } from './squadRuntime'
+import { WakeWriter } from './wake'
+import { BriefingInjector } from './briefing'
 
 beforeEach(() => {
   // PinsStore e MissionStore compartilham o mock e a chave byProject — limpa entre testes.
@@ -39,6 +43,14 @@ function deps(over: Partial<Parameters<typeof registerQueenTools>[1]> = {}) {
     onMissionsChanged: vi.fn(),
     roleOf: (id: string) => agentTree.roleOf(id),
     hasTerminal: (id: string) => agentTree.get(id) !== undefined,
+    handoffs: new HandoffStore(() => 1),
+    squad: new SquadRuntime({ kill: vi.fn(async () => {}) }),
+    wake: new WakeWriter({ write: vi.fn(), isRunning: (id: string) => agentTree.get(id)?.status === 'running' }),
+    briefing: new BriefingInjector({ write: vi.fn() }),
+    paneRole: (id: string) => agentTree.roleOf(id) ?? null,
+    missionOf: () => null,
+    resolveAgent: (name: string) => ({ profileId: name, agentName: name }),
+    onHandoffsChanged: vi.fn(),
     ...over,
   } as Parameters<typeof registerQueenTools>[1]
 }
@@ -46,13 +58,17 @@ function deps(over: Partial<Parameters<typeof registerQueenTools>[1]> = {}) {
 // helper: find a registered tool's handler via the McpServer internal registry by calling listTools through a connected client is heavy;
 // instead registerQueenTools returns a map of name->handler for direct unit testing.
 describe('registerQueenTools', () => {
-  it('registra as 29 tools e devolve o mapa de handlers', () => {
+  it('registra as 31 tools e devolve o mapa de handlers (sem identidade: sem agent_invoke)', () => {
     const mcp = new McpServer({ name: 't', version: '1' })
     const handlers = registerQueenTools(mcp, deps())
-    expect(Object.keys(handlers).length).toBe(29)
+    // 29 (F0-F3) + handoff_submit + handoff_list; agent_invoke só p/ orquestrador identificado
+    expect(Object.keys(handlers).length).toBe(31)
     expect(handlers['notify']).toBeTypeOf('function')
     expect(handlers['mission_create']).toBeTypeOf('function')
     expect(handlers['task_list']).toBeTypeOf('function')
+    expect(handlers['handoff_submit']).toBeTypeOf('function')
+    expect(handlers['handoff_list']).toBeTypeOf('function')
+    expect(handlers['agent_invoke']).toBeUndefined()
   })
   it('notify chama deps.notify e retorna texto', async () => {
     const mcp = new McpServer({ name: 't', version: '1' })
@@ -263,19 +279,21 @@ describe('registerQueenTools', () => {
 
   // --- F3 §4.7 filtro por role + overrides de invocação ---
 
-  it('sem tid registra toolset completo (retrocompat)', () => {
+  it('sem tid registra toolset completo (retrocompat) — sem agent_invoke', () => {
     const mcp = new McpServer({ name: 't', version: '1' })
     const handlers = registerQueenTools(mcp, deps())
-    expect(Object.keys(handlers).length).toBe(29)
+    expect(Object.keys(handlers).length).toBe(31)
     expect(handlers['spawn_terminal']).toBeTypeOf('function')
     expect(handlers['task_create']).toBeTypeOf('function')
+    expect(handlers['agent_invoke']).toBeUndefined()
   })
 
-  it('orchestrator registra spawn_terminal e mission_*; executor não', () => {
+  it('orchestrator registra spawn_terminal, mission_* e agent_invoke; executor não', () => {
     const roleOf = vi.fn((id: string) => (id === 'orch' ? 'orchestrator' as const : 'executor' as const))
     const hasTerminal = vi.fn(() => true)
+    const paneRole = (id: string) => (id === 'orch' ? 'orchestrator' as const : 'executor' as const)
 
-    const orch = registerQueenTools(new McpServer({ name: 't', version: '1' }), deps({ roleOf, hasTerminal }), 'orch')
+    const orch = registerQueenTools(new McpServer({ name: 't', version: '1' }), deps({ roleOf, hasTerminal, paneRole }), { terminalId: 'orch' })
     expect(orch['spawn_terminal']).toBeTypeOf('function')
     expect(orch['spawn_sub_agent']).toBeTypeOf('function')
     expect(orch['write_terminal']).toBeTypeOf('function')
@@ -283,10 +301,11 @@ describe('registerQueenTools', () => {
     expect(orch['mission_create']).toBeTypeOf('function')
     expect(orch['mission_set_status']).toBeTypeOf('function')
     expect(orch['list_terminals']).toBeTypeOf('function')
-    // com role ativo, orchestrator recebe o toolset completo da matriz (= todas as 29 tools)
-    expect(Object.keys(orch).length).toBe(29)
+    expect(orch['agent_invoke']).toBeTypeOf('function')
+    // orchestrator: 31 da matriz + agent_invoke (fora da matriz, gated por identidade) = 32
+    expect(Object.keys(orch).length).toBe(32)
 
-    const exec = registerQueenTools(new McpServer({ name: 't', version: '1' }), deps({ roleOf, hasTerminal }), 'exec')
+    const exec = registerQueenTools(new McpServer({ name: 't', version: '1' }), deps({ roleOf, hasTerminal, paneRole }), { terminalId: 'exec' })
     expect(exec['spawn_terminal']).toBeUndefined()
     expect(exec['spawn_sub_agent']).toBeUndefined()
     expect(exec['kill_terminal']).toBeUndefined()
@@ -294,47 +313,54 @@ describe('registerQueenTools', () => {
     expect(exec['task_create']).toBeUndefined()
     expect(exec['mission_create']).toBeUndefined()
     expect(exec['mission_set_status']).toBeUndefined()
+    expect(exec['agent_invoke']).toBeUndefined()
     expect(exec['list_terminals']).toBeTypeOf('function')
     expect(exec['task_update']).toBeTypeOf('function')
     expect(exec['task_list']).toBeTypeOf('function')
+    expect(exec['handoff_submit']).toBeTypeOf('function')
+    expect(exec['handoff_list']).toBeTypeOf('function')
   })
 
-  it('nó vivo sem role → toolset completo (retrocompat, critério 4)', () => {
+  it('nó vivo sem role → toolset completo (retrocompat, critério 4) — sem agent_invoke', () => {
     const handlers = registerQueenTools(
       new McpServer({ name: 't', version: '1' }),
       deps({ roleOf: () => undefined, hasTerminal: () => true }),
-      'legacy-pane',
+      { terminalId: 'legacy-pane' },
     )
-    expect(Object.keys(handlers).length).toBe(29)
+    expect(Object.keys(handlers).length).toBe(31)
     expect(handlers['spawn_terminal']).toBeTypeOf('function')
+    expect(handlers['agent_invoke']).toBeUndefined()
   })
 
   it('tid desconhecido (hasTerminal false) → matriz scout', () => {
     const handlers = registerQueenTools(
       new McpServer({ name: 't', version: '1' }),
       deps({ roleOf: () => undefined, hasTerminal: () => false }),
-      'ghost-tid',
+      { terminalId: 'ghost-tid' },
     )
-    // scout: leitura + mensageria; sem spawn/kill/write/create_pin/task_create/task_update
+    // scout: leitura + mensageria + handoff_*; sem spawn/kill/write/create_pin/task_create/task_update
     expect(handlers['list_terminals']).toBeTypeOf('function')
     expect(handlers['read_terminal']).toBeTypeOf('function')
     expect(handlers['send_message']).toBeTypeOf('function')
     expect(handlers['task_list']).toBeTypeOf('function')
     expect(handlers['list_pins']).toBeTypeOf('function')
     expect(handlers['get_notes']).toBeTypeOf('function')
+    expect(handlers['handoff_submit']).toBeTypeOf('function')
+    expect(handlers['handoff_list']).toBeTypeOf('function')
     expect(handlers['spawn_terminal']).toBeUndefined()
     expect(handlers['write_terminal']).toBeUndefined()
     expect(handlers['create_pin']).toBeUndefined()
     expect(handlers['task_create']).toBeUndefined()
     expect(handlers['task_update']).toBeUndefined()
     expect(handlers['set_notes']).toBeUndefined()
+    expect(handlers['agent_invoke']).toBeUndefined()
   })
 
   it('reviewer tem create_pin/append_notes/task_update mas não spawn nem set_notes', () => {
     const handlers = registerQueenTools(
       new McpServer({ name: 't', version: '1' }),
       deps({ roleOf: () => 'reviewer', hasTerminal: () => true }),
-      'rev',
+      { terminalId: 'rev' },
     )
     expect(handlers['create_pin']).toBeTypeOf('function')
     expect(handlers['append_notes']).toBeTypeOf('function')
@@ -398,5 +424,136 @@ describe('registerQueenTools', () => {
       effort: 'high',
       skills: ['code-review'],
     }])
+  })
+
+  // --- F4 §4.9 agent_invoke / handoff_submit / handoff_list ---
+
+  it('agent_invoke só é registrada p/ sessão orchestrator identificada', () => {
+    const orch = registerQueenTools(
+      new McpServer({ name: 't', version: '1' }),
+      deps({ paneRole: () => 'orchestrator', roleOf: () => 'orchestrator', hasTerminal: () => true }),
+      { terminalId: 'orch' },
+    )
+    expect(orch['agent_invoke']).toBeTypeOf('function')
+    // sessão sem identidade de pane (token puro) → nunca vê agent_invoke
+    const anon = registerQueenTools(new McpServer({ name: 't', version: '1' }), deps({ paneRole: () => 'orchestrator' }))
+    expect(anon['agent_invoke']).toBeUndefined()
+  })
+
+  it('agent_invoke: resolve → spawn com parentId → registerInvocation → briefing.inject', async () => {
+    const spawn = vi.fn().mockResolvedValue({ id: 'worker-1' })
+    const inject = vi.fn()
+    const d = deps({
+      currentProject: () => '/proj',
+      isTrusted: () => true,
+      paneRole: () => 'orchestrator',
+      bridge: { request: spawn },
+      resolveAgent: () => ({ profileId: 'reviewer', agentName: 'reviewer-1' }),
+      briefing: { inject } as never,
+      missionOf: () => 'm1',
+    })
+    const handlers = registerQueenTools(new McpServer({ name: 't', version: '1' }), d, { terminalId: 'orch' })
+    const r = await handlers['agent_invoke']({ agent: 'reviewer-1', briefing: 'faça X', effort: 'high' })
+    expect(r.isError).toBeFalsy()
+    expect(JSON.parse(r.content[0].text)).toEqual({ terminalId: 'worker-1' })
+    expect(spawn).toHaveBeenCalledWith('terminals.spawn', expect.objectContaining({
+      profileId: 'reviewer', name: 'reviewer-1', parentId: 'orch', effort: 'high',
+    }))
+    expect(d.squad.invocationOf('worker-1')).toMatchObject({ orchestratorId: 'orch', agentName: 'reviewer-1', missionId: 'm1' })
+    expect(inject).toHaveBeenCalledWith('worker-1', 'faça X')
+  })
+
+  it('agent_invoke: agente fora do roster/catálogo → isError', async () => {
+    const d = deps({ currentProject: () => '/proj', paneRole: () => 'orchestrator', resolveAgent: () => null })
+    const handlers = registerQueenTools(new McpServer({ name: 't', version: '1' }), d, { terminalId: 'orch' })
+    const r = await handlers['agent_invoke']({ agent: 'fantasma', briefing: 'x' })
+    expect(r.isError).toBe(true)
+    expect(r.content[0].text).toMatch(/não está no roster/i)
+  })
+
+  it('handoff_submit inválido → refação campo a campo, nada persistido, sem wake', async () => {
+    const write = vi.fn()
+    const d = deps({ currentProject: () => '/proj', wake: new WakeWriter({ write, isRunning: () => true }) })
+    d.agentTree.open({ id: 'w', name: 'w', command: 'x', parentId: 'orch' })
+    const handlers = registerQueenTools(new McpServer({ name: 't', version: '1' }), d, { terminalId: 'w' })
+    const r = await handlers['handoff_submit']({ status: 'done', summary: 'curto', artifacts: [] })
+    expect(r.isError).toBe(true)
+    expect(r.content[0].text).toMatch(/entrega recusada — refaça/)
+    expect(r.content[0].text).toMatch(/summary:/)
+    expect(r.content[0].text).toMatch(/artifacts:/)
+    expect(d.handoffs.list()).toHaveLength(0)
+    expect(write).not.toHaveBeenCalled()
+    expect(d.onHandoffsChanged).not.toHaveBeenCalled()
+  })
+
+  it('handoff_submit válido → persiste, wake no orquestrador, scheduleClose, from da sessão', async () => {
+    const write = vi.fn()
+    const d = deps({
+      currentProject: () => '/proj',
+      wake: new WakeWriter({ write, isRunning: () => true }),
+    })
+    // worker w com pai orch (running p/ o wake escrever)
+    d.agentTree.open({ id: 'orch', name: 'Maestro', command: 'claude', role: 'orchestrator' })
+    d.agentTree.open({ id: 'w', name: 'reviewer-1', command: 'claude', parentId: 'orch' })
+    const scheduleClose = vi.spyOn(d.squad, 'scheduleClose')
+    const handlers = registerQueenTools(new McpServer({ name: 't', version: '1' }), d, { terminalId: 'w' })
+    const r = await handlers['handoff_submit']({
+      // 'from' do cliente é ignorado — a identidade vem da sessão
+      from: 'forjado',
+      status: 'done',
+      summary: 'implementei o fluxo de login inteiro com testes',
+      artifacts: [{ path: 'src/auth.ts', description: 'login' }],
+    })
+    expect(r.isError).toBeFalsy()
+    const body = JSON.parse(r.content[0].text)
+    expect(body).toMatchObject({ accepted: true, paneClosesInMs: 30000 })
+    const list = d.handoffs.list()
+    expect(list).toHaveLength(1)
+    expect(list[0].from).toEqual({ terminalId: 'w', agentName: 'reviewer-1' })
+    expect(list[0].to).toBe('orch')
+    expect(write).toHaveBeenCalledWith('orch', expect.stringMatching(/\[maestro\] handoff recebido de "reviewer-1"/))
+    expect(scheduleClose).toHaveBeenCalledWith('w')
+    expect(d.onHandoffsChanged).toHaveBeenCalled()
+  })
+
+  it('handoff_submit keepPane:true → não agenda fechamento, paneClosesInMs null', async () => {
+    const d = deps({ currentProject: () => '/proj', wake: new WakeWriter({ write: vi.fn(), isRunning: () => true }) })
+    d.agentTree.open({ id: 'w', name: 'w', command: 'x', parentId: 'orch' })
+    const scheduleClose = vi.spyOn(d.squad, 'scheduleClose')
+    const handlers = registerQueenTools(new McpServer({ name: 't', version: '1' }), d, { terminalId: 'w' })
+    const r = await handlers['handoff_submit']({
+      status: 'partial', summary: 'entrega parcial com detalhes suficientes',
+      artifacts: [{ description: 'nota' }], keepPane: true,
+    })
+    expect(JSON.parse(r.content[0].text).paneClosesInMs).toBeNull()
+    expect(scheduleClose).not.toHaveBeenCalled()
+  })
+
+  it('handoff_submit sem sessão de pane → isError pedindo token por-pane', async () => {
+    const d = deps({ currentProject: () => '/proj' })
+    const handlers = registerQueenTools(new McpServer({ name: 't', version: '1' }), d)
+    const r = await handlers['handoff_submit']({ status: 'done', summary: 'x'.repeat(25), artifacts: [{ description: 'y' }] })
+    expect(r.isError).toBe(true)
+    expect(r.content[0].text).toMatch(/token por-pane/)
+  })
+
+  it('handoff_submit sem invocação e sem pai → isError', async () => {
+    const d = deps({ currentProject: () => '/proj' })
+    d.agentTree.open({ id: 'lonely', name: 'lonely', command: 'x' }) // sem parentId
+    const handlers = registerQueenTools(new McpServer({ name: 't', version: '1' }), d, { terminalId: 'lonely' })
+    const r = await handlers['handoff_submit']({ status: 'done', summary: 'x'.repeat(25), artifacts: [{ description: 'y' }] })
+    expect(r.isError).toBe(true)
+    expect(r.content[0].text).toMatch(/nenhum orquestrador/)
+  })
+
+  it('handoff_list retorna as entregas do projeto (MRU)', async () => {
+    const d = deps({ currentProject: () => '/proj', wake: new WakeWriter({ write: vi.fn(), isRunning: () => true }) })
+    d.agentTree.open({ id: 'w', name: 'w', command: 'x', parentId: 'orch' })
+    const handlers = registerQueenTools(new McpServer({ name: 't', version: '1' }), d, { terminalId: 'w' })
+    await handlers['handoff_submit']({ status: 'done', summary: 'entrega numero um com texto suficiente', artifacts: [{ description: 'a' }], keepPane: true })
+    const list = registerQueenTools(new McpServer({ name: 't', version: '1' }), d, { terminalId: 'w' })['handoff_list']({})
+    const body = JSON.parse((await list).content[0].text)
+    expect(body).toHaveLength(1)
+    expect(body[0].summary).toMatch(/entrega numero um/)
   })
 })

@@ -107,6 +107,10 @@ import { Mailbox } from '../main/queen/mailbox'
 import { AgentTree } from '../main/queen/agentTree'
 import { PinsStore } from '../main/pins/pinsStore'
 import { MissionStore } from '../main/missions/missionStore'
+import { HandoffStore } from '../main/queen/handoffStore'
+import { SquadRuntime } from '../main/queen/squadRuntime'
+import { WakeWriter } from '../main/queen/wake'
+import { BriefingInjector } from '../main/queen/briefing'
 
 beforeEach(() => {
   for (const k of Object.keys(data)) delete data[k]
@@ -133,6 +137,14 @@ describe('matriz × registerQueenTools', () => {
       onMissionsChanged: vi.fn(),
       roleOf: () => undefined,
       hasTerminal: () => false,
+      handoffs: new HandoffStore(),
+      squad: new SquadRuntime({ kill: async () => {} }),
+      wake: new WakeWriter({ write: () => {}, isRunning: () => false }),
+      briefing: new BriefingInjector({ write: () => {} }),
+      paneRole: () => null,
+      missionOf: () => null,
+      resolveAgent: () => null,
+      onHandoffsChanged: vi.fn(),
     })
     const registered = new Set(Object.keys(handlers))
     for (const name of matrixToolNames()) {

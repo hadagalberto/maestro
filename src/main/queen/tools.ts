@@ -9,8 +9,13 @@ import type { AgentTree } from './agentTree'
 import type { PinsStore } from '../pins/pinsStore'
 import type { MissionStore } from '../missions/missionStore'
 import type { WorktreeService } from '../git/worktreeService'
+import type { HandoffStore } from './handoffStore'
+import type { SquadRuntime } from './squadRuntime'
+import type { WakeWriter } from './wake'
+import type { BriefingInjector } from './briefing'
+import type { QueenCaller } from '@shared/queen'
 import { toolsForRole } from '@shared/agents'
-import { effortSchema } from '@shared/schemas'
+import { effortSchema, handoffPayloadSchema } from '@shared/schemas'
 
 export interface QueenToolDeps {
   discussionRunner: { start(a: { topic: string; templateKind: Discussion['templateKind']; orchestratorProfileId: string; participantProfileIds: string[]; autonomous: boolean }): Promise<{ id: string }> }
@@ -31,6 +36,19 @@ export interface QueenToolDeps {
   roleOf: (terminalId: string) => AgentRole | undefined
   /** true se o terminal existe no AgentTree (distingue nó ausente do tri-estado). */
   hasTerminal: (terminalId: string) => boolean
+  // --- F4 (squad mode / handoffs) ---
+  handoffs: HandoffStore
+  squad: SquadRuntime
+  wake: WakeWriter
+  briefing: BriefingInjector
+  /** index.ts: agentTree.roleOf(id) ?? null. */
+  paneRole: (terminalId: string) => AgentRole | null
+  /** index.ts: varre MissionStore.list(root) por paneIds.includes(id). */
+  missionOf: (terminalId: string) => string | null
+  /** nome → roster da missão; fallback catálogo de agentes. */
+  resolveAgent: (name: string, missionId: string | null) => { profileId: string; agentName: string } | null
+  /** push 'handoffs:changed' (padrão pins:changed). */
+  onHandoffsChanged: () => void
 }
 
 type ToolResult = { content: { type: 'text'; text: string }[]; isError?: boolean }
@@ -41,16 +59,18 @@ const json = (v: unknown): ToolResult => ok(JSON.stringify(v))
 
 /**
  * Registra as tools MCP da Queen.
- * @param terminalId tid da sessão (?tid= na URL). Ausente = sem filtro (retrocompat).
+ * @param caller identidade da sessão derivada do token por-pane (F4). `terminalId:null` =
+ *   token puro (sem filtro — retrocompat com config manual/QueenPanel).
  *
- * Tri-estado do role:
- * - sem tid → sem filtro
- * - tid de nó vivo sem role → sem filtro (retrocompat, critério 4)
- * - tid de nó AUSENTE → scout (mais restritivo)
+ * Tri-estado do role (lido de caller.terminalId):
+ * - sem terminalId → sem filtro
+ * - terminalId de nó vivo sem role → sem filtro (retrocompat, critério 4)
+ * - terminalId de nó AUSENTE → scout (mais restritivo)
  * Não usar `roleOf(tid) ?? 'scout'`: colapsa vivo-sem-role com ausente.
  */
-export function registerQueenTools(mcp: McpServer, deps: QueenToolDeps, terminalId?: string): Record<string, Handler> {
+export function registerQueenTools(mcp: McpServer, deps: QueenToolDeps, caller: QueenCaller = { terminalId: null }): Record<string, Handler> {
   const handlers: Record<string, Handler> = {}
+  const terminalId = caller.terminalId ?? undefined
   const role = terminalId
     ? (deps.hasTerminal(terminalId) ? deps.roleOf(terminalId) : 'scout')
     : undefined
@@ -226,10 +246,11 @@ export function registerQueenTools(mcp: McpServer, deps: QueenToolDeps, terminal
 
   reg('mission_set_status', {
     title: 'Set mission status',
-    description: 'Set mission status to running, gate, or done. Archiving is UI-only (destroys worktree/panes).',
+    description: 'Set mission status to running, gate, or done. Use status:gate with reason to pause for human approval (a banner appears in Maestro; the human decision wakes you). Archiving is UI-only (destroys worktree/panes).',
     inputSchema: {
       missionId: z.string(),
       status: z.enum(['running', 'gate', 'done']),
+      reason: z.string().optional(),
     },
   }, (a) => {
     const r = proj()
@@ -241,8 +262,11 @@ export function registerQueenTools(mcp: McpServer, deps: QueenToolDeps, terminal
     if (status !== 'running' && status !== 'gate' && status !== 'done') {
       return err('status inválido — use running, gate ou done; archived só via UI')
     }
-    const m = deps.missions.setStatus(r, a.missionId as string, status)
+    const reason = a.reason as string | undefined
+    const m = deps.missions.setStatus(r, a.missionId as string, status, reason)
     if (!m) return err('missão não encontrada')
+    // gate: avisa o humano; o maestro fica aguardando (nenhum wake até a decisão via mission:gate)
+    if (status === 'gate') deps.notify('Maestro — gate de aprovação', reason || m.name)
     return missionsChanged(json(m))
   })
 
@@ -300,6 +324,116 @@ export function registerQueenTools(mcp: McpServer, deps: QueenToolDeps, terminal
     if (!r) return noProj()
     return json(deps.missions.listTasks(r, a.missionId as string | undefined))
   })
+
+  // --- F4 §4.9 squad mode / handoffs ---
+
+  // agent_invoke é registrada SÓ para sessões com identidade de pane cujo role é
+  // orchestrator — workers e sessões sem pane nem a veem no tools/list (critério 1).
+  const isOrchestrator = caller.terminalId != null && deps.paneRole(caller.terminalId) === 'orchestrator'
+  if (isOrchestrator) {
+    // Registro FORA da matriz (allow): uma sessão sem pane teria allow=null e receberia
+    // agent_invoke indevidamente. Gating por identidade+role garante que só o orquestrador a vê.
+    const agentInvoke: Handler = async (a) => {
+      // defesa em profundidade: re-checa role no call (sessão criada antes da atribuição de role)
+      if (caller.terminalId == null || deps.paneRole(caller.terminalId) !== 'orchestrator') {
+        return err('agent_invoke é exclusiva do pane orquestrador')
+      }
+      if (!trusted()) return trustErr()
+      const missionId = deps.missionOf(caller.terminalId)
+      const resolved = deps.resolveAgent(a.agent as string, missionId)
+      if (!resolved) return err(`agente "${String(a.agent)}" não está no roster/catálogo — verifique list_profiles`)
+      try {
+        const res = await deps.bridge.request('terminals.spawn', {
+          profileId: resolved.profileId,
+          name: resolved.agentName,
+          parentId: caller.terminalId,
+          effort: a.effort,
+        })
+        const workerId = (res as { id?: string })?.id
+        if (!workerId) return err('spawn não retornou id do pane')
+        deps.squad.registerInvocation({
+          workerId,
+          orchestratorId: caller.terminalId,
+          missionId,
+          agentName: resolved.agentName,
+          invokedAt: Date.now(),
+        })
+        deps.briefing.inject(workerId, a.briefing as string)
+        return json({ terminalId: workerId })
+      } catch (e) {
+        return err(e instanceof Error ? e.message : String(e))
+      }
+    }
+    handlers['agent_invoke'] = agentInvoke
+    mcp.registerTool('agent_invoke', {
+      title: 'Invoke agent',
+      description: 'Spawn a roster/catalog agent in a new pane with a briefing (orchestrator only). The worker delivers back via handoff_submit; its pane auto-closes ~30s after an accepted handoff.',
+      inputSchema: {
+        agent: z.string(),
+        briefing: z.string().min(1),
+        effort: effortSchema.optional(),
+      },
+    }, agentInvoke as never)
+  }
+
+  reg('handoff_submit', {
+    title: 'Submit handoff',
+    description: 'Deliver a structured result to your orchestrator. Invalid payloads are rejected with fix instructions. On acceptance your pane auto-closes ~30s later (pass keepPane:true to stay open).',
+    inputSchema: {
+      // frouxo de propósito — validação estrita roda no handler (F4 §4.5) para a recusa
+      // sair como refação amigável em PT-BR em vez do erro de protocolo do SDK.
+      status: z.string(),
+      summary: z.string(),
+      artifacts: z.array(z.object({ path: z.string().optional(), description: z.string() })).optional(),
+      details: z.string().optional(),
+      nextSteps: z.array(z.string()).optional(),
+      keepPane: z.boolean().optional(),
+    },
+  }, (a) => {
+    if (caller.terminalId == null) return err('handoff exige sessão de pane (token por-pane)')
+    const parsed = handoffPayloadSchema.safeParse(a)
+    if (!parsed.success) {
+      const issues = parsed.error.issues
+        .map((i) => `- ${i.path.join('.') || '(raiz)'}: ${i.message}`)
+        .join('\n')
+      return err(`entrega recusada — refaça:\n${issues}`)
+    }
+    const payload = parsed.data
+    const inv = deps.squad.invocationOf(caller.terminalId)
+    const node = deps.agentTree.get(caller.terminalId)
+    const to = inv?.orchestratorId ?? node?.parentId ?? null
+    if (!to) return err('nenhum orquestrador associado a este pane')
+    const agentName = inv?.agentName ?? node?.name ?? caller.terminalId
+    const missionId = inv?.missionId ?? deps.missionOf(caller.terminalId)
+    const handoff = deps.handoffs.add({
+      missionId: missionId ?? null,
+      projectRoot: deps.currentProject(),
+      from: { terminalId: caller.terminalId, agentName },
+      to,
+      status: payload.status,
+      summary: payload.summary,
+      artifacts: payload.artifacts,
+      details: payload.details,
+      nextSteps: payload.nextSteps,
+    })
+    // fallback durável para read_inbox (await_agent/mailbox seguem funcionando)
+    deps.mailbox.send({ from: caller.terminalId, to, text: `handoff ${handoff.id}: ${payload.summary}` })
+    const truncated = payload.summary.length > 200 ? `${payload.summary.slice(0, 200)}…` : payload.summary
+    deps.wake.wake(to, `[maestro] handoff recebido de "${agentName}" (${payload.status}): ${truncated} — use handoff_list para detalhes.`)
+    if (!payload.keepPane) deps.squad.scheduleClose(caller.terminalId)
+    deps.onHandoffsChanged()
+    return json({ id: handoff.id, accepted: true, paneClosesInMs: payload.keepPane ? null : deps.squad.closeDelayMs })
+  })
+
+  reg('handoff_list', {
+    title: 'List handoffs',
+    description: 'List recent handoffs (mission-scoped when missionId given)',
+    inputSchema: { missionId: z.string().optional(), limit: z.number().int().positive().max(50).optional() },
+  }, (a) => json(deps.handoffs.list({
+    missionId: a.missionId as string | undefined,
+    projectRoot: deps.currentProject() ?? undefined,
+    limit: a.limit as number | undefined,
+  })))
 
   return handlers
 }

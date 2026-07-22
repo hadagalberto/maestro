@@ -64,6 +64,11 @@ export const ROLE_TOOL_MATRIX: Readonly<Record<string, readonly AgentRole[]>> = 
   // missões (F2) — lifecycle é coordenação; tools futuras declaram linha ao nascer
   mission_create: ORCH_ONLY,
   mission_set_status: ORCH_ONLY,
+  // squad (F4) — handoff_* são de qualquer worker. agent_invoke NÃO entra na matriz:
+  // é registrada fora dela, gated por identidade de pane + role orchestrator (§4.9), pois
+  // uma sessão sem pane (allow=null) receberia todas as tools da matriz indevidamente.
+  handoff_submit: ALL_ROLES,
+  handoff_list: ALL_ROLES,
 
   // mutações leves — sem scout
   create_pin: NO_SCOUT,

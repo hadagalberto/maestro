@@ -165,6 +165,37 @@ export const tasksListArgs = z.object({
   missionId: z.string().optional(),
 })
 
+// F4 §4.5 — schema ESTRITO do handoff (validado no handler, não no inputSchema MCP).
+// As mensagens em PT-BR viram a lista de refação quando o worker entrega inválido.
+export const handoffPayloadSchema = z.object({
+  status: z.enum(['done', 'blocked', 'partial']),
+  summary: z.string().min(20, 'resuma a entrega em ao menos 20 caracteres').max(4_000),
+  artifacts: z.array(z.object({
+    path: z.string().max(1_000).optional(),
+    description: z.string().min(1, 'descreva o artefato').max(2_000),
+  })).min(1, 'liste ao menos 1 artefato (arquivo tocado, decisão, doc)').max(50),
+  details: z.string().max(20_000).optional(),
+  nextSteps: z.array(z.string().max(500)).max(20).optional(),
+  keepPane: z.boolean().optional(),
+})
+
+// F4 §4.11 — decisão humana do gate (IPC mission:gate).
+export const missionGateArgs = z.object({
+  id: z.string().min(1),
+  approve: z.boolean(),
+  note: z.string().optional(),
+})
+// F4 — feed de handoffs no TasksPanel.
+export const handoffsListArgs = z.object({
+  missionId: z.string().optional(),
+  limit: z.number().int().positive().max(50).optional(),
+})
+// F4 §4.12 — injeta preâmbulo/intake no PTY do maestro após o spawn pelo wizard.
+export const missionInjectBriefingArgs = z.object({
+  paneId: z.string().min(1),
+  briefing: z.string().min(1),
+})
+
 export const schemaByChannel = {
   'pty:create': ptyCreate,
   'pty:write': ptyWrite,
@@ -204,5 +235,8 @@ export const schemaByChannel = {
   'mission:setStatus': missionStatusArgs,
   'mission:archive': missionArchiveArgs,
   'mission:attachPane': missionAttachArgs,
+  'mission:gate': missionGateArgs,
+  'mission:injectBriefing': missionInjectBriefingArgs,
   'tasks:list': tasksListArgs,
+  'handoffs:list': handoffsListArgs,
 } as const
