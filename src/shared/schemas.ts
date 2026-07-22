@@ -33,6 +33,7 @@ const paneConfigSchema = z.object({
   parentId: z.string().optional(),
   autoRestart: z.boolean().optional(),
   hibernated: z.boolean().optional(),
+  missionId: z.string().optional(),
 })
 const settingsPatchSchema = z.object({
   fontFamily: z.string(),
@@ -119,6 +120,28 @@ export const notesSetArgs = z.object({ notes: z.string() })
 export const notesAppendArgs = z.object({ chunk: z.string() })
 export const appNotifyArgs = z.object({ title: z.string(), body: z.string(), paneId: z.string().optional() })
 
+export const missionCreateArgs = z.object({
+  name: z.string().min(1),
+  mode: z.enum(['free', 'squad']),
+  intake: z.string(),
+  useWorktree: z.boolean(),
+})
+export const missionStatusArgs = z.object({
+  id: z.string().min(1),
+  status: z.enum(['draft', 'running', 'gate', 'done', 'archived']),
+})
+export const missionArchiveArgs = z.object({
+  id: z.string().min(1),
+  force: z.boolean().optional(),
+})
+export const missionAttachArgs = z.object({
+  missionId: z.string().min(1),
+  paneId: z.string().min(1),
+})
+export const tasksListArgs = z.object({
+  missionId: z.string().optional(),
+})
+
 export const schemaByChannel = {
   'pty:create': ptyCreate,
   'pty:write': ptyWrite,
@@ -154,4 +177,9 @@ export const schemaByChannel = {
   'notes:set': notesSetArgs,
   'notes:append': notesAppendArgs,
   'app:notify': appNotifyArgs,
+  'mission:create': missionCreateArgs,
+  'mission:setStatus': missionStatusArgs,
+  'mission:archive': missionArchiveArgs,
+  'mission:attachPane': missionAttachArgs,
+  'tasks:list': tasksListArgs,
 } as const
