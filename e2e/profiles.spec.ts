@@ -28,7 +28,8 @@ test('abre projeto, modo restrito, confia, perfil shell roda', async () => {
   await expect(win.getByText(/Modo Restrito/)).toHaveCount(0)
 
   // abre um terminal via picker (preset shell, sempre válido)
-  await win.getByRole('button', { name: '+ terminal' }).click()
+  // defaultProfile no maestro.yml → Toolbar renderiza "+ shell" + botão de trocar perfil
+  await win.getByRole('button', { name: 'escolher outro perfil' }).click()
   await win.getByRole('button', { name: /shell/ }).first().click()
   await expect(win.locator('.xterm-screen')).toHaveCount(1)
   const term = win.locator('.xterm-screen').first()
