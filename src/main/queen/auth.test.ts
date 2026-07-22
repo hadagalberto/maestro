@@ -19,3 +19,37 @@ describe('QueenAuth', () => {
     expect(a.originAllowed('https://evil.com')).toBe(false)
   })
 })
+
+describe('QueenAuth.resolveToken (F4 token por-pane)', () => {
+  const a = new QueenAuth('secrettoken')
+
+  it('token puro → ok, identidade null', () => {
+    expect(a.resolveToken('Bearer secrettoken')).toEqual({ ok: true, terminalId: null })
+  })
+  it('token por-pane → ok, terminalId preservado', () => {
+    expect(a.resolveToken('Bearer secrettoken.pane-42')).toEqual({ ok: true, terminalId: 'pane-42' })
+  })
+  it('split no PRIMEIRO ponto (UUID do pane não contém ".")', () => {
+    // (defensivo) mesmo que houvesse ponto extra, a base é só até o 1º ponto
+    const r = a.resolveToken('Bearer secrettoken.abc.def')
+    expect(r.ok).toBe(true)
+    expect(r.terminalId).toBe('abc.def')
+  })
+  it('base errada → not ok, sem vazar terminalId', () => {
+    expect(a.resolveToken('Bearer nope.pane-1')).toEqual({ ok: false, terminalId: null })
+  })
+  it('base de tamanho diferente não lança (timing-safe guard)', () => {
+    expect(a.resolveToken('Bearer x.pane-1')).toEqual({ ok: false, terminalId: null })
+  })
+  it('ausente / sem Bearer → not ok', () => {
+    expect(a.resolveToken(undefined)).toEqual({ ok: false, terminalId: null })
+    expect(a.resolveToken('secrettoken.p')).toEqual({ ok: false, terminalId: null })
+  })
+  it('trailing dot → terminalId null (não string vazia)', () => {
+    expect(a.resolveToken('Bearer secrettoken.')).toEqual({ ok: true, terminalId: null })
+  })
+  it('checkToken delega a resolveToken', () => {
+    expect(a.checkToken('Bearer secrettoken.pane-9')).toBe(true)
+    expect(a.checkToken('Bearer wrong')).toBe(false)
+  })
+})
