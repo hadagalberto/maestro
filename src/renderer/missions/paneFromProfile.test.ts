@@ -130,6 +130,7 @@ describe('paneFromProfile', () => {
     expect(pane.args).toEqual([
       '--model', 'opus',
       '--disallowedTools', 'Bash,Edit,Write,NotebookEdit',
+      '--allowedTools', 'mcp__maestro',
     ])
     expect(pane.env?.MAX_THINKING_TOKENS).toBe('16384')
     expect(pane.role).toBe('orchestrator')
@@ -154,6 +155,7 @@ describe('paneFromProfile', () => {
     expect(pane.args).toEqual([
       '--model', 'sonnet',
       '--disallowedTools', 'Edit,Write,NotebookEdit',
+      '--allowedTools', 'mcp__maestro',
     ])
     expect(pane.env?.MAX_THINKING_TOKENS).toBe('4096')
   })
@@ -214,6 +216,7 @@ describe('paneFromProfile', () => {
       '--dangerously-skip-permissions',
       '--model', 'haiku',
       '--disallowedTools', 'Bash,Edit,Write,NotebookEdit',
+      '--allowedTools', 'mcp__maestro',
     ])
   })
 })

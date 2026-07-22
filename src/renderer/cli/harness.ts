@@ -45,6 +45,10 @@ export function harnessInject(command: string, h: ResolvedHarness): HarnessInjec
             : 'Bash,Edit,Write,NotebookEdit'
         args.push('--disallowedTools', tools)
       }
+      // Pane com role participa de squad: as tools da Queen precisam fluir sem prompt
+      // (agent_invoke/handoff_* a cada passo). Allowlist só do servidor MCP "maestro" —
+      // não é bypass: Bash/Edit continuam regidos pelo role/permissões normais.
+      if (h.role !== undefined) args.push('--allowedTools', 'mcp__maestro')
       break
     }
     case 'codex': {
