@@ -68,7 +68,9 @@ export interface RouterDeps {
   skillsAugment: (command: string, profileId: string | undefined, paneId: string) => { args: string[]; env: Record<string, string> }
   emitSkillsChanged: () => void
   // --- F7 (telemetria de custo/tokens) ---
-  telemetry: { paneOpened: (p: { id: string; command: string; cwd: string }) => void; paneClosed: (id: string) => void; get: () => TelemetrySnapshot }
+  // paneClosed = processo saiu (onExit, pode reabrir via auto-restart); paneRemoved =
+  // usuário tirou o pane do grid (pty:kill) — eventos semanticamente distintos (§4.14).
+  telemetry: { paneOpened: (p: { id: string; command: string; cwd: string }) => void; paneClosed: (id: string) => void; paneRemoved: (id: string) => void; get: () => TelemetrySnapshot }
 }
 
 type Handler<C extends IpcChannel> = (args: IpcRequest[C]['args'], e: IpcMainInvokeEvent) => IpcRequest[C]['result'] | Promise<IpcRequest[C]['result']>
@@ -112,7 +114,7 @@ export function registerIpc(deps: RouterDeps): void {
     if (!a.keepScrollback) deps.scrollback.delete?.(a.id)
     deps.missions.detachPane(a.id)
     deps.emitMissionsChanged()
-    deps.telemetry.paneClosed(a.id)
+    deps.telemetry.paneRemoved(a.id)
   })
   handle('config:get', () => deps.config.get())
   handle('config:set', (a) => { deps.config.set(a.patch) })

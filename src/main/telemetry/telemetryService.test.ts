@@ -125,7 +125,7 @@ describe('TelemetryService — integração (roots fake)', () => {
     expect(svc.snapshot()['p1'].source).toBe('estimate')
   })
 
-  it('paneClosed libera claim: outro pane pode bindar o mesmo arquivo depois', () => {
+  it('paneRemoved libera claim: outro pane pode bindar o mesmo arquivo depois, e o pane some do snapshot', () => {
     const { svc: svcA } = makeSvc()
     const file = sessionFile()
     write(file, '{"type":"assistant","message":{"id":"m1","model":"claude-sonnet-5","usage":{"input_tokens":10,"output_tokens":5}}}\n')
@@ -142,7 +142,8 @@ describe('TelemetryService — integração (roots fake)', () => {
     svcA.poll()
     expect(svcA.snapshot()['pA'].source).toBe('claude')
 
-    svcA.paneClosed('pA')
+    // paneRemoved (usuário tirou o pane do grid) — some do snapshot, diferente de paneClosed.
+    svcA.paneRemoved('pA')
     expect(svcA.snapshot()['pA']).toBeUndefined()
 
     // 2º "pane" simulado na MESMA instância (claim é global no service) — como o arquivo
@@ -159,6 +160,67 @@ describe('TelemetryService — integração (roots fake)', () => {
     svcA.paneOutput('pB', 10)
     svcA.poll() // hit 2 → bind
     expect(svcA.snapshot()['pB'].source).toBe('claude')
+  })
+
+  it('paneClosed congela o snapshot (§4.14) em vez de fazer o pane desaparecer', () => {
+    const { svc } = makeSvc()
+    const file = sessionFile()
+    write(file, '{"type":"assistant","message":{"id":"m1","model":"claude-sonnet-5","usage":{"input_tokens":10,"output_tokens":5}}}\n')
+    svc.paneOpened({ id: 'p1', command: 'claude', cwd })
+    svc.paneOutput('p1', 10)
+    svc.poll()
+    t += 2500
+    append(file, '{"type":"assistant","message":{"id":"m2","model":"claude-sonnet-5","usage":{"input_tokens":10,"output_tokens":5}}}\n')
+    svc.paneOutput('p1', 10)
+    svc.poll()
+    t += 2500
+    append(file, '{"type":"assistant","message":{"id":"m3","model":"claude-sonnet-5","usage":{"input_tokens":10,"output_tokens":5}}}\n')
+    svc.paneOutput('p1', 10)
+    svc.poll() // bind + acumula
+    const before = svc.snapshot()['p1']
+    expect(before.source).toBe('claude')
+    expect(before.tokensIn).toBe(30)
+
+    svc.paneClosed('p1') // simula onExit
+    const frozen = svc.snapshot()['p1']
+    expect(frozen).toEqual(before) // congelado no valor de antes de fechar, não desapareceu
+
+    t += 100_000 // tempo passa, nada deve mudar o valor congelado
+    svc.poll()
+    expect(svc.snapshot()['p1']).toEqual(frozen)
+  })
+
+  it('paneClosed + paneOpened do mesmo id (auto-restart): totais preservados e claim re-adquirido', () => {
+    const { svc } = makeSvc()
+    const file = sessionFile()
+    write(file, '{"type":"assistant","message":{"id":"m1","model":"claude-sonnet-5","usage":{"input_tokens":10,"output_tokens":5}}}\n')
+    svc.paneOpened({ id: 'p1', command: 'claude', cwd })
+    svc.paneOutput('p1', 10)
+    svc.poll()
+    t += 2500
+    append(file, '{"type":"assistant","message":{"id":"m2","model":"claude-sonnet-5","usage":{"input_tokens":10,"output_tokens":5}}}\n')
+    svc.paneOutput('p1', 10)
+    svc.poll()
+    t += 2500
+    append(file, '{"type":"assistant","message":{"id":"m3","model":"claude-sonnet-5","usage":{"input_tokens":10,"output_tokens":5}}}\n')
+    svc.paneOutput('p1', 10)
+    svc.poll()
+    const before = svc.snapshot()['p1']
+    expect(before.tokensIn).toBe(30)
+
+    svc.paneClosed('p1') // onExit
+    svc.paneOpened({ id: 'p1', command: 'claude', cwd }) // pty:create do auto-restart, mesmo id
+
+    // arquivo continua reivindicado pelo mesmo pane (reader não voltou pro byte 0).
+    t += 2500
+    append(file, '{"type":"assistant","message":{"id":"m4","model":"claude-sonnet-5","usage":{"input_tokens":10,"output_tokens":5}}}\n')
+    svc.paneOutput('p1', 10)
+    svc.poll()
+
+    const after = svc.snapshot()['p1']
+    expect(after.source).toBe('claude')
+    // total da vida do pane soma a sessão de antes do restart + a nova linha (Apêndice).
+    expect(after.tokensIn).toBe(40)
   })
 
   it('>50 linhas ruins consecutivas → unbind + fallback estimate (1 warn só)', () => {

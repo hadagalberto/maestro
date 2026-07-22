@@ -116,7 +116,7 @@ function makeDeps(opts?: {
       install: opts?.catalog?.install ?? vi.fn(async () => ({ ok: true, skills: [] })),
       refresh: opts?.catalog?.refresh ?? vi.fn(async () => ({ ok: true, stale: false })),
     },
-    telemetry: { paneOpened: vi.fn(), paneClosed: vi.fn(), get: vi.fn(() => ({})) },
+    telemetry: { paneOpened: vi.fn(), paneClosed: vi.fn(), paneRemoved: vi.fn(), get: vi.fn(() => ({})) },
   } as unknown as RouterDeps
   return { deps, kill, spawn, open, close, del, emitMissionsChanged, mcpAugment, skillsAugment, emitSkillsChanged, missions, worktrees }
 }
@@ -323,11 +323,12 @@ describe('ipcRouter telemetry:* (F7 §4.12)', () => {
     await invoke('pty:create', { ...ptyCreateBase })
     expect(deps.telemetry.paneOpened).toHaveBeenCalledWith({ id: 'pane-1', command: 'claude', cwd: '/proj/a' })
   })
-  it('pty:kill chama telemetry.paneClosed(id) (idempotente com hibernação)', () => {
+  it('pty:kill chama telemetry.paneRemoved(id) — usuário tirou o pane do grid, diferente do onExit (paneClosed)', () => {
     const { deps } = makeDeps()
     registerIpc(deps)
     handlers.get('pty:kill')!({}, { id: 'pane-1', keepScrollback: true })
-    expect(deps.telemetry.paneClosed).toHaveBeenCalledWith('pane-1')
+    expect(deps.telemetry.paneRemoved).toHaveBeenCalledWith('pane-1')
+    expect(deps.telemetry.paneClosed).not.toHaveBeenCalled()
   })
   it('telemetry:get devolve o snapshot do service', async () => {
     const { deps } = makeDeps()

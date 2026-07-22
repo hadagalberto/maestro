@@ -48,6 +48,7 @@ interface PaneState {
   blacklisted: Set<string>
   warned: Set<string>
   closed: boolean
+  frozen?: PaneTelemetry // snapshot congelado no momento do paneClosed (§4.14)
 }
 
 export interface TelemetryDeps {
@@ -98,6 +99,22 @@ export class TelemetryService {
       existing.closed = false
       existing.cwd = p.cwd
       existing.cliKind = cliKindOf(p.command)
+      // re-registra os claims no mapa global: se algum arquivo foi reivindicado por outro
+      // pane enquanto este estava fechado, não há como continuar lendo com segurança — o
+      // total já acumulado (claudeAccum/codexTotals) é preservado, só o binding é descartado.
+      const kept: string[] = []
+      for (const f of existing.claimedFiles) {
+        if (this.claimedGlobal.has(f)) {
+          existing.readers.delete(f)
+          existing.fileMeta.delete(f)
+          existing.badLines.delete(f)
+          continue
+        }
+        this.claimedGlobal.add(f)
+        kept.push(f)
+      }
+      existing.claimedFiles = kept
+      existing.frozen = undefined
       if (existing.claimedFiles.length === 0) { existing.discovering = true; existing.discoveryOpenedAt = now }
       return
     }
@@ -132,9 +149,23 @@ export class TelemetryService {
     p.lastOutputAt = this.now()
   }
 
-  // Libera claims e remove do mapa; se o pane reabrir (auto-restart/pty:create de novo),
-  // o rebind + re-parse do byte 0 reconstrói o total a partir do disco (Apêndice).
+  // Pane morreu (onExit) mas ainda pode reaparecer via paneOpened (auto-restart) — §4.14
+  // manda congelar o valor até o pane ser removido do grid, não fazê-lo desaparecer.
+  // Libera os claims globais (outro pane pode bindar o arquivo nesse intervalo) mas mantém
+  // claimedFiles/readers/totais no PaneState para o caso comum de reabertura do MESMO pane.
   paneClosed(id: string): void {
+    const p = this.panes.get(id)
+    if (!p) return
+    for (const f of p.claimedFiles) this.claimedGlobal.delete(f)
+    p.closed = true
+    p.discovering = false
+    p.frozen = this.telemetryFor(p, this.now())
+  }
+
+  // Usuário tirou o pane do grid (pty:kill sem keepScrollback) — aí sim libera tudo e some
+  // do snapshot. Desvio pequeno da §4.12: um método por evento semanticamente distinto
+  // (exit do processo vs. remoção do pane pelo usuário) em vez de sobrecarregar um só.
+  paneRemoved(id: string): void {
     const p = this.panes.get(id)
     if (!p) return
     for (const f of p.claimedFiles) this.claimedGlobal.delete(f)
@@ -161,7 +192,6 @@ export class TelemetryService {
     const reactivated = !this.wasEnabled
     this.wasEnabled = true
     for (const pane of this.panes.values()) {
-      if (pane.closed) continue
       try { this.pollPane(pane, now) } catch { /* telemetria nunca quebra o app */ }
     }
     const snap = this.buildSnapshot()
@@ -325,6 +355,7 @@ export class TelemetryService {
   }
 
   private pollPane(pane: PaneState, now: number): void {
+    if (pane.closed) return // congelado — nada a fazer até paneOpened/paneRemoved (§4.14)
     if (pane.claimedFiles.length > 0) this.checkStaleBoundFiles(pane, now)
     this.runDiscovery(pane, now)
     for (const file of [...pane.claimedFiles]) {
@@ -379,8 +410,8 @@ export class TelemetryService {
     const now = this.now()
     const snap: TelemetrySnapshot = {}
     for (const pane of this.panes.values()) {
-      if (pane.closed) continue
-      snap[pane.id] = this.telemetryFor(pane, now)
+      // pane morto: emite o valor congelado em paneClosed em vez de recalcular (§4.14).
+      snap[pane.id] = pane.closed && pane.frozen ? pane.frozen : this.telemetryFor(pane, now)
     }
     return snap
   }

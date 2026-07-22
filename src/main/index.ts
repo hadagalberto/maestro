@@ -404,6 +404,7 @@ app.whenReady().then(async () => {
     telemetry: {
       paneOpened: (p) => telemetry.paneOpened(p),
       paneClosed: (id) => telemetry.paneClosed(id),
+      paneRemoved: (id) => telemetry.paneRemoved(id),
       get: () => telemetry.snapshot(),
     },
   })
