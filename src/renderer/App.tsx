@@ -14,6 +14,7 @@ import { FileFinder } from './ui/FileFinder'
 import { SearchPanel } from './ui/SearchPanel'
 import { FileViewer } from './ui/FileViewer'
 import { PinsPanel } from './ui/PinsPanel'
+import { MemoryPanel } from './ui/MemoryPanel'
 import { TasksPanel } from './ui/TasksPanel'
 import { SettingsPanel } from './ui/SettingsPanel'
 import { SkillsPanel } from './ui/SkillsPanel'
@@ -22,6 +23,7 @@ import { useGrid } from './store/gridStore'
 import { useProject } from './store/projectStore'
 import { useDiscussions } from './store/discussionStore'
 import { usePins } from './store/pinsStore'
+import { useMemory } from './store/memoryStore'
 import { useMissions } from './store/missionStore'
 import { useSettings } from './store/settingsStore'
 import { mountQueenBridge } from './queen/queenBridge'
@@ -46,6 +48,7 @@ export function App() {
   const [showFinder, setShowFinder] = useState(false)
   const [showSearch, setShowSearch] = useState(false)
   const [showPins, setShowPins] = useState(false)
+  const [showMemory, setShowMemory] = useState(false)
   const [showTasks, setShowTasks] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
   const [showSkills, setShowSkills] = useState(false)
@@ -67,8 +70,9 @@ export function App() {
     const offProject = window.term.on('project:changed', (s: ProjectState) => useProject.getState().apply(s))
     const offQueen = mountQueenBridge()
     const offPins = window.term.onPinsChanged(() => void usePins.getState().refresh())
+    const offMemory = window.term.onMemoryChanged(() => void useMemory.getState().refresh())
     const offMissions = window.term.onMissionsChanged(() => void useMissions.getState().refresh())
-    return () => { offProject(); offQueen(); offPins(); offMissions() }
+    return () => { offProject(); offQueen(); offPins(); offMemory(); offMissions() }
   }, [addPane])
 
   useEffect(() => {
@@ -152,6 +156,7 @@ export function App() {
         <button onClick={() => setShowFinder(true)} className="rounded bg-zinc-800 px-2 py-0.5 text-xs text-zinc-200">Arquivos</button>
         <button onClick={() => setShowSearch(true)} className="rounded bg-zinc-800 px-2 py-0.5 text-xs text-zinc-200">Buscar</button>
         <button onClick={() => setShowPins(true)} className="rounded bg-zinc-800 px-2 py-0.5 text-xs text-zinc-200">Pins</button>
+        <button onClick={() => setShowMemory(true)} className="rounded bg-zinc-800 px-2 py-0.5 text-xs text-zinc-200">Memória</button>
         <button onClick={() => setShowTasks(true)} className="rounded bg-zinc-800 px-2 py-0.5 text-xs text-zinc-200">Tasks</button>
         <button onClick={() => setShowSkills(true)} className="rounded bg-zinc-800 px-2 py-0.5 text-xs text-zinc-200">Skills</button>
         <button onClick={() => setShowSettings(true)} className="rounded bg-zinc-800 px-2 py-0.5 text-xs text-zinc-200">⚙ Settings</button>
@@ -174,6 +179,7 @@ export function App() {
       {showFinder && <FileFinder onClose={() => setShowFinder(false)} />}
       {showSearch && <SearchPanel onClose={() => setShowSearch(false)} />}
       {showPins && <PinsPanel onClose={() => setShowPins(false)} />}
+      {showMemory && <MemoryPanel onClose={() => setShowMemory(false)} />}
       {showTasks && <TasksPanel onClose={() => setShowTasks(false)} />}
       {showSettings && <SettingsPanel onClose={() => setShowSettings(false)} />}
       {showSkills && <SkillsPanel onClose={() => setShowSkills(false)} />}
