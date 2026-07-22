@@ -25,7 +25,14 @@ export const useGrid = create<GridState>((set, get) => ({
   exited: {},
   status: {},
   maximizedId: null,
-  addPane: (p) => set((s) => ({ panes: [...s.panes, p], activePaneId: p.id })),
+  // Idempotente por id: re-hidratação (boot/remount do App sob HMR) não pode duplicar
+  // um pane vivo — dois PaneFrame no mesmo PTY viram espelho. Id existente → substitui.
+  addPane: (p) => set((s) => ({
+    panes: s.panes.some((x) => x.id === p.id)
+      ? s.panes.map((x) => (x.id === p.id ? p : x))
+      : [...s.panes, p],
+    activePaneId: p.id,
+  })),
   removePane: (id) => set((s) => {
     const status = { ...s.status }; delete status[id]
     return {

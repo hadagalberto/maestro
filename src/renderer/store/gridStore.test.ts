@@ -11,6 +11,16 @@ describe('gridStore', () => {
     expect(useGrid.getState().panes).toHaveLength(1)
     expect(useGrid.getState().activePaneId).toBe('t1')
   })
+  it('addPane com id existente substitui em vez de duplicar (re-hidratação idempotente)', () => {
+    useGrid.getState().addPane(pane('t1'))
+    useGrid.getState().addPane(pane('t2'))
+    useGrid.getState().addPane(pane('t1', { name: 'renomeado' }))
+    const st = useGrid.getState()
+    expect(st.panes).toHaveLength(2)
+    expect(st.panes.map((p) => p.id)).toEqual(['t1', 't2'])
+    expect(st.panes[0].name).toBe('renomeado')
+    expect(st.activePaneId).toBe('t1')
+  })
   it('remove pane', () => {
     useGrid.getState().addPane(pane('t1'))
     useGrid.getState().removePane('t1')
