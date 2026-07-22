@@ -317,11 +317,15 @@ app.on('second-instance', (_e, argv, cwd) => {
 
 app.whenReady().then(async () => {
   if (!gotSingleInstanceLock) return
-  session.defaultSession.webRequest.onHeadersReceived((d, cb) =>
-    cb({ responseHeaders: { ...d.responseHeaders,
-      'Content-Security-Policy': ["default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws://localhost:5173"],
-    } }),
-  )
+  // Em dev (renderer servido pelo vite), o header CSP bloquearia o preâmbulo inline
+  // do react-refresh ("can't detect preamble") — o meta CSP do index.html continua valendo.
+  if (!process.env['ELECTRON_RENDERER_URL']) {
+    session.defaultSession.webRequest.onHeadersReceived((d, cb) =>
+      cb({ responseHeaders: { ...d.responseHeaders,
+        'Content-Security-Policy': ["default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:"],
+      } }),
+    )
+  }
   ptyHost.start()
   scrollbackStore.prune(config.get().panes.map((p) => p.id))
   // F5 §4.13 — enforcement mecânico (hook do claude) + seed das 4 role skills (re-seed
