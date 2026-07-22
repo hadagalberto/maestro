@@ -163,6 +163,8 @@ app.whenReady().then(async () => {
     missions,
     worktrees,
     onMissionsChanged: emitMissionsChanged,
+    roleOf: (id) => agentTree.roleOf(id),
+    hasTerminal: (id) => agentTree.get(id) !== undefined,
   }, new QueenAuth(config.getOrCreateQueenToken()), { port: config.get().settings.queenPort })
   // publish url+token for agents/users (the panel references this file)
   try {

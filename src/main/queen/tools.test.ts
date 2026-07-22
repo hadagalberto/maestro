@@ -21,6 +21,7 @@ beforeEach(() => {
 })
 
 function deps(over: Partial<Parameters<typeof registerQueenTools>[1]> = {}) {
+  const agentTree = new AgentTree(() => 1)
   return {
     discussionRunner: { start: vi.fn().mockResolvedValue({ id: 'd1' }) },
     discussionStore: { list: () => [], get: () => null },
@@ -30,12 +31,14 @@ function deps(over: Partial<Parameters<typeof registerQueenTools>[1]> = {}) {
     mailbox: new Mailbox(() => 'm1', () => 1),
     bridge: { request: vi.fn().mockResolvedValue([{ id: 't1' }]) },
     notify: vi.fn(),
-    agentTree: new AgentTree(() => 1),
+    agentTree,
     pins: new PinsStore(),
     onPinsChanged: vi.fn(),
     missions: new MissionStore(),
     worktrees: { add: vi.fn(), remove: vi.fn(), list: vi.fn(), prune: vi.fn() },
     onMissionsChanged: vi.fn(),
+    roleOf: (id: string) => agentTree.roleOf(id),
+    hasTerminal: (id: string) => agentTree.get(id) !== undefined,
     ...over,
   } as Parameters<typeof registerQueenTools>[1]
 }
@@ -76,7 +79,9 @@ describe('registerQueenTools', () => {
     const mcp = new McpServer({ name: 't', version: '1' })
     const d = deps({ currentProject: () => '/proj', isTrusted: () => true }); const handlers = registerQueenTools(mcp, d)
     const r = await handlers['spawn_terminal']({ profileId: 'claude' })
-    expect(d.bridge.request).toHaveBeenCalledWith('terminals.spawn', { profileId: 'claude', command: undefined, name: undefined })
+    expect(d.bridge.request).toHaveBeenCalledWith('terminals.spawn', {
+      profileId: 'claude', command: undefined, name: undefined, model: undefined, effort: undefined,
+    })
     expect(r.isError).toBeFalsy()
   })
   it('project_info reporta path e trust', async () => {
@@ -97,7 +102,9 @@ describe('registerQueenTools', () => {
     const mcp = new McpServer({ name: 't', version: '1' })
     const d = deps(); const handlers = registerQueenTools(mcp, d)
     await handlers['spawn_sub_agent']({ parentId: 'p1', profileId: 'claude' })
-    expect(d.bridge.request).toHaveBeenCalledWith('terminals.spawn', { profileId: 'claude', command: undefined, name: undefined, parentId: 'p1' })
+    expect(d.bridge.request).toHaveBeenCalledWith('terminals.spawn', {
+      profileId: 'claude', command: undefined, name: undefined, parentId: 'p1', model: undefined, effort: undefined,
+    })
   })
   it('await_agent resolve no exit', async () => {
     const mcp = new McpServer({ name: 't', version: '1' })
@@ -252,5 +259,138 @@ describe('registerQueenTools', () => {
     const r = await handlers['task_update']({ id: 'ghost', estado: 'done' })
     expect(r.isError).toBe(true)
     expect(r.content[0].text).toMatch(/task não encontrada/i)
+  })
+
+  // --- F3 §4.7 filtro por role + overrides de invocação ---
+
+  it('sem tid registra toolset completo (retrocompat)', () => {
+    const mcp = new McpServer({ name: 't', version: '1' })
+    const handlers = registerQueenTools(mcp, deps())
+    expect(Object.keys(handlers).length).toBe(29)
+    expect(handlers['spawn_terminal']).toBeTypeOf('function')
+    expect(handlers['task_create']).toBeTypeOf('function')
+  })
+
+  it('orchestrator registra spawn_terminal; executor não', () => {
+    const roleOf = vi.fn((id: string) => (id === 'orch' ? 'orchestrator' as const : 'executor' as const))
+    const hasTerminal = vi.fn(() => true)
+
+    const orch = registerQueenTools(new McpServer({ name: 't', version: '1' }), deps({ roleOf, hasTerminal }), 'orch')
+    expect(orch['spawn_terminal']).toBeTypeOf('function')
+    expect(orch['spawn_sub_agent']).toBeTypeOf('function')
+    expect(orch['write_terminal']).toBeTypeOf('function')
+    expect(orch['task_create']).toBeTypeOf('function')
+    expect(orch['list_terminals']).toBeTypeOf('function')
+
+    const exec = registerQueenTools(new McpServer({ name: 't', version: '1' }), deps({ roleOf, hasTerminal }), 'exec')
+    expect(exec['spawn_terminal']).toBeUndefined()
+    expect(exec['spawn_sub_agent']).toBeUndefined()
+    expect(exec['kill_terminal']).toBeUndefined()
+    expect(exec['write_terminal']).toBeUndefined()
+    expect(exec['task_create']).toBeUndefined()
+    expect(exec['list_terminals']).toBeTypeOf('function')
+    expect(exec['task_update']).toBeTypeOf('function')
+    expect(exec['task_list']).toBeTypeOf('function')
+  })
+
+  it('nó vivo sem role → toolset completo (retrocompat, critério 4)', () => {
+    const handlers = registerQueenTools(
+      new McpServer({ name: 't', version: '1' }),
+      deps({ roleOf: () => undefined, hasTerminal: () => true }),
+      'legacy-pane',
+    )
+    expect(Object.keys(handlers).length).toBe(29)
+    expect(handlers['spawn_terminal']).toBeTypeOf('function')
+  })
+
+  it('tid desconhecido (hasTerminal false) → matriz scout', () => {
+    const handlers = registerQueenTools(
+      new McpServer({ name: 't', version: '1' }),
+      deps({ roleOf: () => undefined, hasTerminal: () => false }),
+      'ghost-tid',
+    )
+    // scout: leitura + mensageria; sem spawn/kill/write/create_pin/task_create/task_update
+    expect(handlers['list_terminals']).toBeTypeOf('function')
+    expect(handlers['read_terminal']).toBeTypeOf('function')
+    expect(handlers['send_message']).toBeTypeOf('function')
+    expect(handlers['task_list']).toBeTypeOf('function')
+    expect(handlers['list_pins']).toBeTypeOf('function')
+    expect(handlers['get_notes']).toBeTypeOf('function')
+    expect(handlers['spawn_terminal']).toBeUndefined()
+    expect(handlers['write_terminal']).toBeUndefined()
+    expect(handlers['create_pin']).toBeUndefined()
+    expect(handlers['task_create']).toBeUndefined()
+    expect(handlers['task_update']).toBeUndefined()
+    expect(handlers['set_notes']).toBeUndefined()
+  })
+
+  it('reviewer tem create_pin/append_notes/task_update mas não spawn nem set_notes', () => {
+    const handlers = registerQueenTools(
+      new McpServer({ name: 't', version: '1' }),
+      deps({ roleOf: () => 'reviewer', hasTerminal: () => true }),
+      'rev',
+    )
+    expect(handlers['create_pin']).toBeTypeOf('function')
+    expect(handlers['append_notes']).toBeTypeOf('function')
+    expect(handlers['task_update']).toBeTypeOf('function')
+    expect(handlers['spawn_terminal']).toBeUndefined()
+    expect(handlers['set_notes']).toBeUndefined()
+    expect(handlers['delete_pin']).toBeUndefined()
+  })
+
+  it('spawn_terminal repassa model/effort ao bridge', async () => {
+    const mcp = new McpServer({ name: 't', version: '1' })
+    const d = deps({ currentProject: () => '/proj', isTrusted: () => true })
+    const handlers = registerQueenTools(mcp, d)
+    await handlers['spawn_terminal']({ profileId: 'claude', model: 'sonnet', effort: 'low' })
+    expect(d.bridge.request).toHaveBeenCalledWith('terminals.spawn', {
+      profileId: 'claude',
+      command: undefined,
+      name: undefined,
+      model: 'sonnet',
+      effort: 'low',
+    })
+  })
+
+  it('spawn_sub_agent repassa model/effort ao bridge', async () => {
+    const mcp = new McpServer({ name: 't', version: '1' })
+    const d = deps()
+    const handlers = registerQueenTools(mcp, d)
+    await handlers['spawn_sub_agent']({ parentId: 'p1', profileId: 'claude', model: 'opus', effort: 'high' })
+    expect(d.bridge.request).toHaveBeenCalledWith('terminals.spawn', {
+      profileId: 'claude',
+      command: undefined,
+      name: undefined,
+      parentId: 'p1',
+      model: 'opus',
+      effort: 'high',
+    })
+  })
+
+  it('list_profiles enriquece com role/model/effort/skills', async () => {
+    const mcp = new McpServer({ name: 't', version: '1' })
+    const d = deps({
+      effectiveEntries: () => ({
+        'reviewer-claude': {
+          command: 'claude',
+          name: 'Reviewer',
+          role: 'reviewer',
+          model: 'opus',
+          effort: 'high',
+          skills: ['code-review'],
+        },
+      }),
+    })
+    const handlers = registerQueenTools(mcp, d)
+    const r = await handlers['list_profiles']({})
+    expect(JSON.parse(r.content[0].text)).toEqual([{
+      id: 'reviewer-claude',
+      name: 'Reviewer',
+      command: 'claude',
+      role: 'reviewer',
+      model: 'opus',
+      effort: 'high',
+      skills: ['code-review'],
+    }])
   })
 })

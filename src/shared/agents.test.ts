@@ -125,6 +125,8 @@ describe('matriz × registerQueenTools', () => {
       missions: new MissionStore(),
       worktrees: { add: vi.fn(), remove: vi.fn(), list: vi.fn(), prune: vi.fn() },
       onMissionsChanged: vi.fn(),
+      roleOf: () => undefined,
+      hasTerminal: () => false,
     })
     const registered = new Set(Object.keys(handlers))
     for (const name of matrixToolNames()) {

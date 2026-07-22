@@ -4,11 +4,13 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { Mailbox } from './mailbox'
 import type { RendererBridge } from './rendererBridge'
 import type { Discussion } from '@shared/discussion/types'
-import type { ProfileEntry } from '@shared/types'
+import type { AgentRole, ProfileEntry } from '@shared/types'
 import type { AgentTree } from './agentTree'
 import type { PinsStore } from '../pins/pinsStore'
 import type { MissionStore } from '../missions/missionStore'
 import type { WorktreeService } from '../git/worktreeService'
+import { toolsForRole } from '@shared/agents'
+import { effortSchema } from '@shared/schemas'
 
 export interface QueenToolDeps {
   discussionRunner: { start(a: { topic: string; templateKind: Discussion['templateKind']; orchestratorProfileId: string; participantProfileIds: string[]; autonomous: boolean }): Promise<{ id: string }> }
@@ -25,6 +27,10 @@ export interface QueenToolDeps {
   missions: MissionStore
   worktrees: Pick<WorktreeService, 'add' | 'remove' | 'list' | 'prune'>
   onMissionsChanged: () => void
+  /** Nó vivo sem role → undefined (sem filtro). Não distingue nó ausente — use hasTerminal. */
+  roleOf: (terminalId: string) => AgentRole | undefined
+  /** true se o terminal existe no AgentTree (distingue nó ausente do tri-estado). */
+  hasTerminal: (terminalId: string) => boolean
 }
 
 type ToolResult = { content: { type: 'text'; text: string }[]; isError?: boolean }
@@ -33,9 +39,24 @@ const ok = (text: string): ToolResult => ({ content: [{ type: 'text', text }] })
 const err = (text: string): ToolResult => ({ content: [{ type: 'text', text }], isError: true })
 const json = (v: unknown): ToolResult => ok(JSON.stringify(v))
 
-export function registerQueenTools(mcp: McpServer, deps: QueenToolDeps): Record<string, Handler> {
+/**
+ * Registra as tools MCP da Queen.
+ * @param terminalId tid da sessão (?tid= na URL). Ausente = sem filtro (retrocompat).
+ *
+ * Tri-estado do role:
+ * - sem tid → sem filtro
+ * - tid de nó vivo sem role → sem filtro (retrocompat, critério 4)
+ * - tid de nó AUSENTE → scout (mais restritivo)
+ * Não usar `roleOf(tid) ?? 'scout'`: colapsa vivo-sem-role com ausente.
+ */
+export function registerQueenTools(mcp: McpServer, deps: QueenToolDeps, terminalId?: string): Record<string, Handler> {
   const handlers: Record<string, Handler> = {}
+  const role = terminalId
+    ? (deps.hasTerminal(terminalId) ? deps.roleOf(terminalId) : 'scout')
+    : undefined
+  const allow = toolsForRole(role)
   const reg = (name: string, def: { title: string; description: string; inputSchema: Record<string, z.ZodTypeAny> }, h: Handler) => {
+    if (allow && !allow.has(name)) return
     handlers[name] = h
     mcp.registerTool(name, def, h as never)
   }
@@ -45,8 +66,26 @@ export function registerQueenTools(mcp: McpServer, deps: QueenToolDeps): Record<
   reg('list_terminals', { title: 'List terminals', description: 'List open terminal panes', inputSchema: {} },
     async () => json(await deps.bridge.request('terminals.list', {})))
 
-  reg('spawn_terminal', { title: 'Spawn terminal', description: 'Open a new terminal pane from a profile id or raw command', inputSchema: { profileId: z.string().optional(), command: z.string().optional(), name: z.string().optional() } },
-    async (a) => { if (!trusted()) return trustErr(); return json(await deps.bridge.request('terminals.spawn', { profileId: a.profileId, command: a.command, name: a.name })) })
+  reg('spawn_terminal', {
+    title: 'Spawn terminal',
+    description: 'Open a new terminal pane from a profile id or raw command. Optional model/effort override the agent defaults for this invocation only.',
+    inputSchema: {
+      profileId: z.string().optional(),
+      command: z.string().optional(),
+      name: z.string().optional(),
+      model: z.string().optional(),
+      effort: effortSchema.optional(),
+    },
+  }, async (a) => {
+    if (!trusted()) return trustErr()
+    return json(await deps.bridge.request('terminals.spawn', {
+      profileId: a.profileId,
+      command: a.command,
+      name: a.name,
+      model: a.model,
+      effort: a.effort,
+    }))
+  })
 
   reg('kill_terminal', { title: 'Kill terminal', description: 'Close a terminal pane by id', inputSchema: { id: z.string() } },
     async (a) => json(await deps.bridge.request('terminals.kill', { id: a.id })))
@@ -57,8 +96,16 @@ export function registerQueenTools(mcp: McpServer, deps: QueenToolDeps): Record<
   reg('write_terminal', { title: 'Write terminal', description: 'Write input (e.g. a command) to a terminal pane', inputSchema: { id: z.string(), data: z.string() } },
     async (a) => { if (!trusted()) return trustErr(); return json(await deps.bridge.request('terminals.write', { id: a.id, data: a.data })) })
 
-  reg('list_profiles', { title: 'List profiles', description: 'List available CLI profiles', inputSchema: {} },
-    () => json(Object.entries(deps.effectiveEntries()).map(([id, e]) => ({ id, name: e.name ?? id, command: e.command }))))
+  reg('list_profiles', { title: 'List profiles', description: 'List available CLI profiles (agents)', inputSchema: {} },
+    () => json(Object.entries(deps.effectiveEntries()).map(([id, e]) => ({
+      id,
+      name: e.name ?? id,
+      command: e.command,
+      role: e.role,
+      model: e.model,
+      effort: e.effort,
+      skills: e.skills,
+    }))))
 
   reg('start_discussion', { title: 'Start discussion', description: 'Start a multi-agent discussion', inputSchema: { topic: z.string(), templateKind: z.enum(['decision', 'brainstorm', 'review', 'plan', 'dev-squad', 'custom']), orchestratorProfileId: z.string(), participantProfileIds: z.array(z.string()), autonomous: z.boolean().optional() } },
     async (a) => { if (!trusted()) return trustErr(); const r = await deps.discussionRunner.start({ topic: a.topic as string, templateKind: a.templateKind as Discussion['templateKind'], orchestratorProfileId: a.orchestratorProfileId as string, participantProfileIds: a.participantProfileIds as string[], autonomous: (a.autonomous as boolean) ?? true }); return json(r) })
@@ -81,8 +128,28 @@ export function registerQueenTools(mcp: McpServer, deps: QueenToolDeps): Record<
   reg('project_info', { title: 'Project info', description: 'Current project path and trust status', inputSchema: {} },
     () => { const root = deps.currentProject(); return json({ currentProject: root, trusted: root == null ? true : deps.isTrusted(root) }) })
 
-  reg('spawn_sub_agent', { title: 'Spawn sub-agent', description: 'Spawn a child terminal under a parent agent (use your own MAESTRO_TERMINAL_ID as parentId)', inputSchema: { parentId: z.string(), profileId: z.string().optional(), command: z.string().optional(), name: z.string().optional() } },
-    async (a) => { if (!trusted()) return trustErr(); return json(await deps.bridge.request('terminals.spawn', { profileId: a.profileId, command: a.command, name: a.name, parentId: a.parentId })) })
+  reg('spawn_sub_agent', {
+    title: 'Spawn sub-agent',
+    description: 'Spawn a child terminal under a parent agent (use your own MAESTRO_TERMINAL_ID as parentId). Optional model/effort override the agent defaults for this invocation only.',
+    inputSchema: {
+      parentId: z.string(),
+      profileId: z.string().optional(),
+      command: z.string().optional(),
+      name: z.string().optional(),
+      model: z.string().optional(),
+      effort: effortSchema.optional(),
+    },
+  }, async (a) => {
+    if (!trusted()) return trustErr()
+    return json(await deps.bridge.request('terminals.spawn', {
+      profileId: a.profileId,
+      command: a.command,
+      name: a.name,
+      parentId: a.parentId,
+      model: a.model,
+      effort: a.effort,
+    }))
+  })
 
   reg('list_agents', { title: 'List agents', description: 'Get the agent/terminal hierarchy (tree)', inputSchema: {} },
     () => json(deps.agentTree.tree()))

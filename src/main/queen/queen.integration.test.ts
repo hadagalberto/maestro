@@ -17,6 +17,7 @@ import { PinsStore } from '../pins/pinsStore'
 import { MissionStore } from '../missions/missionStore'
 
 function deps(notify = vi.fn()) {
+  const agentTree = new AgentTree(() => 1)
   return {
     discussionRunner: { start: vi.fn().mockResolvedValue({ id: 'd1' }) },
     discussionStore: { list: () => [{ id: 'd1', topic: 'T', status: 'done' } as never], get: () => null },
@@ -26,12 +27,14 @@ function deps(notify = vi.fn()) {
     mailbox: new Mailbox(() => 'm1', () => 1),
     bridge: { request: vi.fn().mockResolvedValue('') },
     notify,
-    agentTree: new AgentTree(() => 1),
+    agentTree,
     pins: new PinsStore(),
     onPinsChanged: vi.fn(),
     missions: new MissionStore(),
     worktrees: { add: vi.fn(), remove: vi.fn(), list: vi.fn(), prune: vi.fn() },
     onMissionsChanged: vi.fn(),
+    roleOf: (id: string) => agentTree.roleOf(id),
+    hasTerminal: (id: string) => agentTree.get(id) !== undefined,
   }
 }
 
