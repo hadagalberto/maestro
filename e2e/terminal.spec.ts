@@ -5,7 +5,7 @@ import { join } from 'node:path'
 
 test('app abre e spawna um terminal', async () => {
   // userData isolado por run: senão panes persistidos (electron-store) acumulam entre execuções
-  const userDataDir = mkdtempSync(join(tmpdir(), 'hiveterm-e2e-'))
+  const userDataDir = mkdtempSync(join(tmpdir(), 'maestro-e2e-'))
   const app = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`] })
   await app.evaluate(async ({ dialog }) => {
     dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] })
@@ -30,7 +30,7 @@ test('app abre e spawna um terminal', async () => {
 })
 
 test('3 panes ficam todos visíveis no grid dinâmico', async () => {
-  const userDataDir = mkdtempSync(join(tmpdir(), 'hiveterm-e2e-'))
+  const userDataDir = mkdtempSync(join(tmpdir(), 'maestro-e2e-'))
   const app = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`] })
   await app.evaluate(async ({ dialog }) => {
     dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] })
