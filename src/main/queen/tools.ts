@@ -17,8 +17,11 @@ import type { BriefingInjector } from './briefing'
 import type { QueenCaller } from '@shared/queen'
 import { toolsForRole } from '@shared/agents'
 import { relevantFacts, renderMemoryBlock } from '../memory/relevance'
-import { effortSchema, handoffPayloadSchema, skillCliSchema } from '@shared/schemas'
+import { effortSchema, handoffPayloadSchema, skillCliSchema, recipeInputSchema, missionStartSchema } from '@shared/schemas'
 import type { SkillCli, CatalogSearchResult } from '@shared/skills'
+import type { RecipesStore } from '../recipes/recipesStore'
+import type { CronService } from '../cron/cronService'
+import type { CronAction, MissionStartInput, RecipeInput } from '@shared/recipes'
 
 export interface QueenToolDeps {
   discussionRunner: { start(a: { topic: string; templateKind: Discussion['templateKind']; orchestratorProfileId: string; participantProfileIds: string[]; autonomous: boolean }): Promise<{ id: string }> }
@@ -60,6 +63,11 @@ export interface QueenToolDeps {
     search: (query: string, cli?: SkillCli) => Promise<CatalogSearchResult[]>
     install: (id: string, cli: SkillCli) => Promise<{ path: string }>
   }
+  // --- F8 (receitas + cron) ---
+  recipes: Pick<RecipesStore, 'list' | 'get' | 'save'>
+  cron: Pick<CronService, 'create' | 'list' | 'delete'>
+  onRecipesChanged: () => void
+  onCronChanged: () => void
 }
 
 type ToolResult = { content: { type: 'text'; text: string }[]; isError?: boolean }
@@ -502,6 +510,75 @@ export function registerQueenTools(mcp: McpServer, deps: QueenToolDeps, caller: 
     const r = await deps.catalog.install(a.id as string, (a.cli as SkillCli) ?? 'claude')
     return json(r)
   })
+
+  // --- F8 §4.9 receitas + cron ---
+
+  reg('recipe_list', {
+    title: 'List recipes',
+    description: 'List available mission recipes (builtins + saved presets) — shape, roster size, mode',
+    inputSchema: {},
+  }, () => json(deps.recipes.list().map((r) => ({
+    id: r.id, name: r.name, mode: r.mode, description: r.description, builtin: r.builtin === true, rosterSize: r.roster.length,
+  }))))
+
+  reg('recipe_get', { title: 'Get recipe', description: 'Get a recipe by id (full shape: roster, intake, gates)', inputSchema: { id: z.string() } },
+    (a) => { const r = deps.recipes.get(a.id as string); return r ? json(r) : err('receita não encontrada') })
+
+  reg('recipe_save', {
+    title: 'Save recipe',
+    description: 'Save (create or upsert-by-id) a mission recipe preset. Builtin ids are read-only.',
+    inputSchema: { recipe: recipeInputSchema },
+  }, (a) => {
+    try {
+      const saved = deps.recipes.save(a.recipe as RecipeInput)
+      deps.onRecipesChanged()
+      return json({ id: saved.id })
+    } catch (e) {
+      return err(e instanceof Error ? e.message : String(e))
+    }
+  })
+
+  reg('cron_create', {
+    title: 'Create cron job',
+    description: 'Schedule a recurring mission (from a recipeId, or a raw missionInput) with a 5-field cron expression. Requires an open, trusted project.',
+    inputSchema: {
+      name: z.string(),
+      schedule: z.string(),
+      recipeId: z.string().optional(),
+      missionInput: missionStartSchema.optional(),
+      intakeOverrides: z.record(z.string(), z.string()).optional(),
+    },
+  }, (a) => {
+    // job sem projectRoot não teria onde rodar nem o que validar no disparo — checa
+    // projeto aberto ANTES do trust gate (trusted() com root null devolveria true).
+    const root = proj()
+    if (!root) return noProj()
+    if (!trusted()) return trustErr()
+    const hasRecipe = typeof a.recipeId === 'string' && a.recipeId.length > 0
+    const hasMission = a.missionInput != null
+    if (hasRecipe === hasMission) return err('informe recipeId OU missionInput (exatamente um)')
+    const action: CronAction = hasRecipe
+      ? { kind: 'recipe', recipeId: a.recipeId as string, intakeOverrides: a.intakeOverrides as Record<string, string> | undefined }
+      : { kind: 'mission', missionInput: a.missionInput as MissionStartInput }
+    try {
+      const job = deps.cron.create({ name: a.name as string, schedule: a.schedule as string, action })
+      deps.onCronChanged()
+      return json(job)
+    } catch (e) {
+      return err(e instanceof Error ? e.message : String(e))
+    }
+  })
+
+  reg('cron_list', { title: 'List cron jobs', description: 'List scheduled cron jobs (with lastRun)', inputSchema: {} },
+    () => json(deps.cron.list()))
+
+  reg('cron_delete', { title: 'Delete cron job', description: 'Cancel and remove a scheduled cron job', inputSchema: { id: z.string() } },
+    (a) => {
+      const removed = deps.cron.delete(a.id as string)
+      if (!removed) return err('agendamento não encontrado')
+      deps.onCronChanged()
+      return ok('deleted')
+    })
 
   return handlers
 }

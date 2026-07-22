@@ -77,6 +77,17 @@ export const ROLE_TOOL_MATRIX: Readonly<Record<string, readonly AgentRole[]>> = 
   catalog_search: ALL_ROLES,
   catalog_install: ORCH_EXEC,
 
+  // receitas/cron (F8) — list/get são leitura (todos); recipe_save persiste um preset
+  // global (mutação pesada, mesma classe de catalog_install/update_pin — sem scout/reviewer);
+  // cron_create/delete criam/removem execução recorrente no projeto — só orchestrator
+  // (mesma classe de spawn_terminal/mission_create).
+  recipe_list: ALL_ROLES,
+  recipe_get: ALL_ROLES,
+  recipe_save: ORCH_EXEC,
+  cron_list: ALL_ROLES,
+  cron_create: ORCH_ONLY,
+  cron_delete: ORCH_ONLY,
+
   // mutações leves — sem scout
   create_pin: NO_SCOUT,
   set_pin_done: NO_SCOUT,

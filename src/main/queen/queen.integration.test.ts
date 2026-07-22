@@ -59,6 +59,10 @@ function deps(notify = vi.fn()): Parameters<typeof startQueen>[0] {
     resolveAgent: (name: string) => ({ profileId: name, agentName: name }),
     onHandoffsChanged: vi.fn(),
     catalog: { search: vi.fn().mockResolvedValue([]), install: vi.fn().mockResolvedValue({ path: '/x' }) },
+    recipes: { list: () => [], get: () => null, save: vi.fn() },
+    cron: { create: vi.fn(), list: () => [], delete: vi.fn() },
+    onRecipesChanged: vi.fn(),
+    onCronChanged: vi.fn(),
   }
 }
 
@@ -78,9 +82,15 @@ describe('Queen integration (real MCP client)', () => {
       const { client, transport } = await connect(h.url, 'tok')
       const tools = await client.listTools()
       expect(tools.tools.map((t) => t.name)).toContain('notify')
-      // 31 (F0-F4) + catalog_search + catalog_install + memory_write + memory_read (F6);
-      // agent_invoke só p/ orquestrador identificado
-      expect(tools.tools.length).toBe(35)
+      // 31 (F0-F4) + catalog_search + catalog_install + memory_write + memory_read (F6) +
+      // 6 tools de receitas/cron (F8); agent_invoke só p/ orquestrador identificado.
+      // Asserção por inclusão (não por contagem exata) — outras fases também adicionam tools.
+      for (const name of [
+        'recipe_list', 'recipe_get', 'recipe_save', 'cron_create', 'cron_list', 'cron_delete',
+      ]) {
+        expect(tools.tools.map((t) => t.name)).toContain(name)
+      }
+      expect(tools.tools.length).toBe(41)
 
       await client.callTool({ name: 'notify', arguments: { title: 'T', body: 'B' } })
       expect(notify).toHaveBeenCalledWith('T', 'B')
@@ -135,9 +145,9 @@ describe('Queen integration (real MCP client)', () => {
       expect(fullNames).toContain('spawn_terminal')
       expect(fullNames).toContain('handoff_submit')
       expect(fullNames).not.toContain('agent_invoke')
-      expect(fullNames.length).toBe(35)
+      expect(fullNames.length).toBe(41)
 
-      // sessão B: token por-pane de nó scout → só matriz scout (+ handoff_* + catalog_search)
+      // sessão B: token por-pane de nó scout → só matriz scout (+ handoff_* + catalog_search + recipe/cron leitura)
       const scout = await connect(h.url, paneToken('tok', 'scout-pane'))
       const scoutNames = (await scout.client.listTools()).tools.map((t) => t.name)
       expect(scoutNames).toContain('list_terminals')
@@ -147,6 +157,9 @@ describe('Queen integration (real MCP client)', () => {
       expect(scoutNames).toContain('handoff_list')
       expect(scoutNames).toContain('catalog_search')
       expect(scoutNames).toContain('memory_read')
+      expect(scoutNames).toContain('recipe_list')
+      expect(scoutNames).toContain('recipe_get')
+      expect(scoutNames).toContain('cron_list')
       expect(scoutNames).not.toContain('spawn_terminal')
       expect(scoutNames).not.toContain('write_terminal')
       expect(scoutNames).not.toContain('create_pin')
@@ -154,7 +167,10 @@ describe('Queen integration (real MCP client)', () => {
       expect(scoutNames).not.toContain('catalog_install')
       expect(scoutNames).not.toContain('memory_write')
       expect(scoutNames).not.toContain('agent_invoke')
-      expect(scoutNames.length).toBe(18)
+      expect(scoutNames).not.toContain('recipe_save')
+      expect(scoutNames).not.toContain('cron_create')
+      expect(scoutNames).not.toContain('cron_delete')
+      expect(scoutNames.length).toBe(21)
 
       const r = await scout.client.callTool({ name: 'spawn_terminal', arguments: { profileId: 'claude' } })
       expect(r.isError).toBe(true)
@@ -298,6 +314,79 @@ describe('Queen integration (real MCP client)', () => {
       const facts = JSON.parse((read.content as { text: string }[])[0].text)
       expect(facts).toHaveLength(1)
       expect(facts[0].id).toBe(fact.id)
+      await transport.close()
+    } finally { await h.close() }
+  })
+
+  // --- F8 §7: recipe_save → recipe_list → recipe_get roundtrip; cron_create/list/delete ---
+
+  it('recipe_save → recipe_list → recipe_get round-trip via cliente MCP real', async () => {
+    const savedRecipes: Array<{ id?: string; name: string; mode: string; roster: unknown[]; intake: unknown[]; gates: unknown[] }> = []
+    const d = deps()
+    d.recipes = {
+      list: () => savedRecipes.map((r, i) => ({ ...r, id: r.id ?? `gen-${i}`, createdAt: 1, updatedAt: 1 }) as never),
+      get: (id: string) => (savedRecipes.find((r) => r.id === id) ? ({ ...savedRecipes.find((r) => r.id === id), createdAt: 1, updatedAt: 1 } as never) : null),
+      save: (input) => { const rec = { ...input, id: input.id ?? 'saved-1' }; savedRecipes.push(rec); return { ...rec, createdAt: 1, updatedAt: 1 } as never },
+    }
+    const h = await startQueen(d, new QueenAuth('tok'))
+    try {
+      const { client, transport } = await connect(h.url, 'tok')
+      const saved = await client.callTool({
+        name: 'recipe_save',
+        arguments: { recipe: { name: 'Minha receita', mode: 'free', roster: [{ role: 'executor' }], intake: [], gates: [] } },
+      })
+      expect(saved.isError).toBeFalsy()
+      const { id } = JSON.parse((saved.content as { text: string }[])[0].text)
+      expect(id).toBe('saved-1')
+
+      const list = await client.callTool({ name: 'recipe_list', arguments: {} })
+      const items = JSON.parse((list.content as { text: string }[])[0].text)
+      expect(items.some((it: { id: string }) => it.id === id)).toBe(true)
+
+      const got = await client.callTool({ name: 'recipe_get', arguments: { id } })
+      expect(got.isError).toBeFalsy()
+      expect(JSON.parse((got.content as { text: string }[])[0].text).name).toBe('Minha receita')
+      await transport.close()
+    } finally { await h.close() }
+  })
+
+  it('cron_create com expressão inválida → isError; cron_list/cron_delete via cliente MCP real', async () => {
+    const jobs: Array<{ id: string; name: string; schedule: string; action: unknown; enabled: boolean; projectRoot: string; createdAt: number }> = []
+    const d = deps()
+    d.currentProject = () => '/proj'
+    d.isTrusted = () => true
+    d.cron = {
+      create: (input) => {
+        if (input.schedule === 'bogus') throw new Error('expressão cron inválida (use 5 campos)')
+        const job = { id: `job-${jobs.length + 1}`, name: input.name, schedule: input.schedule, action: input.action, enabled: true, projectRoot: '/proj', createdAt: 1 }
+        jobs.push(job)
+        return job as never
+      },
+      list: () => jobs as never,
+      delete: (id: string) => {
+        const idx = jobs.findIndex((j) => j.id === id)
+        if (idx < 0) return false
+        jobs.splice(idx, 1)
+        return true
+      },
+    }
+    const h = await startQueen(d, new QueenAuth('tok'))
+    try {
+      const { client, transport } = await connect(h.url, 'tok')
+      const invalid = await client.callTool({ name: 'cron_create', arguments: { name: 'x', schedule: 'bogus', recipeId: 'r1' } })
+      expect(invalid.isError).toBe(true)
+
+      const created = await client.callTool({ name: 'cron_create', arguments: { name: 'diário', schedule: '0 7 * * *', recipeId: 'builtin-autopilot' } })
+      expect(created.isError).toBeFalsy()
+      const job = JSON.parse((created.content as { text: string }[])[0].text)
+
+      const list = await client.callTool({ name: 'cron_list', arguments: {} })
+      expect(JSON.parse((list.content as { text: string }[])[0].text)).toHaveLength(1)
+
+      const del = await client.callTool({ name: 'cron_delete', arguments: { id: job.id } })
+      expect(del.isError).toBeFalsy()
+      const listAfter = await client.callTool({ name: 'cron_list', arguments: {} })
+      expect(JSON.parse((listAfter.content as { text: string }[])[0].text)).toHaveLength(0)
       await transport.close()
     } finally { await h.close() }
   })

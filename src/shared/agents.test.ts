@@ -157,6 +157,10 @@ describe('matriz × registerQueenTools', () => {
       resolveAgent: () => null,
       onHandoffsChanged: vi.fn(),
       catalog: { search: vi.fn().mockResolvedValue([]), install: vi.fn().mockResolvedValue({ path: '/x' }) },
+      recipes: { list: () => [], get: () => null, save: vi.fn() },
+      cron: { create: vi.fn(), list: () => [], delete: vi.fn() },
+      onRecipesChanged: vi.fn(),
+      onCronChanged: vi.fn(),
     })
     const registered = new Set(Object.keys(handlers))
     for (const name of matrixToolNames()) {

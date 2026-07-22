@@ -55,6 +55,10 @@ function deps(over: Partial<Parameters<typeof registerQueenTools>[1]> = {}) {
     resolveAgent: (name: string) => ({ profileId: name, agentName: name }),
     onHandoffsChanged: vi.fn(),
     catalog: { search: vi.fn().mockResolvedValue([]), install: vi.fn().mockResolvedValue({ path: '/skills/x' }) },
+    recipes: { list: () => [], get: () => null, save: vi.fn() },
+    cron: { create: vi.fn(), list: () => [], delete: vi.fn() },
+    onRecipesChanged: vi.fn(),
+    onCronChanged: vi.fn(),
     ...over,
   } as Parameters<typeof registerQueenTools>[1]
 }
@@ -62,12 +66,13 @@ function deps(over: Partial<Parameters<typeof registerQueenTools>[1]> = {}) {
 // helper: find a registered tool's handler via the McpServer internal registry by calling listTools through a connected client is heavy;
 // instead registerQueenTools returns a map of name->handler for direct unit testing.
 describe('registerQueenTools', () => {
-  it('registra as 35 tools e devolve o mapa de handlers (sem identidade: sem agent_invoke)', () => {
+  it('registra as 41 tools e devolve o mapa de handlers (sem identidade: sem agent_invoke)', () => {
     const mcp = new McpServer({ name: 't', version: '1' })
     const handlers = registerQueenTools(mcp, deps())
-    // 31 (F0-F4) + catalog_search + catalog_install + memory_write + memory_read (F6);
+    // 31 (F0-F4) + catalog_search + catalog_install + memory_write + memory_read (F6) +
+    // recipe_list/recipe_get/recipe_save/cron_create/cron_list/cron_delete (F8);
     // agent_invoke só p/ orquestrador identificado
-    expect(Object.keys(handlers).length).toBe(35)
+    expect(Object.keys(handlers).length).toBe(41)
     expect(handlers['notify']).toBeTypeOf('function')
     expect(handlers['mission_create']).toBeTypeOf('function')
     expect(handlers['task_list']).toBeTypeOf('function')
@@ -77,6 +82,12 @@ describe('registerQueenTools', () => {
     expect(handlers['catalog_install']).toBeTypeOf('function')
     expect(handlers['memory_write']).toBeTypeOf('function')
     expect(handlers['memory_read']).toBeTypeOf('function')
+    expect(handlers['recipe_list']).toBeTypeOf('function')
+    expect(handlers['recipe_get']).toBeTypeOf('function')
+    expect(handlers['recipe_save']).toBeTypeOf('function')
+    expect(handlers['cron_create']).toBeTypeOf('function')
+    expect(handlers['cron_list']).toBeTypeOf('function')
+    expect(handlers['cron_delete']).toBeTypeOf('function')
     expect(handlers['agent_invoke']).toBeUndefined()
   })
   it('notify chama deps.notify e retorna texto', async () => {
@@ -339,13 +350,13 @@ describe('registerQueenTools', () => {
   it('sem tid registra toolset completo (retrocompat) — sem agent_invoke', () => {
     const mcp = new McpServer({ name: 't', version: '1' })
     const handlers = registerQueenTools(mcp, deps())
-    expect(Object.keys(handlers).length).toBe(35)
+    expect(Object.keys(handlers).length).toBe(41)
     expect(handlers['spawn_terminal']).toBeTypeOf('function')
     expect(handlers['task_create']).toBeTypeOf('function')
     expect(handlers['agent_invoke']).toBeUndefined()
   })
 
-  it('orchestrator registra spawn_terminal, mission_*, catalog_install e agent_invoke; executor não tem spawn/mission', () => {
+  it('orchestrator registra spawn_terminal, mission_*, catalog_install, cron_create e agent_invoke; executor não tem spawn/mission/cron_create', () => {
     const roleOf = vi.fn((id: string) => (id === 'orch' ? 'orchestrator' as const : 'executor' as const))
     const hasTerminal = vi.fn(() => true)
     const paneRole = (id: string) => (id === 'orch' ? 'orchestrator' as const : 'executor' as const)
@@ -363,8 +374,14 @@ describe('registerQueenTools', () => {
     expect(orch['agent_invoke']).toBeTypeOf('function')
     expect(orch['memory_write']).toBeTypeOf('function')
     expect(orch['memory_read']).toBeTypeOf('function')
-    // orchestrator: 35 da matriz (está em todos os grupos) + agent_invoke (fora da matriz) = 36
-    expect(Object.keys(orch).length).toBe(36)
+    expect(orch['recipe_list']).toBeTypeOf('function')
+    expect(orch['recipe_get']).toBeTypeOf('function')
+    expect(orch['recipe_save']).toBeTypeOf('function')
+    expect(orch['cron_list']).toBeTypeOf('function')
+    expect(orch['cron_create']).toBeTypeOf('function')
+    expect(orch['cron_delete']).toBeTypeOf('function')
+    // orchestrator: 41 da matriz (está em todos os grupos) + agent_invoke (fora da matriz) = 42
+    expect(Object.keys(orch).length).toBe(42)
 
     const exec = registerQueenTools(new McpServer({ name: 't', version: '1' }), deps({ roleOf, hasTerminal, paneRole }), { terminalId: 'exec' })
     expect(exec['spawn_terminal']).toBeUndefined()
@@ -375,6 +392,8 @@ describe('registerQueenTools', () => {
     expect(exec['mission_create']).toBeUndefined()
     expect(exec['mission_set_status']).toBeUndefined()
     expect(exec['agent_invoke']).toBeUndefined()
+    expect(exec['cron_create']).toBeUndefined()
+    expect(exec['cron_delete']).toBeUndefined()
     expect(exec['list_terminals']).toBeTypeOf('function')
     expect(exec['task_update']).toBeTypeOf('function')
     expect(exec['task_list']).toBeTypeOf('function')
@@ -384,6 +403,9 @@ describe('registerQueenTools', () => {
     expect(exec['catalog_install']).toBeTypeOf('function')
     expect(exec['memory_write']).toBeTypeOf('function')
     expect(exec['memory_read']).toBeTypeOf('function')
+    expect(exec['recipe_list']).toBeTypeOf('function')
+    expect(exec['recipe_save']).toBeTypeOf('function')
+    expect(exec['cron_list']).toBeTypeOf('function')
   })
 
   it('nó vivo sem role → toolset completo (retrocompat, critério 4) — sem agent_invoke', () => {
@@ -392,7 +414,7 @@ describe('registerQueenTools', () => {
       deps({ roleOf: () => undefined, hasTerminal: () => true }),
       { terminalId: 'legacy-pane' },
     )
-    expect(Object.keys(handlers).length).toBe(35)
+    expect(Object.keys(handlers).length).toBe(41)
     expect(handlers['spawn_terminal']).toBeTypeOf('function')
     expect(handlers['agent_invoke']).toBeUndefined()
   })
@@ -414,6 +436,9 @@ describe('registerQueenTools', () => {
     expect(handlers['handoff_list']).toBeTypeOf('function')
     expect(handlers['catalog_search']).toBeTypeOf('function')
     expect(handlers['memory_read']).toBeTypeOf('function')
+    expect(handlers['recipe_list']).toBeTypeOf('function')
+    expect(handlers['recipe_get']).toBeTypeOf('function')
+    expect(handlers['cron_list']).toBeTypeOf('function')
     expect(handlers['spawn_terminal']).toBeUndefined()
     expect(handlers['write_terminal']).toBeUndefined()
     expect(handlers['create_pin']).toBeUndefined()
@@ -423,6 +448,9 @@ describe('registerQueenTools', () => {
     expect(handlers['catalog_install']).toBeUndefined()
     expect(handlers['memory_write']).toBeUndefined()
     expect(handlers['agent_invoke']).toBeUndefined()
+    expect(handlers['recipe_save']).toBeUndefined()
+    expect(handlers['cron_create']).toBeUndefined()
+    expect(handlers['cron_delete']).toBeUndefined()
   })
 
   it('reviewer tem create_pin/append_notes/task_update/catalog_search mas não spawn/set_notes/catalog_install', () => {
@@ -441,6 +469,104 @@ describe('registerQueenTools', () => {
     expect(handlers['set_notes']).toBeUndefined()
     expect(handlers['delete_pin']).toBeUndefined()
     expect(handlers['catalog_install']).toBeUndefined()
+    expect(handlers['recipe_list']).toBeTypeOf('function')
+    expect(handlers['cron_list']).toBeTypeOf('function')
+    expect(handlers['recipe_save']).toBeUndefined()
+    expect(handlers['cron_create']).toBeUndefined()
+  })
+
+  // --- F8 §4.9 recipe_*/cron_* tools ---
+
+  it('recipe_list devolve resumo (id/name/mode/builtin/rosterSize)', async () => {
+    const mcp = new McpServer({ name: 't', version: '1' })
+    const d = deps({ recipes: { list: () => [{ id: 'r1', name: 'R', mode: 'free', roster: [{ role: 'executor' }], intake: [], gates: [], createdAt: 1, updatedAt: 1 }], get: () => null, save: vi.fn() } })
+    const handlers = registerQueenTools(mcp, d)
+    const r = await handlers['recipe_list']({})
+    expect(JSON.parse(r.content[0].text)).toEqual([{ id: 'r1', name: 'R', mode: 'free', description: undefined, builtin: false, rosterSize: 1 }])
+  })
+
+  it('recipe_get inexistente → isError', async () => {
+    const mcp = new McpServer({ name: 't', version: '1' })
+    const d = deps({ recipes: { list: () => [], get: () => null, save: vi.fn() } })
+    const handlers = registerQueenTools(mcp, d)
+    const r = await handlers['recipe_get']({ id: 'ghost' })
+    expect(r.isError).toBe(true)
+  })
+
+  it('recipe_save de builtin → isError; sucesso chama onRecipesChanged', async () => {
+    const mcp = new McpServer({ name: 't', version: '1' })
+    const save = vi.fn().mockImplementation((input: { id?: string }) => {
+      if (input.id === 'builtin-x') throw new Error('receita da casa é somente leitura — duplique para editar')
+      return { id: 'new-id' }
+    })
+    const d = deps({ recipes: { list: () => [], get: () => null, save } })
+    const handlers = registerQueenTools(mcp, d)
+    const bad = await handlers['recipe_save']({ recipe: { id: 'builtin-x', name: 'X', mode: 'free', roster: [{ role: 'executor' }], intake: [], gates: [] } })
+    expect(bad.isError).toBe(true)
+    expect(d.onRecipesChanged).not.toHaveBeenCalled()
+    const good = await handlers['recipe_save']({ recipe: { name: 'X', mode: 'free', roster: [{ role: 'executor' }], intake: [], gates: [] } })
+    expect(good.isError).toBeFalsy()
+    expect(JSON.parse(good.content[0].text)).toEqual({ id: 'new-id' })
+    expect(d.onRecipesChanged).toHaveBeenCalled()
+  })
+
+  it('cron_create sem projeto aberto → noProj', async () => {
+    const mcp = new McpServer({ name: 't', version: '1' })
+    const d = deps({ currentProject: () => null })
+    const handlers = registerQueenTools(mcp, d)
+    const r = await handlers['cron_create']({ name: 'x', schedule: '0 7 * * *', recipeId: 'r1' })
+    expect(r.isError).toBe(true)
+    expect(r.content[0].text).toMatch(/nenhum projeto/i)
+  })
+
+  it('cron_create em projeto não confiável → trustErr', async () => {
+    const mcp = new McpServer({ name: 't', version: '1' })
+    const d = deps({ currentProject: () => '/proj', isTrusted: () => false })
+    const handlers = registerQueenTools(mcp, d)
+    const r = await handlers['cron_create']({ name: 'x', schedule: '0 7 * * *', recipeId: 'r1' })
+    expect(r.isError).toBe(true)
+    expect(r.content[0].text).toMatch(/not trusted/i)
+  })
+
+  it('cron_create exige recipeId XOR missionInput', async () => {
+    const mcp = new McpServer({ name: 't', version: '1' })
+    const d = deps({ currentProject: () => '/proj', isTrusted: () => true })
+    const handlers = registerQueenTools(mcp, d)
+    const neither = await handlers['cron_create']({ name: 'x', schedule: '0 7 * * *' })
+    expect(neither.isError).toBe(true)
+    const both = await handlers['cron_create']({ name: 'x', schedule: '0 7 * * *', recipeId: 'r1', missionInput: { name: 'M', mode: 'free', intake: '' } })
+    expect(both.isError).toBe(true)
+  })
+
+  it('cron_create válido chama deps.cron.create e onCronChanged', async () => {
+    const mcp = new McpServer({ name: 't', version: '1' })
+    const create = vi.fn().mockReturnValue({ id: 'job-1', name: 'x', schedule: '0 7 * * *', enabled: true, projectRoot: '/proj', createdAt: 1, action: { kind: 'recipe', recipeId: 'r1' } })
+    const d = deps({ currentProject: () => '/proj', isTrusted: () => true, cron: { create, list: () => [], delete: vi.fn() } })
+    const handlers = registerQueenTools(mcp, d)
+    const r = await handlers['cron_create']({ name: 'x', schedule: '0 7 * * *', recipeId: 'r1' })
+    expect(r.isError).toBeFalsy()
+    expect(create).toHaveBeenCalledWith({ name: 'x', schedule: '0 7 * * *', action: { kind: 'recipe', recipeId: 'r1', intakeOverrides: undefined } })
+    expect(d.onCronChanged).toHaveBeenCalled()
+  })
+
+  it('cron_list devolve deps.cron.list()', async () => {
+    const mcp = new McpServer({ name: 't', version: '1' })
+    const d = deps({ cron: { create: vi.fn(), list: () => [{ id: 'j1' }] as never, delete: vi.fn() } })
+    const handlers = registerQueenTools(mcp, d)
+    const r = await handlers['cron_list']({})
+    expect(JSON.parse(r.content[0].text)).toEqual([{ id: 'j1' }])
+  })
+
+  it('cron_delete inexistente → isError; existente chama onCronChanged', async () => {
+    const mcp = new McpServer({ name: 't', version: '1' })
+    const del = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true)
+    const d = deps({ cron: { create: vi.fn(), list: () => [], delete: del } })
+    const handlers = registerQueenTools(mcp, d)
+    const missing = await handlers['cron_delete']({ id: 'ghost' })
+    expect(missing.isError).toBe(true)
+    const removed = await handlers['cron_delete']({ id: 'job-1' })
+    expect(removed.isError).toBeFalsy()
+    expect(d.onCronChanged).toHaveBeenCalled()
   })
 
   it('spawn_terminal repassa model/effort ao bridge', async () => {
