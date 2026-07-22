@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync, rmSync, readdirSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync, rmSync, readdirSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
 
 // O id vem do renderer: whitelist estrita elimina path traversal por construção.
@@ -15,8 +15,11 @@ export class ScrollbackStore {
     if (!ID_RE.test(id)) return
     try {
       mkdirSync(this.dir, { recursive: true })
-      // truncar pelo TAIL: o começo do buffer é o descartável
-      writeFileSync(this.file(id), data.slice(-this.maxChars), 'utf8')
+      // write atômico (tmp+rename): se o app morrer no meio do write, o arquivo
+      // final nunca fica truncado. truncar pelo TAIL: o começo do buffer é o descartável
+      const tmp = this.file(`${id}.tmp`)
+      writeFileSync(tmp, data.slice(-this.maxChars), 'utf8')
+      renameSync(tmp, this.file(id))
     } catch (e) { console.error('[scrollback] save', e) }
   }
 

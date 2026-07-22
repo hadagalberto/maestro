@@ -6,7 +6,7 @@ import { DEFAULT_CONFIG, type AppConfig, type ConfigPatch, type ProfileEntry, ty
 // yields the module namespace, so unwrap `.default` to get the real constructor.
 // Works for the real package and the test mock alike.
 const Store = (ElectronStore as unknown as { default?: typeof ElectronStore }).default ?? ElectronStore
-const CURRENT_SCHEMA = 2
+const CURRENT_SCHEMA = 3
 
 export class ConfigStore {
   private store = new Store<{ config: AppConfig }>({ name: 'maestro' })
@@ -58,9 +58,14 @@ export class ConfigStore {
 
   private migrate(cfg: AppConfig): AppConfig {
     if (cfg.schemaVersion === CURRENT_SCHEMA) return cfg
+    // v2→v3: os conceitos de layout deixaram de existir (grid dinâmico). Descarta
+    // activeLayout/layoutSizes explicitamente para não acumular lixo no JSON salvo.
+    const legacy = cfg as AppConfig & { activeLayout?: unknown; layoutSizes?: unknown }
+    delete legacy.activeLayout
+    delete legacy.layoutSizes
     return {
       ...DEFAULT_CONFIG,
-      ...cfg,
+      ...legacy,
       schemaVersion: CURRENT_SCHEMA,
       settings: { ...DEFAULT_CONFIG.settings, ...(cfg.settings ?? {}) },
       globalProfiles: cfg.globalProfiles ?? {},

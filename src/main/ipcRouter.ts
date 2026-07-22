@@ -64,7 +64,9 @@ export function registerIpc(deps: RouterDeps): void {
   })
   handle('pty:write', (a) => { deps.ptyHost.write(a.id, a.data) })
   handle('pty:resize', (a) => { deps.ptyHost.resize(a.id, a.cols, a.rows) })
-  handle('pty:kill', (a) => { deps.ptyHost.kill(a.id); deps.agentTree.close(a.id); deps.scrollback.delete?.(a.id) })
+  // keepScrollback (hibernação): mata o PTY mas preserva o arquivo de scrollback.
+  // Fechar pane definitivo chama sem o flag → o delete roda (caminho único da F0).
+  handle('pty:kill', (a) => { deps.ptyHost.kill(a.id); deps.agentTree.close(a.id); if (!a.keepScrollback) deps.scrollback.delete?.(a.id) })
   handle('config:get', () => deps.config.get())
   handle('config:set', (a) => { deps.config.set(a.patch) })
   handle('scrollback:save', (a) => { deps.scrollback.save(a.id, a.data) })

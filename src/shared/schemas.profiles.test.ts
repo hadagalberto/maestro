@@ -33,13 +33,17 @@ describe('ptyCreate origin/projectRoot refine', () => {
 
 describe('configSet strips non-renderer keys (trust bypass guard)', () => {
   it('drops trust/currentProject/globalProfiles from patch', () => {
-    const r = configSet.safeParse({ patch: { activeLayout: 'two', trust: { trustedFolders: ['C:\\'], deniedFolders: [] }, currentProject: '/x', globalProfiles: { a: { command: 'x' } } } })
+    const r = configSet.safeParse({ patch: { activeLayout: 'two', layoutSizes: {}, panes: [], trust: { trustedFolders: ['C:\\'], deniedFolders: [] }, currentProject: '/x', globalProfiles: { a: { command: 'x' } } } })
     expect(r.success).toBe(true)
     if (r.success) {
       expect('trust' in r.data.patch).toBe(false)
       expect('currentProject' in r.data.patch).toBe(false)
       expect('globalProfiles' in r.data.patch).toBe(false)
-      expect(r.data.patch.activeLayout).toBe('two')
+      // v3: layout deixou de existir — as chaves antigas também são descartadas
+      expect('activeLayout' in r.data.patch).toBe(false)
+      expect('layoutSizes' in r.data.patch).toBe(false)
+      // chave conhecida sobrevive
+      expect('panes' in r.data.patch).toBe(true)
     }
   })
 })

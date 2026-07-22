@@ -25,7 +25,6 @@ import { useSettings } from './store/settingsStore'
 import { mountQueenBridge } from './queen/queenBridge'
 import { yoloInject } from './cli/yolo'
 import { loadQueenEnv, queenEnv } from './queen/queenInfo'
-import { hydrateLayoutSizes } from './grid/layoutStorage'
 import type { AppConfig, PaneConfig } from '@shared/types'
 import type { Profile, ProjectState } from '@shared/ipc'
 
@@ -34,7 +33,6 @@ function uuid(): string { return crypto.randomUUID() }
 export function App() {
   const panes = useGrid((s) => s.panes)
   const addPane = useGrid((s) => s.addPane)
-  const setLayout = useGrid((s) => s.setLayout)
   const hydrated = useRef(false)
   const project = useProject()
   const autoStarted = useRef<Set<string>>(new Set())
@@ -56,9 +54,7 @@ export function App() {
 
   useEffect(() => {
     void (async () => {
-      await hydrateLayoutSizes()
       const cfg: AppConfig = await window.term.invoke('config:get', undefined)
-      setLayout(cfg.activeLayout)
       setTaskNotify(cfg.settings.taskNotify ?? true)
       useSettings.getState().hydrate(cfg.settings)
       cfg.panes.forEach(addPane)
@@ -70,7 +66,7 @@ export function App() {
     const offQueen = mountQueenBridge()
     const offPins = window.term.onPinsChanged(() => void usePins.getState().refresh())
     return () => { offProject(); offQueen(); offPins() }
-  }, [addPane, setLayout])
+  }, [addPane])
 
   useEffect(() => {
     autoStarted.current = new Set()
@@ -100,7 +96,7 @@ export function App() {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
-  useEffect(() => { if (!hydrated.current) return; void window.term.invoke('config:set', { patch: { panes, activeLayout: useGrid.getState().activeLayout } }) }, [panes])
+  useEffect(() => { if (!hydrated.current) return; void window.term.invoke('config:set', { patch: { panes } }) }, [panes])
 
   function paneFromProfile(p: Profile, parentId?: string): PaneConfig {
     const id = uuid()

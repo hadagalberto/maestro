@@ -1,9 +1,12 @@
 import { useGrid } from '../store/gridStore'
-import type { PaneConfig } from '@shared/types'
+import type { PaneConfig, PaneStatus } from '@shared/types'
+import { statusColor, statusLabel } from '../state/paneLifecycle'
+import { closePaneTree } from '../grid/PaneFrame'
 
 export function AgentTreeView() {
   const panes = useGrid((s) => s.panes)
   const exited = useGrid((s) => s.exited)
+  const statusMap = useGrid((s) => s.status)
   const active = useGrid((s) => s.activePaneId)
   const setActive = useGrid((s) => s.setActive)
 
@@ -14,15 +17,17 @@ export function AgentTreeView() {
   const row = (p: PaneConfig, depth: number) => {
     if (visited.has(p.id)) return null
     visited.add(p.id)
-    const done = p.id in exited
+    // status explícito quando existe; senão deriva do exit code (restore/boot)
+    const st: PaneStatus = statusMap[p.id] ?? (exited[p.id] !== undefined ? (exited[p.id] === 0 ? 'done' : 'error') : 'starting')
+    const title = st === 'error' && exited[p.id] !== undefined ? `${statusLabel(st)} (code ${exited[p.id]})` : statusLabel(st)
     return (
       <div key={p.id}>
         <div onClick={() => setActive(p.id)}
           className={`flex items-center gap-2 rounded px-2 py-1 ${active === p.id ? 'bg-zinc-800' : ''}`}
           style={{ paddingLeft: 8 + depth * 14 }}>
-          <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: done ? '#52525b' : (p.color ?? '#3fb950') }} title={done ? `exited ${exited[p.id]}` : 'running'} />
+          <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: statusColor(st) }} title={title} />
           <span className="flex-1 truncate">{p.name}</span>
-          <button onClick={(e) => { e.stopPropagation(); const ids = useGrid.getState().removePaneTree(p.id); for (const id of ids) void window.term.invoke('pty:kill', { id }) }} className="text-zinc-500 hover:text-red-400">×</button>
+          <button onClick={(e) => { e.stopPropagation(); closePaneTree(p.id) }} className="text-zinc-500 hover:text-red-400">×</button>
         </div>
         {childrenOf(p.id).map((c) => row(c, depth + 1))}
       </div>

@@ -19,7 +19,7 @@ export interface IpcRequest {
   'pty:create': { args: { id: string; command: string; args?: string[]; cwd: string; env?: Record<string,string>; cols: number; rows: number; origin?: 'user'|'project'; projectRoot?: string; name?: string; parentId?: string }; result: void }
   'pty:write':  { args: { id: string; data: string }; result: void }
   'pty:resize': { args: { id: string; cols: number; rows: number }; result: void }
-  'pty:kill':   { args: { id: string }; result: void }
+  'pty:kill':   { args: { id: string; keepScrollback?: boolean }; result: void }
   'config:get': { args: undefined; result: AppConfig }
   'config:set': { args: { patch: ConfigPatch }; result: void }
   'scrollback:save': { args: { id: string; data: string }; result: void }

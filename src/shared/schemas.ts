@@ -18,8 +18,7 @@ export const ptyCreate = z.object({
 })
 export const ptyWrite = z.object({ id: z.string().min(1), data: z.string() })
 export const ptyResize = z.object({ id: z.string().min(1), cols: z.number().int().positive(), rows: z.number().int().positive() })
-export const ptyKill = z.object({ id: z.string().min(1) })
-const layoutKindSchema = z.enum(['two', 'three', 'quad'])
+export const ptyKill = z.object({ id: z.string().min(1), keepScrollback: z.boolean().optional() })
 const paneConfigSchema = z.object({
   id: z.string().min(1),
   name: z.string(),
@@ -33,6 +32,7 @@ const paneConfigSchema = z.object({
   projectRoot: z.string().optional(),
   parentId: z.string().optional(),
   autoRestart: z.boolean().optional(),
+  hibernated: z.boolean().optional(),
 })
 const settingsPatchSchema = z.object({
   fontFamily: z.string(),
@@ -45,13 +45,14 @@ const settingsPatchSchema = z.object({
 export const configSet = z.object({
   patch: z.object({
     panes: z.array(paneConfigSchema).optional(),
-    activeLayout: layoutKindSchema.optional(),
-    layoutSizes: z.record(z.string(), z.array(z.number())).optional(),
     settings: settingsPatchSchema.optional(),
   }),
 })
-export const scrollbackSave = z.object({ id: z.string().min(1), data: z.string() })
-export const scrollbackLoad = z.object({ id: z.string().min(1) })
+// ids de scrollback: whitelist estrita (defesa em profundidade — o store da F0
+// também valida). Os ids reais são crypto.randomUUID().
+const scrollbackId = z.string().regex(/^[a-zA-Z0-9-]{1,64}$/)
+export const scrollbackSave = z.object({ id: scrollbackId, data: z.string() })
+export const scrollbackLoad = z.object({ id: scrollbackId })
 export const shellOpen = z.object({ url: z.url() })
 
 export const profileEntrySchema = z.object({

@@ -1,4 +1,6 @@
-export type LayoutKind = 'two' | 'three' | 'quad'
+// Ciclo de vida visível de um pane; vive aqui (não re-export do renderer) por
+// ser usado pelo gridStore e por fases futuras (F2 referencia panes por status).
+export type PaneStatus = 'starting' | 'working' | 'idle' | 'done' | 'error' | 'closing' | 'hibernated'
 
 export interface PaneConfig {
   id: string
@@ -13,6 +15,7 @@ export interface PaneConfig {
   projectRoot?: string
   parentId?: string
   autoRestart?: boolean
+  hibernated?: boolean   // persiste; pane hibernado não respawna sozinho no boot
 }
 
 // Shape stored in maestro.yml profiles and in globalProfiles. name defaults to the map key.
@@ -50,9 +53,7 @@ export interface TrustConfig { trustedFolders: string[]; deniedFolders: string[]
 
 export interface AppConfig {
   schemaVersion: number
-  activeLayout: LayoutKind
   panes: PaneConfig[]
-  layoutSizes: Record<string, number[]>
   settings: { fontFamily: string; fontSize: number; scrollback: number; theme: 'system' | 'light' | 'dark'; taskNotify: boolean; queenPort: number }
   globalProfiles: Record<string, ProfileEntry>
   recentProjects: string[]
@@ -62,10 +63,8 @@ export interface AppConfig {
 }
 
 export const DEFAULT_CONFIG: AppConfig = {
-  schemaVersion: 2,
-  activeLayout: 'two',
+  schemaVersion: 3,
   panes: [],
-  layoutSizes: {},
   settings: { fontFamily: 'JetBrains Mono, monospace', fontSize: 13, scrollback: 5000, theme: 'system', taskNotify: true, queenPort: 4517 },
   globalProfiles: {},
   recentProjects: [],
