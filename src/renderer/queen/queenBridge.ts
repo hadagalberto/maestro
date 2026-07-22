@@ -12,7 +12,7 @@ function paneFromProfile(p: Profile, projectRoot: string | null, parentId?: stri
   const id = uuid()
   const isProject = p.source === 'project'
   const yi = yoloInject(p.command, p.yolo)
-  return { id, name: p.name, command: p.command, args: [...p.args, ...yi.args], cwd: p.cwd ?? projectRoot ?? '.', env: { ...queenEnv(), MAESTRO_TERMINAL_ID: id, ...yi.env, ...(p.env ?? {}) }, color: p.color, profileId: p.id, origin: isProject ? 'project' : 'user', projectRoot: projectRoot ?? undefined, parentId, autoRestart: p.autoRestart }
+  return { id, name: p.name, command: p.command, args: [...p.args, ...yi.args], cwd: p.cwd ?? projectRoot ?? '.', env: { ...queenEnv(id), MAESTRO_TERMINAL_ID: id, ...yi.env, ...(p.env ?? {}) }, color: p.color, profileId: p.id, origin: isProject ? 'project' : 'user', projectRoot: projectRoot ?? undefined, parentId, autoRestart: p.autoRestart }
 }
 
 async function handle(req: QueenRequest): Promise<unknown> {
@@ -30,7 +30,7 @@ async function handle(req: QueenRequest): Promise<unknown> {
         pane = paneFromProfile(prof, proj.currentProject, a.parentId)
       } else if (a.command) {
         const id = uuid()
-        pane = { id, name: a.name ?? a.command, command: a.command, cwd: proj.currentProject ?? '.', env: { ...queenEnv(), MAESTRO_TERMINAL_ID: id }, origin: 'user', projectRoot: proj.currentProject ?? undefined, parentId: a.parentId }
+        pane = { id, name: a.name ?? a.command, command: a.command, cwd: proj.currentProject ?? '.', env: { ...queenEnv(id), MAESTRO_TERMINAL_ID: id }, origin: 'user', projectRoot: proj.currentProject ?? undefined, parentId: a.parentId }
       } else throw new Error('profileId or command required')
       grid.addPane(pane)
       return { id: pane.id }

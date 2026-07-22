@@ -16,7 +16,7 @@ export interface PaneFromProfileOpts {
    * autoStart deve passar null/undefined (não entra em missão).
    */
   mission?: MissionPaneCtx | null
-  /** override de queenEnv (testes); default = queenEnv() do cache do renderer */
+  /** override de queenEnv (testes); default = queenEnv(id) do cache do renderer */
   baseEnv?: Record<string, string>
 }
 
@@ -36,7 +36,7 @@ export function paneFromProfile(p: Profile, opts: PaneFromProfileOpts): PaneConf
   const cwd = mission?.worktreePath ?? p.cwd ?? root ?? '.'
 
   const env: Record<string, string> = {
-    ...(opts.baseEnv ?? queenEnv()),
+    ...(opts.baseEnv ?? queenEnv(id)),
     MAESTRO_TERMINAL_ID: id,
     ...yi.env,
     ...(p.env ?? {}),
