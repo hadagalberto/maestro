@@ -57,9 +57,9 @@ test('wizard free sem worktree → sidebar → pane running → tasks vazio e re
   await win.getByRole('button', { name: 'Tasks', exact: true }).click()
   await expect(win.getByTestId('tasks-panel')).toBeVisible()
   await expect(win.getByTestId('tasks-board')).toBeVisible()
-  await expect(win.getByTestId('tasks-count-todo')).toHaveTextContent('0')
-  await expect(win.getByTestId('tasks-count-doing')).toHaveTextContent('0')
-  await expect(win.getByTestId('tasks-count-done')).toHaveTextContent('0')
+  await expect(win.getByTestId('tasks-count-todo')).toHaveText('0')
+  await expect(win.getByTestId('tasks-count-doing')).toHaveText('0')
+  await expect(win.getByTestId('tasks-count-done')).toHaveText('0')
   await expect(win.getByText('só os agentes movem os itens')).toBeVisible()
 
   const board = win.getByTestId('tasks-board')
