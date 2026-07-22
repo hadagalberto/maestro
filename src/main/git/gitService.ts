@@ -60,14 +60,15 @@ export class GitService {
     } catch (e) { return { ok: false, message: e instanceof Error ? e.message : String(e) } }
   }
 
-  async suggestCommit(root: string, aiCommand: string, aiArgs: string[]): Promise<string> {
+  async suggestCommit(root: string, aiCommand: string, aiArgs: string[], viaStdin = false): Promise<string> {
     const diff = await this.run('git', ['diff', '--cached'], root)
     const text = diff.stdout.trim()
     if (!text) return ''
     const capped = text.split('\n').slice(0, 12_000).join('\n')
     const prompt = `Write a concise Conventional Commits message (subject line, optionally a short body) for this staged diff. Output ONLY the message.\n\n${capped}`
-    const args = aiArgs.map((a) => (a === '{{prompt}}' ? prompt : a))
-    const r = await this.cap({ command: aiCommand, args, cwd: root, timeoutMs: 120_000 })
+    // perfis stdin-mode (ex. claude -p) recebem o prompt via stdin em vez do argv
+    const args = viaStdin ? aiArgs.filter((a) => a !== '{{prompt}}') : aiArgs.map((a) => (a === '{{prompt}}' ? prompt : a))
+    const r = await this.cap({ command: aiCommand, args, cwd: root, stdin: viaStdin ? prompt : undefined, timeoutMs: 120_000 })
     return r.stdout.trim()
   }
 }

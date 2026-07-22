@@ -30,7 +30,7 @@ export interface RouterDeps {
   pins: PinsStore
   emitPinsChanged: () => void
   currentProjectRoot: () => string | null
-  suggestProfile: () => { command: string; args: string[] } | null   // AI cmd+args for commit suggestion
+  suggestProfile: () => { command: string; args: string[]; stdin?: boolean } | null   // AI cmd+args for commit suggestion
   notifyTask: (title: string, body: string) => void                  // OS notification (gated in main)
   mcpAugment: (command: string, cwd: string) => { args: string[]; env: Record<string, string> }  // auto-conecta CLI na Queen
 }
@@ -111,7 +111,7 @@ export function registerIpc(deps: RouterDeps): void {
   handle('git:suggestCommit', async () => {
     const r = root(); if (!r) return { message: '' }
     const p = deps.suggestProfile(); if (!p) return { message: '' }
-    return { message: await deps.git.suggestCommit(r, p.command, p.args) }
+    return { message: await deps.git.suggestCommit(r, p.command, p.args, p.stdin) }
   })
 
   handle('files:list', async () => { const r = deps.currentProjectRoot(); return r ? deps.files.listFiles(r) : [] })

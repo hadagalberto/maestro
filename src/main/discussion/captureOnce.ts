@@ -1,6 +1,20 @@
 import { spawn } from 'node:child_process'
 import { StringDecoder } from 'node:string_decoder'
 import stripAnsi from 'strip-ansi'
+import which from 'which'
+import { resolveLauncher } from '../pty/resolveLauncher'
+
+// win32: shims .cmd de CLIs npm (claude, codex…) falham no spawn com shell:false
+// (EINVAL/ENOENT em Node >= 20). Executáveis .exe continuam spawnados direto —
+// envolver .exe em cmd.exe corromperia args com metacaracteres/caminhos com
+// espaço (o /s do cmd strippa as aspas externas). Só o que NÃO é .exe passa
+// pelo resolveLauncher (%ComSpec% /d /s /c <shim.cmd>), caminho provado no PTY.
+function winLauncher(command: string, args: string[]): { file: string; args: string[] } {
+  const found = (which.sync(command, { all: true, nothrow: true }) as string[] | null) ?? []
+  const exe = found.find((p) => p.toLowerCase().endsWith('.exe'))
+  if (exe) return { file: exe, args }
+  return resolveLauncher(command, args)
+}
 
 export interface CaptureOpts {
   command: string; args?: string[]; cwd: string
@@ -24,8 +38,10 @@ export function captureOnce(o: CaptureOpts): Promise<CaptureResult> {
   const timeoutSig = AbortSignal.timeout(timeoutMs)
   const combined = o.signal ? AbortSignal.any([o.signal, timeoutSig]) : timeoutSig
 
+  const launcher = win ? winLauncher(o.command, o.args ?? []) : { file: o.command, args: o.args ?? [] }
+
   return new Promise<CaptureResult>((resolve, reject) => {
-    const child = spawn(o.command, o.args ?? [], {
+    const child = spawn(launcher.file, launcher.args, {
       cwd: o.cwd, env: { ...process.env, ...(o.env ?? {}) },
       windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], detached: !win, shell: false,
     })

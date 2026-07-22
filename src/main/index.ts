@@ -183,7 +183,9 @@ app.whenReady().then(async () => {
       const entries = project.effectiveEntries()
       const e = entries['claude'] ?? Object.values(entries).find((x) => x.discuss)
       if (!e?.discuss) return null
-      return { command: e.command, args: [...(e.args ?? []), ...e.discuss.argsTemplate] }
+      // stdin quando o perfil declara stdin:true OU o template não tem {{prompt}}
+      const stdin = e.discuss.stdin === true || !e.discuss.argsTemplate.includes('{{prompt}}')
+      return { command: e.command, args: [...(e.args ?? []), ...e.discuss.argsTemplate], stdin }
     },
     notifyTask: maybeNotify,
     mcpAugment: (command, cwd) => applyMcp(command, cwd, queen ? { url: queen.url, token: queen.token } : null, mcpConfigPath),
