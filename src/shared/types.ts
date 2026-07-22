@@ -1,3 +1,7 @@
+// F9 (Providers) — metadados de provider remoto (nome/baseUrl/models); a API key NUNCA
+// entra aqui (fica cifrada via safeStorage, fora do configStore). Ver @shared/providers.
+import type { RemoteProviderConfig } from './providers'
+
 // Ciclo de vida visível de um pane; vive aqui (não re-export do renderer) por
 // ser usado pelo gridStore e por fases futuras (F2 referencia panes por status).
 export type PaneStatus = 'starting' | 'working' | 'idle' | 'done' | 'error' | 'closing' | 'hibernated'
@@ -85,6 +89,8 @@ export interface AppConfig {
     // define os ids canônicos de CLI/API/local; adicionar a chave aqui só quando houver consumidor.
     // F9: desliga WebGL nos terminais + animações de fundo da UI (máquinas fracas/sem GPU).
     lowGpu?: boolean
+    // F9 (Providers): metadados dos providers remotos/API (sem key — ver comentário acima).
+    remoteProviders?: RemoteProviderConfig[]
   }
   globalProfiles: Record<string, ProfileEntry>
   recentProjects: string[]

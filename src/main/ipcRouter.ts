@@ -27,6 +27,7 @@ import type { TelemetrySnapshot } from '@shared/telemetry'
 import type { RecipesStore } from './recipes/recipesStore'
 import type { CronService } from './cron/cronService'
 import type { InventoryKind, InventoryItem } from '@shared/inventory'
+import type { CliDetection, RemoteProviderView, RemoteProviderInput } from '@shared/providers'
 
 export interface RouterDeps {
   config: ConfigStore
@@ -81,6 +82,16 @@ export interface RouterDeps {
   emitCronChanged: () => void
   // --- Catálogos READ-ONLY (MCPs/Hooks/Rules/Tools/Plugins por CLI) ---
   inventory: (kind: InventoryKind) => InventoryItem[]
+  // --- F9 (Providers): CLIs detectados no PATH + providers remotos/API ---
+  providers: {
+    detectClis: () => CliDetection[]
+    listRemote: () => RemoteProviderView[]
+    addRemote: (input: RemoteProviderInput) => RemoteProviderView[]
+    removeRemote: (id: string) => RemoteProviderView[]
+    setKey: (id: string, key: string) => RemoteProviderView[]
+    clearKey: (id: string) => RemoteProviderView[]
+    testRemote: (id: string) => { ok: boolean; message?: string }
+  }
 }
 
 type Handler<C extends IpcChannel> = (args: IpcRequest[C]['args'], e: IpcMainInvokeEvent) => IpcRequest[C]['result'] | Promise<IpcRequest[C]['result']>
@@ -328,6 +339,17 @@ export function registerIpc(deps: RouterDeps): void {
 
   // Catálogos READ-ONLY — sem emit de changed (nunca muta nada, relê o FS a cada chamada).
   handle('catalog:inventory', (a) => deps.inventory(a.kind))
+
+  // F9 — Providers: CLIs no PATH (read-only) + CRUD de providers remotos/API (key nunca
+  // volta ao renderer — só hasKey). Sem emit de changed: painel só, sem push (mesmo molde
+  // do catalog:inventory acima).
+  handle('providers:detectClis', () => deps.providers.detectClis())
+  handle('providers:listRemote', () => deps.providers.listRemote())
+  handle('providers:addRemote', (a) => deps.providers.addRemote(a))
+  handle('providers:removeRemote', (a) => deps.providers.removeRemote(a.id))
+  handle('providers:setKey', (a) => deps.providers.setKey(a.id, a.key))
+  handle('providers:clearKey', (a) => deps.providers.clearKey(a.id))
+  handle('providers:testRemote', (a) => deps.providers.testRemote(a.id))
 }
 
 export function makeSenderGuard(devUrl: string, isPackaged: boolean) {

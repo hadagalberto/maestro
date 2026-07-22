@@ -49,6 +49,9 @@ import { CronService } from './cron/cronService'
 import { MissionRunner } from './missions/missionRunner'
 import { readInventory } from './catalog/inventory'
 import type { InventoryKind } from '@shared/inventory'
+import { detectClis } from './providers/detect'
+import { KeyStore } from './providers/keyStore'
+import { ProvidersStore } from './providers/providersStore'
 
 const DEV_URL = process.env['ELECTRON_RENDERER_URL'] ?? 'http://localhost:5173'
 const scrollbackStore = new ScrollbackStore(join(app.getPath('userData'), 'scrollback'))
@@ -225,6 +228,10 @@ const squad = new SquadRuntime({ kill: async (id) => { try { await bridge.reques
 // briefing sem intervenção do renderer) — construído após ambos.
 const recipes = new RecipesStore()
 const cronStore = new CronStore()
+// F9 — Providers: CRUD de metadados remotos (config) + key cifrada (safeStorage, arquivo
+// próprio — nunca junto do maestro.json).
+const providerKeys = new KeyStore()
+const providersStore = new ProvidersStore(config, providerKeys)
 const missionRunner = new MissionRunner({
   missions,
   worktrees,
@@ -461,6 +468,16 @@ app.whenReady().then(async () => {
     emitCronChanged,
     // --- Catálogos READ-ONLY (MCPs/Hooks/Rules/Tools/Plugins por CLI) ---
     inventory: (kind: InventoryKind) => readInventory(kind, { home: homedir(), projectRoot: () => config.get().currentProject }),
+    // --- F9 (Providers) ---
+    providers: {
+      detectClis,
+      listRemote: () => providersStore.list(),
+      addRemote: (input) => providersStore.add(input),
+      removeRemote: (id) => providersStore.remove(id),
+      setKey: (id, key) => providersStore.setKey(id, key),
+      clearKey: (id) => providersStore.clearKey(id),
+      testRemote: (id) => providersStore.testPresence(id),
+    },
   })
   Menu.setApplicationMenu(null)
   createWindow()

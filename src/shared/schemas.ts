@@ -58,6 +58,13 @@ const settingsPatchSchema = z.object({
   orchestratorModel: z.string(),
   // F9: desliga WebGL do terminal + animações de fundo (máquinas fracas/sem GPU).
   lowGpu: z.boolean(),
+  // F9 (Providers): metadados dos providers remotos/API — sem key (ver providersSetKeyArgs).
+  remoteProviders: z.array(z.object({
+    id: z.string().min(1),
+    name: z.string().min(1),
+    baseUrl: z.string().min(1),
+    models: z.array(z.string()),
+  })),
 }).partial()
 export const configSet = z.object({
   patch: z.object({
@@ -289,6 +296,16 @@ export const catalogIndexSchema = z.object({
 // Catálogos READ-ONLY — validação do kind pedido (evita ler fora do inventário conhecido).
 export const catalogInventoryArgs = z.object({ kind: z.enum(['mcps', 'hooks', 'rules', 'tools', 'plugins']) })
 
+// F9 — Providers (CLIs detectados + remotos/API). addRemote não aceita key (F9 §2: a key
+// nunca acompanha os metadados — setKey é uma chamada separada, guardada via safeStorage).
+export const providersAddRemoteArgs = z.object({
+  name: z.string().min(1),
+  baseUrl: z.url(),
+  models: z.array(z.string().min(1)).min(1),
+})
+export const providersIdArgs = z.object({ id: z.string().min(1) })
+export const providersSetKeyArgs = z.object({ id: z.string().min(1), key: z.string().min(1) })
+
 export const schemaByChannel = {
   'pty:create': ptyCreate,
   'pty:write': ptyWrite,
@@ -344,4 +361,9 @@ export const schemaByChannel = {
   'cron:setEnabled': cronEnableArgs,
   'cron:runNow': cronIdArgs,
   'catalog:inventory': catalogInventoryArgs,
+  'providers:addRemote': providersAddRemoteArgs,
+  'providers:removeRemote': providersIdArgs,
+  'providers:setKey': providersSetKeyArgs,
+  'providers:clearKey': providersIdArgs,
+  'providers:testRemote': providersIdArgs,
 } as const

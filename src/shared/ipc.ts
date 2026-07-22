@@ -10,6 +10,7 @@ import type { SkillInfo, SkillCli, CatalogSearchResult } from './skills'
 import type { TelemetrySnapshot } from './telemetry'
 import type { Recipe, RecipeInput, CronJob, CronAction, CronRun } from './recipes'
 import type { InventoryKind, InventoryItem } from './inventory'
+import type { CliDetection, RemoteProviderView, RemoteProviderInput } from './providers'
 
 export interface ProjectState {
   currentProject: string | null
@@ -109,6 +110,15 @@ export interface IpcRequest {
   // Catálogos READ-ONLY (molde CATALOG do Overclock) — inventário por CLI de MCPs/Hooks/
   // Rules/Tools/Plugins. Sem mutação: só leitura do FS local, nunca instala/edita.
   'catalog:inventory': { args: { kind: InventoryKind }; result: InventoryItem[] }
+  // F9 — Providers (molde do Overclock): CLIs detectados no PATH + providers remotos/API.
+  // A key nunca volta pro renderer — só o flag hasKey em RemoteProviderView.
+  'providers:detectClis':  { args: undefined; result: CliDetection[] }
+  'providers:listRemote':  { args: undefined; result: RemoteProviderView[] }
+  'providers:addRemote':   { args: RemoteProviderInput; result: RemoteProviderView[] }
+  'providers:removeRemote': { args: { id: string }; result: RemoteProviderView[] }
+  'providers:setKey':      { args: { id: string; key: string }; result: RemoteProviderView[] }
+  'providers:clearKey':    { args: { id: string }; result: RemoteProviderView[] }
+  'providers:testRemote':  { args: { id: string }; result: { ok: boolean; message?: string } }
 }
 export type IpcChannel = keyof IpcRequest
 
@@ -141,6 +151,8 @@ export type { SkillInfo, SkillCli, SkillScope, SkillPresence, CatalogItem, Catal
 export type { TelemetrySource, PaneTelemetry, TelemetrySnapshot } from './telemetry'
 export type { Recipe, RecipeInput, RecipeRosterEntry, RecipeIntakeField, RecipeGate, CronJob, CronAction, CronRun, CronSkipReason, MissionStartInput } from './recipes'
 export type { InventoryKind, InventoryItem, McpItem, HookItem, RuleItem, RuleEntry, ToolItem, PluginItem } from './inventory'
+export type { CliId, CliDetection, RemoteProviderConfig, RemoteProviderView, RemoteProviderInput } from './providers'
+export { KNOWN_CLIS, CLI_MODELS } from './providers'
 
 // `pins:changed` / `missions:changed` / `handoffs:changed` / `skills:changed` /
 // `memory:changed` are raw push channels (main -> renderer, no payload) subscribed via
