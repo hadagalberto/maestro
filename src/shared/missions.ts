@@ -20,6 +20,7 @@ export interface Mission {
   worktreePath?: string // ausente = missão na pasta do projeto
   createdAt: number
   roster?: MissionRosterEntry[]   // F4 — squad: agentes invocáveis pelo maestro
+  maestroProfileId?: string       // squad: perfil do orquestrador — permite relançar o maestro
   gateReason?: string             // F4 — motivo do último gate solicitado pelo maestro
   // F5 §4.13 — decisão provisória: extensão aditiva para o skillsAugment interseccionar
   // com ProfileEntry.skills. undefined/ausente = missão não restringe (universo); nenhuma

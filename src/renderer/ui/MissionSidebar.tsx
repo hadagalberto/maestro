@@ -2,8 +2,10 @@ import { useEffect, useState } from 'react'
 import type { MissionStatus, MissionView } from '@shared/missions'
 import { useMissions } from '../store/missionStore'
 import { useGrid } from '../store/gridStore'
+import { useProject } from '../store/projectStore'
 import { closePaneTree } from '../grid/PaneFrame'
-import { MissionWizard } from './MissionWizard'
+import { paneFromProfile } from '../missions/paneFromProfile'
+import { MissionWizard, squadPreamble } from './MissionWizard'
 
 /** Paleta de status de missão (paridade com dots de agente / AgentTreeView). */
 export const missionStatusColor: Record<MissionStatus, string> = {
@@ -72,6 +74,38 @@ export function MissionSidebar() {
   function onSelect(m: MissionView) {
     setActive(activeMissionId === m.id ? null : m.id)
     setMenuId(null)
+  }
+
+  /** true se a missão tem um pane orquestrador vivo no grid. */
+  function hasLiveMaestro(m: MissionView): boolean {
+    const g = useGrid.getState()
+    return g.panes.some((p) => p.missionId === m.id && p.role === 'orchestrator' && g.exited[p.id] === undefined)
+  }
+
+  /**
+   * Relança o maestro de uma missão squad: respawna o pane do orquestrador
+   * (perfil persistido na criação; fallback: 1º perfil com role orchestrator)
+   * anexado à missão, re-injetando o preâmbulo — que já instrui o re-sync
+   * via handoff_list antes de delegar (workers órfãos podem estar abertos).
+   */
+  async function relaunchMaestro(m: MissionView) {
+    setMenuId(null)
+    const proj = useProject.getState()
+    const profile =
+      (m.maestroProfileId ? proj.profiles.find((p) => p.id === m.maestroProfileId) : undefined) ??
+      proj.profiles.find((p) => p.role === 'orchestrator')
+    if (!profile) return
+    const pane = paneFromProfile(profile, {
+      projectRoot: proj.currentProject,
+      mission: { id: m.id, worktreePath: m.worktreePath },
+    })
+    useGrid.getState().addPane(pane)
+    await window.term.invoke('mission:attachPane', { missionId: m.id, paneId: pane.id })
+    void window.term.invoke('mission:injectBriefing', {
+      paneId: pane.id,
+      briefing: squadPreamble(m.roster ?? [], m.intake),
+    })
+    void refresh()
   }
 
   function startArchive(m: MissionView) {
@@ -169,6 +203,16 @@ export function MissionSidebar() {
               </div>
               {menuId === m.id && (
                 <div className="absolute right-0 z-20 mt-0.5 min-w-[7rem] rounded border border-zinc-700 bg-zinc-900 py-0.5 shadow-lg">
+                  {m.mode === 'squad' && !hasLiveMaestro(m) && (
+                    <button
+                      type="button"
+                      data-testid={`relaunch-maestro-${m.id}`}
+                      onClick={(e) => { e.stopPropagation(); void relaunchMaestro(m) }}
+                      className="block w-full px-2 py-1 text-left text-xs text-zinc-200 hover:bg-zinc-800"
+                    >
+                      Relançar maestro
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={(e) => { e.stopPropagation(); startArchive(m) }}

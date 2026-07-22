@@ -47,6 +47,16 @@ describe('MissionStore', () => {
     expect(m.mode).toBe('squad')
   })
 
+  it('create persiste maestroProfileId (permite relançar o maestro)', () => {
+    const s = new MissionStore()
+    const m = s.create('/a', {
+      name: 'S', mode: 'squad', intake: 'x', maestroProfileId: 'claude',
+    })
+    expect(s.get('/a', m.id)?.maestroProfileId).toBe('claude')
+    const semMaestro = s.create('/a', { name: 'F', mode: 'free', intake: '' })
+    expect(s.get('/a', semMaestro.id)?.maestroProfileId).toBeUndefined()
+  })
+
   it('setStatus atualiza e retorna null se inexistente', () => {
     const s = new MissionStore()
     const m = s.create('/a', { name: 'A', mode: 'free', intake: '' })

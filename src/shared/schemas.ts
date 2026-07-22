@@ -165,6 +165,7 @@ export const missionCreateArgs = z.object({
   intake: z.string(),
   useWorktree: z.boolean(),
   roster: z.array(missionRosterEntrySchema).optional(),
+  maestroProfileId: z.string().optional(),
 })
 export const missionStatusArgs = z.object({
   id: z.string().min(1),

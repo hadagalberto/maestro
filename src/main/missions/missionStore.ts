@@ -44,7 +44,7 @@ export class MissionStore {
 
   create(
     root: string,
-    a: { id?: string; name: string; mode: MissionMode; intake: string; worktreePath?: string; roster?: MissionRosterEntry[] },
+    a: { id?: string; name: string; mode: MissionMode; intake: string; worktreePath?: string; roster?: MissionRosterEntry[]; maestroProfileId?: string },
   ): Mission {
     const d = this.data(root)
     let missions = [...d.missions]
@@ -75,6 +75,7 @@ export class MissionStore {
       worktreePath: a.worktreePath,
       createdAt: Date.now(),
       ...(a.roster && a.roster.length ? { roster: a.roster } : {}),
+      ...(a.maestroProfileId ? { maestroProfileId: a.maestroProfileId } : {}),
     }
     this.save(root, { ...d, missions: [...missions, mission] })
     return mission

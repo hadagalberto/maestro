@@ -254,6 +254,7 @@ export function MissionWizard({ onClose, initialRecipeId }: { onClose: () => voi
         intake: finalIntake,
         useWorktree: useWorktree && worktreeEnabled,
         roster,
+        maestroProfileId: mode === 'squad' ? maestroId : undefined,
       })
       if (!r.ok) {
         setErr(r.message)

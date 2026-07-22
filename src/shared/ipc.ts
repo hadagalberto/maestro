@@ -71,7 +71,7 @@ export interface IpcRequest {
   'notes:append': { args: { chunk: string }; result: void }
   'app:notify': { args: { title: string; body: string; paneId?: string }; result: void }
   'mission:create': {
-    args: { name: string; mode: MissionMode; intake: string; useWorktree: boolean; roster?: MissionRosterEntry[] }
+    args: { name: string; mode: MissionMode; intake: string; useWorktree: boolean; roster?: MissionRosterEntry[]; maestroProfileId?: string }
     result: { ok: true; mission: Mission } | { ok: false; message: string }
   }
   'mission:list': { args: undefined; result: MissionView[] }

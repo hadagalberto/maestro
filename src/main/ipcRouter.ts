@@ -214,6 +214,7 @@ export function registerIpc(deps: RouterDeps): void {
     try {
       const mission = deps.missions.create(r, {
         id, name: a.name, mode: a.mode, intake: a.intake, worktreePath, roster: a.roster,
+        maestroProfileId: a.maestroProfileId,
       })
       deps.emitMissionsChanged()
       return { ok: true as const, mission }
