@@ -2,6 +2,11 @@
 // ser usado pelo gridStore e por fases futuras (F2 referencia panes por status).
 export type PaneStatus = 'starting' | 'working' | 'idle' | 'done' | 'error' | 'closing' | 'hibernated'
 
+// Roles canônicos do agente (F3). Enforcement: flags no spawn + filtro de tools na Queen.
+export type AgentRole = 'orchestrator' | 'executor' | 'scout' | 'reviewer'
+// Escala de effort por invocação (decisão provisória: escala Overclock).
+export type EffortLevel = 'minimal' | 'low' | 'medium' | 'high' | 'xhigh'
+
 export interface PaneConfig {
   id: string
   name: string
@@ -17,6 +22,7 @@ export interface PaneConfig {
   autoRestart?: boolean
   hibernated?: boolean   // persiste; pane hibernado não respawna sozinho no boot
   missionId?: string     // missão F2; persiste em AppConfig.panes → restore no boot
+  role?: AgentRole       // F3; persiste p/ restore recriar o pane com o mesmo role
 }
 
 // Shape stored in maestro.yml profiles and in globalProfiles. name defaults to the map key.
@@ -32,6 +38,10 @@ export interface ProfileEntry {
   autoRestart?: boolean
   yolo?: boolean   // inicia o CLI pulando todas as permissões/aprovações (flag por-CLI)
   discuss?: { argsTemplate: string[]; systemArgsTemplate?: string[]; stdin?: boolean; captureMode?: 'pipe' | 'pty'; timeoutMs?: number }
+  role?: AgentRole
+  model?: string          // id de modelo passado cru à CLI (claude --model, codex -m…)
+  effort?: EffortLevel
+  skills?: string[]       // registrado no schema; enforcement mecânico é F5
 }
 
 // Resolved profile presented to the renderer.
@@ -47,6 +57,10 @@ export interface Profile {
   disabled?: boolean
   autoRestart?: boolean
   yolo?: boolean
+  role?: AgentRole
+  model?: string
+  effort?: EffortLevel
+  skills?: string[]
   source: 'preset' | 'global' | 'project'
 }
 
