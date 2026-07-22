@@ -57,6 +57,9 @@ export interface MissionStartInput {
   intake: string
   roster?: RecipeRosterEntry[]   // squad: roster da receita/tool; MissionRunner resolve profileId
   useWorktree?: boolean
+  // Canal próprio dos gates da receita (não dobrado no intake — que fica só com a resposta
+  // do usuário/materialização; ver MissionWizard.tsx e MissionRunner.buildSquadBriefing).
+  gates?: RecipeGate[]
 }
 
 export type CronAction =

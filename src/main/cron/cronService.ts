@@ -144,17 +144,15 @@ export class CronService {
     if (!recipe) throw new Error('receita não encontrada')
     const materialized = materializeIntake(recipe, action.intakeOverrides)
     if (!materialized.ok) throw new Error(`intake incompleto: ${materialized.missing.join(', ')}`)
-    // Gates da receita não têm campo próprio em MissionStartInput (4.1) — dobrados no
-    // intake (único canal de texto até o MissionRunner/briefing), preservando o elo
-    // receita→gate também para missões disparadas por cron (desvio registrado no run).
-    const gatesText = recipe.gates.length > 0
-      ? `\n\nGates de aprovação:\n${recipe.gates.map((g) => `- ${g.label}`).join('\n')}`
-      : ''
+    // Gates da receita têm canal próprio em MissionStartInput (não dobrados no intake, que
+    // fica persistido em Mission.intake e aparece no TasksPanel/UI) — chegam ao agente pelo
+    // briefing do orquestrador (MissionRunner.buildSquadBriefing / injeção free-mode).
     return {
       name: `${recipe.name} — ${formatTimestamp(this.now())}`,
       mode: recipe.mode,
-      intake: materialized.intake + gatesText,
+      intake: materialized.intake,
       roster: recipe.roster,
+      gates: recipe.gates,
     }
   }
 

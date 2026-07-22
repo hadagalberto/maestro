@@ -11,7 +11,7 @@ import type { WorktreeService } from '../git/worktreeService'
 import type { RendererBridge } from '../queen/rendererBridge'
 import type { BriefingInjector } from '../queen/briefing'
 import type { MissionRosterEntry } from '@shared/missions'
-import type { MissionStartInput, RecipeRosterEntry } from '@shared/recipes'
+import type { MissionStartInput, RecipeGate, RecipeRosterEntry } from '@shared/recipes'
 import type { ProfileEntry } from '@shared/types'
 
 export interface MissionRunnerDeps {
@@ -44,8 +44,14 @@ function resolveProfileId(entry: RecipeRosterEntry, entries: Record<string, Prof
   return match ? match[0] : null
 }
 
+/** Seção de gates da receita anexada ao briefing — mesmo texto do MissionWizard (§4.14 ponto 4). */
+function gatesSection(gates?: RecipeGate[]): string {
+  if (!gates || gates.length === 0) return ''
+  return `\n\nGates de aprovação da receita:\n${gates.map((g) => `- ${g.label}`).join('\n')}`
+}
+
 /** Preâmbulo de protocolo injetado no maestro — espelha squadPreamble do MissionWizard (F2/F4). */
-function buildSquadBriefing(roster: MissionRosterEntry[], intake: string): string {
+function buildSquadBriefing(roster: MissionRosterEntry[], intake: string, gates?: RecipeGate[]): string {
   const names = roster.map((r) => `- ${r.agent} (${r.role})`).join('\n')
   return [
     'Você é o maestro (orchestrator) desta missão squad no Maestro, iniciada por um agendamento (cron).',
@@ -58,7 +64,7 @@ function buildSquadBriefing(roster: MissionRosterEntry[], intake: string): strin
     '',
     'Intake da missão:',
     intake || '(sem intake)',
-  ].join('\n')
+  ].join('\n') + gatesSection(gates)
 }
 
 export class MissionRunner {
@@ -119,7 +125,7 @@ export class MissionRunner {
       })) as { id?: string }
       if (!res?.id) throw new Error('spawn não retornou id do pane')
       this.deps.missions.attachPane(root, mission.id, res.id)
-      this.deps.briefing.inject(res.id, buildSquadBriefing(missionRoster, mission.intake))
+      this.deps.briefing.inject(res.id, buildSquadBriefing(missionRoster, mission.intake, input.gates))
     } else if (input.mode === 'free' && freeProfileId) {
       // free mode: sem roster a resolver — spawna o defaultProfile e injeta o intake no
       // pane (senão nasce mudo e a missão disparada por cron não faz nada).
@@ -128,7 +134,7 @@ export class MissionRunner {
       this.deps.missions.attachPane(root, mission.id, res.id)
       this.deps.briefing.inject(
         res.id,
-        `Missão iniciada por agendamento (cron).\n\nIntake:\n${mission.intake || '(sem intake)'}`,
+        `Missão iniciada por agendamento (cron).\n\nIntake:\n${mission.intake || '(sem intake)'}${gatesSection(input.gates)}`,
       )
     }
 

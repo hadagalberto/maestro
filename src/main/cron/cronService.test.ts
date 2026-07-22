@@ -191,6 +191,16 @@ describe('CronService', () => {
     expect(notifyFailure).toHaveBeenCalledOnce()
   })
 
+  it('fire de receita com gates: propaga em MissionStartInput.gates, não dobrado no intake', async () => {
+    const { deps, store, startMission } = makeDeps()
+    const job = store.create({ name: 'x', schedule: '0 7 * * *', action: { kind: 'recipe', recipeId: 'r1' }, projectRoot: '/proj', enabled: true })
+    const service = new CronService(deps)
+    await service.fire(job.id)
+    expect(startMission).toHaveBeenCalledWith(expect.objectContaining({ gates: recipeR1.gates }))
+    const input = startMission.mock.calls[0][0]
+    expect(input.intake).not.toMatch(/Gates de aprovação/)
+  })
+
   it('fire com action kind mission usa missionInput direto (sem recipes.get)', async () => {
     const recipesGet = vi.fn()
     const { deps, store, startMission } = makeDeps({ recipes: { get: recipesGet } })

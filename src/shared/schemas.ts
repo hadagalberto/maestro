@@ -245,6 +245,7 @@ export const missionStartSchema = z.object({
   intake: z.string(),
   roster: z.array(recipeRosterEntrySchema).optional(),
   useWorktree: z.boolean().optional(),
+  gates: z.array(recipeGateSchema).optional(),
 })
 export const cronActionSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('recipe'), recipeId: z.string().min(1), intakeOverrides: z.record(z.string(), z.string()).optional() }),

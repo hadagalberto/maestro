@@ -1,15 +1,16 @@
 import { describe, it, expect, vi } from 'vitest'
 import { MissionRunner, type MissionRunnerDeps } from './missionRunner'
+import type { MissionMode } from '@shared/missions'
 import type { MissionStartInput } from '@shared/recipes'
 import type { ProfileEntry } from '@shared/types'
 
 function fakeDeps(over: Partial<MissionRunnerDeps> = {}): MissionRunnerDeps {
-  const create = vi.fn((_root: string, a: { id?: string; name: string }) => ({
+  const create = vi.fn((_root: string, a: { id?: string; name: string; mode: MissionMode; intake: string }) => ({
     id: 'mission-1',
     name: a.name,
-    mode: 'free' as const,
+    mode: a.mode,
     status: 'draft' as const,
-    intake: 'faça x',
+    intake: a.intake,
     paneIds: [],
     createdAt: 0,
   }))
@@ -17,7 +18,10 @@ function fakeDeps(over: Partial<MissionRunnerDeps> = {}): MissionRunnerDeps {
     missions: { create, attachPane: vi.fn() },
     worktrees: { add: vi.fn().mockResolvedValue({ ok: true, path: '/proj/.worktrees/mission-1' }) },
     currentProject: () => '/proj',
-    effectiveEntries: () => ({ claude: { command: 'claude' } as ProfileEntry }),
+    effectiveEntries: () => ({
+      claude: { command: 'claude' } as ProfileEntry,
+      reviewer: { command: 'codex', role: 'reviewer' } as ProfileEntry,
+    }),
     bridge: { request: vi.fn().mockResolvedValue({ id: 'pane-1' }) },
     briefing: { inject: vi.fn() },
     defaultProfile: vi.fn().mockResolvedValue(null),
@@ -60,5 +64,37 @@ describe('MissionRunner', () => {
     }
     await expect(runner.start(input)).rejects.toThrow(/não resolveu perfil/)
     expect(deps.missions.create).not.toHaveBeenCalled()
+  })
+
+  it('gates da receita chegam via briefing (squad), não dobrados no intake persistido', async () => {
+    const deps = fakeDeps()
+    const runner = new MissionRunner(deps)
+    const input: MissionStartInput = {
+      name: 'M',
+      mode: 'squad',
+      intake: 'faça x',
+      roster: [{ role: 'orchestrator', profileHint: 'claude' }],
+      gates: [{ id: 'g1', label: 'Aprovar X' }],
+    }
+    await runner.start(input)
+    const [, briefingText] = (deps.briefing.inject as ReturnType<typeof vi.fn>).mock.calls[0]
+    expect(briefingText).toContain('Gates de aprovação da receita:\n- Aprovar X')
+    const createArgs = (deps.missions.create as ReturnType<typeof vi.fn>).mock.calls[0][1]
+    expect(createArgs.intake).toBe('faça x')
+    expect(createArgs.intake).not.toMatch(/Gates de aprovação/)
+  })
+
+  it('gates da receita chegam via briefing injetado (free)', async () => {
+    const deps = fakeDeps({ defaultProfile: vi.fn().mockResolvedValue('claude') })
+    const runner = new MissionRunner(deps)
+    const input: MissionStartInput = {
+      name: 'M',
+      mode: 'free',
+      intake: 'faça x',
+      gates: [{ id: 'g1', label: 'Aprovar X' }],
+    }
+    await runner.start(input)
+    const [, briefingText] = (deps.briefing.inject as ReturnType<typeof vi.fn>).mock.calls[0]
+    expect(briefingText).toContain('Gates de aprovação da receita:\n- Aprovar X')
   })
 })
