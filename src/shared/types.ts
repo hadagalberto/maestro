@@ -81,7 +81,8 @@ export interface AppConfig {
     // opcionais de propósito — configs antigos não têm a chave (undefined = sem default, usa
     // o model do próprio agente/perfil).
     orchestratorModel?: string
-    orchestratorProvider?: string
+    // provider padrão deliberadamente não persistido — a tela Providers (S4-B da pré-spec F9)
+    // define os ids canônicos de CLI/API/local; adicionar a chave aqui só quando houver consumidor.
     // F9: desliga WebGL nos terminais + animações de fundo da UI (máquinas fracas/sem GPU).
     lowGpu?: boolean
   }

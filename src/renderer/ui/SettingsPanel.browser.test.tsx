@@ -72,14 +72,12 @@ test('telemetria vem marcada por padrão quando settings.telemetry é undefined'
 
 // F9 (Config Geral) — LLM padrão do orquestrador + low-gpu + referência de atalhos.
 
-test('salvar orchestratorModel/orchestratorProvider envia ambos no patch', async () => {
+test('salvar orchestratorModel envia no patch', async () => {
   const screen = await render(<SettingsPanel onClose={() => {}} />)
   await screen.getByLabelText('orchestratorModel').fill('claude-opus-4')
-  await screen.getByLabelText('orchestratorProvider').fill('anthropic')
   await screen.getByRole('button', { name: 'salvar' }).click()
   const call = invoke.mock.calls.find((c) => c[0] === 'config:set')
   expect(call![1].patch.settings.orchestratorModel).toBe('claude-opus-4')
-  expect(call![1].patch.settings.orchestratorProvider).toBe('anthropic')
 })
 
 test('marcar lowGpu envia lowGpu: true no patch', async () => {

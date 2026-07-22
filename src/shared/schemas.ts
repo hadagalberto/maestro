@@ -56,7 +56,6 @@ const settingsPatchSchema = z.object({
   telemetry: z.boolean(),
   // F9 (Config Geral): LLM padrão do orquestrador (maestro + default de model em agent_invoke).
   orchestratorModel: z.string(),
-  orchestratorProvider: z.string(),
   // F9: desliga WebGL do terminal + animações de fundo (máquinas fracas/sem GPU).
   lowGpu: z.boolean(),
 }).partial()

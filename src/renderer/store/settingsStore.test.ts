@@ -18,17 +18,16 @@ describe('settingsStore', () => {
     expect(useSettings.getState().settings.lowGpu).toBe(true)
   })
 
-  // F9 (Config Geral): patch parcial de orchestratorModel/orchestratorProvider/lowGpu —
+  // F9 (Config Geral): patch parcial de orchestratorModel/lowGpu —
   // não deve apagar as demais chaves já hidratadas (merge, não replace).
   it('patch envia config:set com o patch parcial e faz merge no store local', async () => {
-    await useSettings.getState().patch({ orchestratorModel: 'claude-opus-4', orchestratorProvider: 'anthropic' })
+    await useSettings.getState().patch({ orchestratorModel: 'claude-opus-4' })
 
     expect(invoke).toHaveBeenCalledWith('config:set', {
-      patch: { settings: { orchestratorModel: 'claude-opus-4', orchestratorProvider: 'anthropic' } },
+      patch: { settings: { orchestratorModel: 'claude-opus-4' } },
     })
     const s = useSettings.getState().settings
     expect(s.orchestratorModel).toBe('claude-opus-4')
-    expect(s.orchestratorProvider).toBe('anthropic')
     // demais chaves hidratadas antes do patch continuam intactas
     expect(s.fontFamily).toBe(DEFAULT_CONFIG.settings.fontFamily)
   })

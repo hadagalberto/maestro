@@ -16,7 +16,6 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
   const [telemetry, setTelemetry] = useState(settings.telemetry ?? true)
   // F9 (Config Geral): LLM padrão do orquestrador + low-gpu — opcionais, sem default (vazio = sem override).
   const [orchestratorModel, setOrchestratorModel] = useState(settings.orchestratorModel ?? '')
-  const [orchestratorProvider, setOrchestratorProvider] = useState(settings.orchestratorProvider ?? '')
   const [lowGpu, setLowGpu] = useState(settings.lowGpu ?? false)
 
   async function save() {
@@ -29,7 +28,6 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
       registryUrl: registryUrl.trim(),
       telemetry,
       orchestratorModel: orchestratorModel.trim(),
-      orchestratorProvider: orchestratorProvider.trim(),
       lowGpu,
     })
     onClose()
@@ -107,16 +105,6 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
             className={inp}
           />
           <span className="text-[10px] text-zinc-500">vazio = model do próprio agente</span>
-        </div>
-        <div className={row}>
-          <span className={lbl}>Provider padrão</span>
-          <input
-            aria-label="orchestratorProvider"
-            value={orchestratorProvider}
-            onChange={(e) => setOrchestratorProvider(e.target.value)}
-            placeholder="ex: anthropic"
-            className={inp}
-          />
         </div>
         <div className={row} title="desliga o renderer WebGL dos terminais e animações de fundo da UI">
           <span className={lbl}>Modo low-GPU</span>

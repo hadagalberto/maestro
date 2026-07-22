@@ -24,8 +24,19 @@ describe('schemas', () => {
   })
 
   // F9 (Config Geral): LLM padrão do orquestrador + low-gpu — campos novos, opcionais.
-  it('config:set aceita orchestratorModel/orchestratorProvider', () => {
-    expect(configSet.safeParse({ patch: { settings: { orchestratorModel: 'claude-opus-4', orchestratorProvider: 'anthropic' } } }).success).toBe(true)
+  it('config:set aceita orchestratorModel', () => {
+    expect(configSet.safeParse({ patch: { settings: { orchestratorModel: 'claude-opus-4' } } }).success).toBe(true)
+  })
+  // orchestratorProvider foi removido (S4-B: provider é responsabilidade da tela Providers).
+  // settingsPatchSchema não é strict, então chaves desconhecidas em patches antigos são
+  // descartadas silenciosamente em vez de rejeitadas — config:set de máquinas com o campo
+  // legado continua funcionando.
+  it('config:set descarta chave desconhecida (ex: orchestratorProvider legado) sem erro', () => {
+    const result = configSet.safeParse({ patch: { settings: { orchestratorModel: 'claude-opus-4', orchestratorProvider: 'anthropic' } } })
+    expect(result.success).toBe(true)
+    if (result.success) {
+      expect(result.data.patch.settings).not.toHaveProperty('orchestratorProvider')
+    }
   })
   it('config:set aceita lowGpu boolean', () => {
     expect(configSet.safeParse({ patch: { settings: { lowGpu: true } } }).success).toBe(true)
