@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { Mailbox } from './mailbox'
@@ -6,6 +7,8 @@ import type { Discussion } from '@shared/discussion/types'
 import type { ProfileEntry } from '@shared/types'
 import type { AgentTree } from './agentTree'
 import type { PinsStore } from '../pins/pinsStore'
+import type { MissionStore } from '../missions/missionStore'
+import type { WorktreeService } from '../git/worktreeService'
 
 export interface QueenToolDeps {
   discussionRunner: { start(a: { topic: string; templateKind: Discussion['templateKind']; orchestratorProfileId: string; participantProfileIds: string[]; autonomous: boolean }): Promise<{ id: string }> }
@@ -19,6 +22,9 @@ export interface QueenToolDeps {
   agentTree: AgentTree
   pins: PinsStore
   onPinsChanged: () => void
+  missions: MissionStore
+  worktrees: Pick<WorktreeService, 'add' | 'remove' | 'list' | 'prune'>
+  onMissionsChanged: () => void
 }
 
 type ToolResult = { content: { type: 'text'; text: string }[]; isError?: boolean }
@@ -111,6 +117,122 @@ export function registerQueenTools(mcp: McpServer, deps: QueenToolDeps): Record<
     (a) => { const r = proj(); if (!r) return noProj(); deps.pins.setNotes(r, a.notes as string); return changed(ok('saved')) })
   reg('append_notes', { title: 'Append notes', description: 'Append a line to the project notes', inputSchema: { chunk: z.string() } },
     (a) => { const r = proj(); if (!r) return noProj(); deps.pins.appendNotes(r, a.chunk as string); return changed(ok('appended')) })
+
+  // Missões / tasks board (F2 §4.7) — tasks sem trust gate; mission_create com worktree gated.
+  const missionsChanged = <T>(v: T): T => { deps.onMissionsChanged(); return v }
+
+  reg('mission_create', {
+    title: 'Create mission',
+    description: 'Create a mission in the current project. Set useWorktree=true to isolate in a git worktree (requires trusted workspace).',
+    inputSchema: {
+      name: z.string(),
+      mode: z.enum(['free', 'squad']).optional(),
+      intake: z.string().optional(),
+      useWorktree: z.boolean().optional(),
+    },
+  }, async (a) => {
+    const r = proj()
+    if (!r) return noProj()
+    const useWorktree = Boolean(a.useWorktree)
+    if (useWorktree && !trusted()) return trustErr()
+    const id = randomUUID()
+    let worktreePath: string | undefined
+    if (useWorktree) {
+      const wt = await deps.worktrees.add(r, { id, name: a.name as string })
+      if (!wt.ok) return err(wt.message)
+      worktreePath = wt.path
+    }
+    try {
+      const mission = deps.missions.create(r, {
+        id,
+        name: a.name as string,
+        mode: (a.mode as 'free' | 'squad' | undefined) ?? 'free',
+        intake: (a.intake as string | undefined) ?? '',
+        worktreePath,
+      })
+      deps.onMissionsChanged()
+      return json({ id: mission.id, worktreePath: mission.worktreePath })
+    } catch (e) {
+      return err(e instanceof Error ? e.message : String(e))
+    }
+  })
+
+  reg('mission_set_status', {
+    title: 'Set mission status',
+    description: 'Set mission status to running, gate, or done. Archiving is UI-only (destroys worktree/panes).',
+    inputSchema: {
+      missionId: z.string(),
+      status: z.enum(['running', 'gate', 'done']),
+    },
+  }, (a) => {
+    const r = proj()
+    if (!r) return noProj()
+    const status = a.status as string
+    if (status === 'archived') {
+      return err('archived não permitido via MCP — use a UI do Maestro para arquivar (cleanup de worktree/panes)')
+    }
+    if (status !== 'running' && status !== 'gate' && status !== 'done') {
+      return err('status inválido — use running, gate ou done; archived só via UI')
+    }
+    const m = deps.missions.setStatus(r, a.missionId as string, status)
+    if (!m) return err('missão não encontrada')
+    return missionsChanged(json(m))
+  })
+
+  reg('task_create', {
+    title: 'Create task',
+    description: 'Create a todo task on a mission board. Prefer missionId from env MAESTRO_MISSION_ID. Set autor to your MAESTRO_TERMINAL_ID or agent name.',
+    inputSchema: {
+      missionId: z.string(),
+      titulo: z.string(),
+      autor: z.string().optional(),
+    },
+  }, (a) => {
+    const r = proj()
+    if (!r) return noProj()
+    const missionId = a.missionId as string
+    const mission = deps.missions.get(r, missionId)
+    if (!mission) return err('missão não encontrada')
+    if (mission.status === 'archived') return err('missão arquivada')
+    const task = deps.missions.createTask(r, {
+      missionId,
+      titulo: a.titulo as string,
+      autor: (a.autor as string | undefined) ?? 'agente',
+    })
+    if (!task) return err('missão não encontrada')
+    return missionsChanged(json(task))
+  })
+
+  reg('task_update', {
+    title: 'Update task',
+    description: 'Update task state (todo/doing/done) and/or title',
+    inputSchema: {
+      id: z.string(),
+      estado: z.enum(['todo', 'doing', 'done']).optional(),
+      titulo: z.string().optional(),
+    },
+  }, (a) => {
+    const r = proj()
+    if (!r) return noProj()
+    const task = deps.missions.updateTask(r, a.id as string, {
+      titulo: a.titulo as string | undefined,
+      estado: a.estado as 'todo' | 'doing' | 'done' | undefined,
+    })
+    if (!task) return err('task não encontrada')
+    return missionsChanged(json(task))
+  })
+
+  reg('task_list', {
+    title: 'List tasks',
+    description: 'List tasks for the current project, optionally filtered by missionId (prefer env MAESTRO_MISSION_ID)',
+    inputSchema: {
+      missionId: z.string().optional(),
+    },
+  }, (a) => {
+    const r = proj()
+    if (!r) return noProj()
+    return json(deps.missions.listTasks(r, a.missionId as string | undefined))
+  })
 
   return handlers
 }
