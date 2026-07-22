@@ -21,6 +21,9 @@ export interface MissionRunnerDeps {
   effectiveEntries: () => Record<string, ProfileEntry>
   bridge: Pick<RendererBridge, 'request'>
   briefing: Pick<BriefingInjector, 'inject'>
+  /** ProjectManager.state().defaultProfile — perfil a abrir quando o disparo (cron) não tem
+   * UI para perguntar qual CLI usar em missão free. Ver resolveProfileId/start() abaixo. */
+  defaultProfile: () => Promise<string | null>
 }
 
 /**
@@ -66,6 +69,16 @@ export class MissionRunner {
     const root = this.deps.currentProject()
     if (!root) throw new Error('nenhum projeto aberto')
 
+    // free mode: resolve o defaultProfile ANTES de worktrees.add/missions.create — mesma
+    // ordem do squad (valida antes de criar), evita missão/worktree órfãos quando o
+    // disparo (cron, sem UI) não tem como perguntar qual perfil abrir. Sem defaultProfile
+    // configurado no maestro.yml, falha visível — nunca um CLI arbitrário sem supervisão.
+    let freeProfileId: string | null = null
+    if (input.mode === 'free') {
+      freeProfileId = await this.deps.defaultProfile()
+      if (!freeProfileId) throw new Error('missão free via cron exige defaultProfile no maestro.yml')
+    }
+
     const id = randomUUID()
     let worktreePath: string | undefined
     if (input.useWorktree) {
@@ -107,16 +120,16 @@ export class MissionRunner {
       if (!res?.id) throw new Error('spawn não retornou id do pane')
       this.deps.missions.attachPane(root, mission.id, res.id)
       this.deps.briefing.inject(res.id, buildSquadBriefing(missionRoster, mission.intake))
-    } else if (input.mode === 'free') {
-      // free mode: sem roster/gates a resolver. Melhor esforço — spawna o 1º perfil do
-      // catálogo para a missão ganhar um pane e virar 'running' (paridade com o attach
-      // feito pelo wizard); sem catálogo configurado, a missão fica em 'draft'.
-      // Decisão arbitrária (spec não detalha o disparo free-mode; builtins são todas squad).
-      const firstId = Object.keys(entries)[0]
-      if (firstId) {
-        const res = (await this.deps.bridge.request('terminals.spawn', { profileId: firstId })) as { id?: string }
-        if (res?.id) this.deps.missions.attachPane(root, mission.id, res.id)
-      }
+    } else if (input.mode === 'free' && freeProfileId) {
+      // free mode: sem roster a resolver — spawna o defaultProfile e injeta o intake no
+      // pane (senão nasce mudo e a missão disparada por cron não faz nada).
+      const res = (await this.deps.bridge.request('terminals.spawn', { profileId: freeProfileId })) as { id?: string }
+      if (!res?.id) throw new Error('spawn não retornou id do pane')
+      this.deps.missions.attachPane(root, mission.id, res.id)
+      this.deps.briefing.inject(
+        res.id,
+        `Missão iniciada por agendamento (cron).\n\nIntake:\n${mission.intake || '(sem intake)'}`,
+      )
     }
 
     return { id: mission.id }

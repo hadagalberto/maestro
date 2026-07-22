@@ -230,6 +230,7 @@ const missionRunner = new MissionRunner({
   effectiveEntries: () => project.effectiveEntries(),
   bridge,
   briefing,
+  defaultProfile: async () => (await project.state()).defaultProfile,
 })
 const cronService = new CronService({
   store: cronStore,
