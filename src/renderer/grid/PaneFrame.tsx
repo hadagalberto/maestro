@@ -3,6 +3,7 @@ import type { PaneConfig } from '@shared/types'
 import { useGrid } from '../store/gridStore'
 import { useTelemetry } from '../store/telemetryStore'
 import { TelemetryBadge } from '../ui/TelemetryBadge'
+import { TelemetryDetail } from '../ui/TelemetryDetail'
 import { RoleBadge } from '../ui/RoleBadge'
 import { TerminalPane } from '../term/TerminalPane'
 import { HibernatedPane } from './HibernatedPane'
@@ -28,9 +29,12 @@ export function PaneFrame({ pane, hidden }: { pane: PaneConfig; hidden: boolean 
   const toggleMaximize = useGrid((s) => s.toggleMaximize)
   const setHibernated = useGrid((s) => s.setHibernated)
   const telemetry = useTelemetry((s) => s.byPane[pane.id]) ?? null
+  const snap = useTelemetry((s) => s.byPane)
+  const panes = useGrid((s) => s.panes)
   // ordinal de exibição (1-based) — rótulo curto e estável de relance, no molde do cockpit
-  const ordinal = useGrid((s) => s.panes.findIndex((p) => p.id === pane.id) + 1)
+  const ordinal = panes.findIndex((p) => p.id === pane.id) + 1
   const [dragOver, setDragOver] = useState(false)
+  const [showDetail, setShowDetail] = useState(false)
 
   const st: PaneStatus = status
   const dotTitle = st === 'error' && exitCode !== undefined ? `${statusLabel(st)} (code ${exitCode})` : statusLabel(st)
@@ -64,7 +68,14 @@ export function PaneFrame({ pane, hidden }: { pane: PaneConfig; hidden: boolean 
             pane-{ordinal}
           </span>
         )}
-        <TelemetryBadge t={telemetry} />
+        <span
+          className="relative flex shrink-0 items-center gap-1"
+          onMouseEnter={() => setShowDetail(true)}
+          onMouseLeave={() => setShowDetail(false)}
+        >
+          <TelemetryBadge t={telemetry} />
+          {showDetail && <TelemetryDetail pane={pane} panes={panes} snap={snap} />}
+        </span>
         <button
           onClick={(e) => { e.stopPropagation(); toggleMaximize(pane.id) }}
           title={maximized ? 'restaurar' : 'maximizar'}
