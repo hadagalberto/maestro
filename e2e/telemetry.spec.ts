@@ -1,5 +1,5 @@
 import { test, expect, _electron as electron } from '@playwright/test'
-import { mkdtempSync, mkdirSync, copyFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -38,8 +38,15 @@ test('fixture "fake claude": badge com $ aparece após bind + parse do session f
   const userDataDir = mkdtempSync(join(tmpdir(), 'maestro-e2e-telemetry-'))
   const proj = mkdtempSync(join(tmpdir(), 'maestro-proj-telemetry-'))
   const claudeRoot = mkdtempSync(join(tmpdir(), 'maestro-claude-root-'))
-  copyFileSync(join(process.cwd(), 'e2e/fixtures/telemetry/maestro.yml'), join(proj, 'maestro.yml'))
   copyFileSync(join(process.cwd(), 'e2e/fixtures/telemetry/fake-claude.js'), join(proj, 'fake-claude.js'))
+  copyFileSync(join(process.cwd(), 'e2e/fixtures/telemetry/claude.cmd'), join(proj, 'claude.cmd'))
+  // maestro.yml escrito com caminho absoluto do claude.cmd — basename 'claude.cmd' faz
+  // cliKindOf classificar como 'claude' sem depender (nem colidir) com o claude do PATH.
+  const claudeCmdPath = join(proj, 'claude.cmd')
+  writeFileSync(
+    join(proj, 'maestro.yml'),
+    `version: 1\nprofiles:\n  fakeclaude:\n    name: FakeClaude\n    command: '${claudeCmdPath}'\n`,
+  )
   mkdirSync(claudeRoot, { recursive: true })
 
   const app = await electron.launch({
@@ -63,7 +70,11 @@ test('fixture "fake claude": badge com $ aparece após bind + parse do session f
   await expect(win.locator('.xterm-screen')).toHaveCount(1)
 
   // bind (2 hits, poll de 2s) + re-parse do byte 0 → badge com custo (modelo na tabela).
-  await expect(win.getByText(/\$[\d.<]+~? · \d+ in · \d+ out/)).toBeVisible({ timeout: 30_000 })
+  // 14 ticks passam de 1000 tokens → fmtTokens formata "1.4k in" (não "\d+ in"); regex
+  // tolera formatação em k/unidades e usa .first() (mesmo dual-mount da falha #4).
+  await expect(
+    win.getByText(/\$[\d.<]+~? · [\d.]+k? in · [\d.]+k? out/).first(),
+  ).toBeVisible({ timeout: 30_000 })
 
   await app.close()
 })
