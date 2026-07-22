@@ -16,6 +16,7 @@ export interface PaneConfig {
   parentId?: string
   autoRestart?: boolean
   hibernated?: boolean   // persiste; pane hibernado não respawna sozinho no boot
+  missionId?: string     // missão F2; persiste em AppConfig.panes → restore no boot
 }
 
 // Shape stored in maestro.yml profiles and in globalProfiles. name defaults to the map key.
