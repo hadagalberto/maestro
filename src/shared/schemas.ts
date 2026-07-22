@@ -213,6 +213,49 @@ export const missionInjectBriefingArgs = z.object({
   briefing: z.string().min(1),
 })
 
+// F8 §4.3 — receitas (presets de missão) + cron (agendamento recorrente).
+export const recipeRosterEntrySchema = z.object({
+  role: agentRoleSchema,
+  profileId: z.string().min(1).optional(),
+  profileHint: z.string().min(1).optional(),
+  name: z.string().optional(),
+})
+export const recipeIntakeFieldSchema = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1),
+  value: z.string().optional(),
+  required: z.boolean().optional(),
+})
+export const recipeGateSchema = z.object({ id: z.string().min(1), label: z.string().min(1), afterPhase: z.string().optional() })
+export const recipeInputSchema = z.object({
+  id: z.string().min(1).optional(),               // ausente → randomUUID no store
+  name: z.string().min(1),
+  description: z.string().optional(),
+  mode: z.enum(['free', 'squad']),
+  roster: z.array(recipeRosterEntrySchema).min(1),
+  intake: z.array(recipeIntakeFieldSchema).default([]),
+  gates: z.array(recipeGateSchema).default([]),
+}).refine((r) => r.mode !== 'squad' || r.roster.filter((e) => e.role === 'orchestrator').length === 1,
+  { message: 'receita squad exige exatamente 1 orchestrator no roster', path: ['roster'] })
+
+// NOVO nesta fase (a F2 define só missionCreateArgs, sem roster): espelho zod do MissionStartInput (4.1)
+export const missionStartSchema = z.object({
+  name: z.string().min(1),
+  mode: z.enum(['free', 'squad']),
+  intake: z.string(),
+  roster: z.array(recipeRosterEntrySchema).optional(),
+  useWorktree: z.boolean().optional(),
+})
+export const cronActionSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('recipe'), recipeId: z.string().min(1), intakeOverrides: z.record(z.string(), z.string()).optional() }),
+  z.object({ kind: z.literal('mission'), missionInput: missionStartSchema }),   // schema NOVO desta fase — não existe na F2
+])
+export const cronCreateArgs = z.object({ name: z.string().min(1), schedule: z.string().min(1), action: cronActionSchema })
+export const recipeSaveArgs = z.object({ recipe: recipeInputSchema })
+export const recipeIdArgs = z.object({ id: z.string().min(1) })
+export const cronIdArgs = z.object({ id: z.string().min(1) })
+export const cronEnableArgs = z.object({ id: z.string().min(1), enabled: z.boolean() })
+
 // F5 §4.2 — skills instaladas + catálogo (marketplace OSS).
 export const skillCliSchema = z.enum(['claude', 'codex', 'gemini'])
 export const skillsUninstallArgs = z.object({ id: z.string().min(1), cli: skillCliSchema })
@@ -284,4 +327,10 @@ export const schemaByChannel = {
   'skills:uninstall': skillsUninstallArgs,
   'catalog:search': catalogSearchArgs,
   'catalog:install': catalogInstallArgs,
+  'recipes:save': recipeSaveArgs,
+  'recipes:delete': recipeIdArgs,
+  'cron:create': cronCreateArgs,
+  'cron:delete': cronIdArgs,
+  'cron:setEnabled': cronEnableArgs,
+  'cron:runNow': cronIdArgs,
 } as const

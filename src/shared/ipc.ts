@@ -8,6 +8,7 @@ import type { MemoryFact } from './memory'
 import type { Mission, MissionMode, MissionStatus, MissionTask, MissionView, MissionRosterEntry } from './missions'
 import type { SkillInfo, SkillCli, CatalogSearchResult } from './skills'
 import type { TelemetrySnapshot } from './telemetry'
+import type { Recipe, RecipeInput, CronJob, CronAction, CronRun } from './recipes'
 
 export interface ProjectState {
   currentProject: string | null
@@ -95,6 +96,15 @@ export interface IpcRequest {
   'catalog:refresh': { args: undefined; result: { ok: boolean; stale: boolean } }
   // F7 §4.12 — hidratação inicial; atualizações ao vivo chegam pelo push 'telemetry:changed'.
   'telemetry:get': { args: undefined; result: TelemetrySnapshot }
+  // F8 §4.4 — receitas (presets de missão) + cron (agendamento recorrente).
+  'recipes:list':   { args: undefined; result: Recipe[] }                       // builtins ⊕ salvas
+  'recipes:save':   { args: { recipe: RecipeInput }; result: Recipe[] }
+  'recipes:delete': { args: { id: string }; result: Recipe[] }
+  'cron:list':      { args: undefined; result: CronJob[] }
+  'cron:create':    { args: { name: string; schedule: string; action: CronAction }; result: CronJob[] }
+  'cron:delete':    { args: { id: string }; result: CronJob[] }
+  'cron:setEnabled':{ args: { id: string; enabled: boolean }; result: CronJob[] }
+  'cron:runNow':    { args: { id: string }; result: CronRun }
 }
 export type IpcChannel = keyof IpcRequest
 
@@ -125,6 +135,7 @@ export type { Mission, MissionMode, MissionStatus, MissionTask, MissionView, Mis
 export type { Handoff, HandoffFrom } from './queen'
 export type { SkillInfo, SkillCli, SkillScope, SkillPresence, CatalogItem, CatalogIndex, CatalogSearchResult } from './skills'
 export type { TelemetrySource, PaneTelemetry, TelemetrySnapshot } from './telemetry'
+export type { Recipe, RecipeInput, RecipeRosterEntry, RecipeIntakeField, RecipeGate, CronJob, CronAction, CronRun, CronSkipReason, MissionStartInput } from './recipes'
 
 // `pins:changed` / `missions:changed` / `handoffs:changed` / `skills:changed` /
 // `memory:changed` are raw push channels (main -> renderer, no payload) subscribed via
@@ -132,3 +143,5 @@ export type { TelemetrySource, PaneTelemetry, TelemetrySnapshot } from './teleme
 // onSkillsChanged / onMemoryChanged) — same pattern as `pins:changed`.
 // `telemetry:changed` (F7) segue o MESMO padrão raw-push, mas COM payload (TelemetrySnapshot)
 // — subscrito via preload.onTelemetryChanged, análogo a onDiscussionEvent (também com payload).
+// `recipes:changed` / `cron:changed` (F8) seguem o padrão raw-push de `pins:changed`
+// (onRecipesChanged / onCronChanged no preload).
