@@ -226,7 +226,7 @@ export function AgentCatalog({ onClose }: { onClose: () => void }) {
   const showYoloRole = form.yolo && restrictiveRole && form.command && isCodex(form.command)
 
   return (
-    <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/50" onClick={onClose}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onClick={onClose}>
       <div
         className="flex max-h-[85vh] w-[32rem] flex-col rounded border border-zinc-700 bg-zinc-900 p-4 text-sm"
         onClick={(e) => e.stopPropagation()}
