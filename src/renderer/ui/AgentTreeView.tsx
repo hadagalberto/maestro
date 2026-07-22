@@ -1,7 +1,9 @@
 import { useGrid } from '../store/gridStore'
+import { useTelemetry } from '../store/telemetryStore'
 import type { PaneConfig, PaneStatus } from '@shared/types'
 import { statusColor, statusLabel } from '../state/paneLifecycle'
 import { closePaneTree } from '../grid/PaneFrame'
+import { TelemetryBadge } from './TelemetryBadge'
 
 export function AgentTreeView() {
   const panes = useGrid((s) => s.panes)
@@ -9,6 +11,7 @@ export function AgentTreeView() {
   const statusMap = useGrid((s) => s.status)
   const active = useGrid((s) => s.activePaneId)
   const setActive = useGrid((s) => s.setActive)
+  const telemetry = useTelemetry((s) => s.byPane)
 
   const ids = new Set(panes.map((p) => p.id))
   const childrenOf = (pid: string | undefined) => panes.filter((p) => (p.parentId && ids.has(p.parentId) ? p.parentId : undefined) === pid)
@@ -27,6 +30,7 @@ export function AgentTreeView() {
           style={{ paddingLeft: 8 + depth * 14 }}>
           <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: statusColor(st) }} title={title} />
           <span className="flex-1 truncate">{p.name}</span>
+          <TelemetryBadge t={telemetry[p.id] ?? null} />
           <button onClick={(e) => { e.stopPropagation(); closePaneTree(p.id) }} className="text-zinc-500 hover:text-red-400">×</button>
         </div>
         {childrenOf(p.id).map((c) => row(c, depth + 1))}

@@ -26,6 +26,7 @@ import { usePins } from './store/pinsStore'
 import { useMemory } from './store/memoryStore'
 import { useMissions } from './store/missionStore'
 import { useSettings } from './store/settingsStore'
+import { useTelemetry } from './store/telemetryStore'
 import { mountQueenBridge } from './queen/queenBridge'
 import { loadQueenEnv } from './queen/queenInfo'
 import { paneFromProfile, resolveActiveMission } from './missions/paneFromProfile'
@@ -65,6 +66,7 @@ export function App() {
       await useProject.getState().hydrate()
       await loadQueenEnv()
       void useMissions.getState().refresh()
+      void useTelemetry.getState().hydrate()
       hydrated.current = true
     })()
     const offProject = window.term.on('project:changed', (s: ProjectState) => useProject.getState().apply(s))
@@ -72,7 +74,8 @@ export function App() {
     const offPins = window.term.onPinsChanged(() => void usePins.getState().refresh())
     const offMemory = window.term.onMemoryChanged(() => void useMemory.getState().refresh())
     const offMissions = window.term.onMissionsChanged(() => void useMissions.getState().refresh())
-    return () => { offProject(); offQueen(); offPins(); offMemory(); offMissions() }
+    const offTelemetry = window.term.onTelemetryChanged((s) => useTelemetry.getState().apply(s))
+    return () => { offProject(); offQueen(); offPins(); offMemory(); offMissions(); offTelemetry() }
   }, [addPane])
 
   useEffect(() => {

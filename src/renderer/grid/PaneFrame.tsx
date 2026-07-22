@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import type { PaneConfig } from '@shared/types'
 import { useGrid } from '../store/gridStore'
+import { useTelemetry } from '../store/telemetryStore'
+import { TelemetryBadge } from '../ui/TelemetryBadge'
 import { TerminalPane } from '../term/TerminalPane'
 import { HibernatedPane } from './HibernatedPane'
 import { statusColor, statusLabel, type PaneStatus } from '../state/paneLifecycle'
@@ -24,6 +26,7 @@ export function PaneFrame({ pane, hidden }: { pane: PaneConfig; hidden: boolean 
   const setActive = useGrid((s) => s.setActive)
   const toggleMaximize = useGrid((s) => s.toggleMaximize)
   const setHibernated = useGrid((s) => s.setHibernated)
+  const telemetry = useTelemetry((s) => s.byPane[pane.id]) ?? null
   const [dragOver, setDragOver] = useState(false)
 
   const st: PaneStatus = status
@@ -48,6 +51,7 @@ export function PaneFrame({ pane, hidden }: { pane: PaneConfig; hidden: boolean 
       >
         <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: statusColor(st) }} title={dotTitle} />
         <span className="flex-1 truncate text-zinc-300">{pane.name}</span>
+        <TelemetryBadge t={telemetry} />
         <button
           onClick={(e) => { e.stopPropagation(); toggleMaximize(pane.id) }}
           title={maximized ? 'restaurar' : 'maximizar'}
