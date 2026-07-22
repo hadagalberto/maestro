@@ -120,7 +120,7 @@ export function TerminalPane({ pane }: { pane: PaneConfig }) {
         if (restart) {
           restarts.current += 1
           term.writeln(`\r\n\x1b[33m[reiniciando ${restarts.current}/3 em ${delayMs}ms…]\x1b[0m`)
-          setTimeout(() => { if (!disposed) { useGrid.getState().clearExited(pane.id); sig({ kind: 'spawn' }); void window.term.invoke('pty:create', { id: pane.id, command: pane.command, args: pane.args, cwd: pane.cwd, env: pane.env, cols: term.cols, rows: term.rows, origin: pane.origin ?? 'user', projectRoot: pane.projectRoot, name: pane.name, parentId: pane.parentId }) } }, delayMs)
+          setTimeout(() => { if (!disposed) { useGrid.getState().clearExited(pane.id); sig({ kind: 'spawn' }); void window.term.invoke('pty:create', { id: pane.id, command: pane.command, args: pane.args, cwd: pane.cwd, env: pane.env, cols: term.cols, rows: term.rows, origin: pane.origin ?? 'user', projectRoot: pane.projectRoot, name: pane.name, parentId: pane.parentId, role: pane.role }) } }, delayMs)
         } else {
           term.writeln(`\r\n\x1b[31m[processo terminou code=${code}${reason ? ' ' + reason : ''}]\x1b[0m`)
         }
@@ -134,6 +134,7 @@ export function TerminalPane({ pane }: { pane: PaneConfig }) {
           env: pane.env, cols: term.cols, rows: term.rows,
           origin: pane.origin ?? 'user', projectRoot: pane.projectRoot,
           name: pane.name, parentId: pane.parentId,
+          role: pane.role,
         })
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e)

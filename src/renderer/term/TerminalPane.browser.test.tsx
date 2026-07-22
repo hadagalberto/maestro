@@ -1,5 +1,6 @@
 import { render } from 'vitest-browser-react'
 import { expect, test, vi, beforeEach } from 'vitest'
+import type { Mock } from 'vitest'
 
 // Headless chromium tem WebGL2, então o WebglAddon renderiza num <canvas>
 // (sem nós de texto no DOM) e getByText não acha nada. Forçamos o DOM
@@ -14,9 +15,12 @@ vi.mock('@xterm/addon-webgl', () => ({
 
 import { TerminalPane } from './TerminalPane'
 
+let invoke: Mock
+
 beforeEach(() => {
+  invoke = vi.fn().mockResolvedValue(undefined)
   ;(window as unknown as { term: unknown }).term = {
-    invoke: vi.fn().mockResolvedValue(undefined),
+    invoke,
     onPtyData: (_id: string, cb: (p: { data: string }) => void) => {
       ;(window as unknown as { __emit: (d: string) => void }).__emit = (d) => cb({ data: d })
       return () => {}
@@ -30,4 +34,28 @@ test('escreve output do PTY no buffer do xterm', async () => {
   await vi.waitFor(() => expect((window as unknown as { __emit?: unknown }).__emit).toBeTypeOf('function'))
   ;(window as unknown as { __emit: (d: string) => void }).__emit('READY\r\n')
   await expect.element(screen.getByText('READY')).toBeVisible()
+})
+
+// F3 §4.15 — único call site do renderer; sem role o AgentTree/Queen ficam inertes
+test('pty:create repassa role do pane (spawn inicial)', async () => {
+  await render(
+    <TerminalPane
+      pane={{ id: 'p-orch', name: 'Orch', command: 'claude', cwd: '/tmp', role: 'orchestrator' }}
+    />,
+  )
+  await vi.waitFor(() => {
+    const create = invoke.mock.calls.find((c) => c[0] === 'pty:create')
+    expect(create).toBeTruthy()
+    expect(create![1]).toMatchObject({ id: 'p-orch', role: 'orchestrator' })
+  })
+})
+
+test('pty:create omite role quando pane não tem (retrocompat)', async () => {
+  await render(<TerminalPane pane={{ id: 'p-plain', name: 'Shell', command: 'bash', cwd: '/tmp' }} />)
+  await vi.waitFor(() => {
+    const create = invoke.mock.calls.find((c) => c[0] === 'pty:create')
+    expect(create).toBeTruthy()
+    expect(create![1]).toMatchObject({ id: 'p-plain' })
+    expect((create![1] as { role?: string }).role).toBeUndefined()
+  })
 })
