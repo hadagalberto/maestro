@@ -62,6 +62,17 @@ const api = {
     ipcRenderer.on('telemetry:changed', h)
     return () => ipcRenderer.removeListener('telemetry:changed', h)
   },
+  // F8 §4.4 — push raw (sem payload), mesmo pattern de onPinsChanged.
+  onRecipesChanged(cb: () => void): () => void {
+    const h = () => cb()
+    ipcRenderer.on('recipes:changed', h)
+    return () => ipcRenderer.removeListener('recipes:changed', h)
+  },
+  onCronChanged(cb: () => void): () => void {
+    const h = () => cb()
+    ipcRenderer.on('cron:changed', h)
+    return () => ipcRenderer.removeListener('cron:changed', h)
+  },
 }
 
 contextBridge.exposeInMainWorld('term', api)

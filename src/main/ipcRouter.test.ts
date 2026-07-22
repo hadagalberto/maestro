@@ -117,6 +117,20 @@ function makeDeps(opts?: {
       refresh: opts?.catalog?.refresh ?? vi.fn(async () => ({ ok: true, stale: false })),
     },
     telemetry: { paneOpened: vi.fn(), paneClosed: vi.fn(), paneRemoved: vi.fn(), get: vi.fn(() => ({})) },
+    recipes: {
+      list: vi.fn(() => []),
+      save: vi.fn(() => ({ id: 'r1' })),
+      delete: vi.fn(() => true),
+    },
+    cron: {
+      list: vi.fn(() => []),
+      create: vi.fn(() => ({ id: 'j1' })),
+      delete: vi.fn(() => true),
+      setEnabled: vi.fn(() => ({ id: 'j1', enabled: false })),
+      fire: vi.fn(async () => ({ at: 1, ok: true })),
+    },
+    emitRecipesChanged: vi.fn(),
+    emitCronChanged: vi.fn(),
   } as unknown as RouterDeps
   return { deps, kill, spawn, open, close, del, emitMissionsChanged, mcpAugment, skillsAugment, emitSkillsChanged, missions, worktrees }
 }
@@ -541,5 +555,49 @@ describe('ipcRouter mission:* / tasks:list', () => {
     const { deps } = makeDeps({ root: null })
     registerIpc(deps)
     expect(await invoke('tasks:list', {})).toEqual([])
+  })
+})
+
+describe('ipcRouter recipes:* / cron:* (F8 §4.10)', () => {
+  it('recipes:save chama o store, emite recipes:changed e devolve a lista', async () => {
+    const { deps } = makeDeps()
+    registerIpc(deps)
+    const r = await invoke('recipes:save', { recipe: { name: 'X', mode: 'free', roster: [{ role: 'executor' }], intake: [], gates: [] } })
+    expect(deps.recipes.save).toHaveBeenCalled()
+    expect(deps.emitRecipesChanged).toHaveBeenCalled()
+    expect(r).toEqual([])
+  })
+
+  it('recipes:delete chama o store e emite recipes:changed', async () => {
+    const { deps } = makeDeps()
+    registerIpc(deps)
+    await invoke('recipes:delete', { id: 'r1' })
+    expect(deps.recipes.delete).toHaveBeenCalledWith('r1')
+    expect(deps.emitRecipesChanged).toHaveBeenCalled()
+  })
+
+  it('cron:create chama o service e emite cron:changed', async () => {
+    const { deps } = makeDeps()
+    registerIpc(deps)
+    await invoke('cron:create', { name: 'x', schedule: '0 7 * * *', action: { kind: 'recipe', recipeId: 'r1' } })
+    expect(deps.cron.create).toHaveBeenCalled()
+    expect(deps.emitCronChanged).toHaveBeenCalled()
+  })
+
+  it('cron:setEnabled chama o service e emite cron:changed', async () => {
+    const { deps } = makeDeps()
+    registerIpc(deps)
+    await invoke('cron:setEnabled', { id: 'j1', enabled: false })
+    expect(deps.cron.setEnabled).toHaveBeenCalledWith('j1', false)
+    expect(deps.emitCronChanged).toHaveBeenCalled()
+  })
+
+  it('cron:runNow delega ao service.fire e NÃO emite (fire já emite via onChanged interno)', async () => {
+    const { deps } = makeDeps()
+    registerIpc(deps)
+    const r = await invoke('cron:runNow', { id: 'j1' })
+    expect(deps.cron.fire).toHaveBeenCalledWith('j1')
+    expect(r).toEqual({ at: 1, ok: true })
+    expect(deps.emitCronChanged).not.toHaveBeenCalled()
   })
 })

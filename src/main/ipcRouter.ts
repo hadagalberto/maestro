@@ -24,6 +24,8 @@ import type { WakeWriter } from './queen/wake'
 import type { BriefingInjector } from './queen/briefing'
 import type { SkillInfo, SkillCli, CatalogSearchResult } from '@shared/skills'
 import type { TelemetrySnapshot } from '@shared/telemetry'
+import type { RecipesStore } from './recipes/recipesStore'
+import type { CronService } from './cron/cronService'
 
 export interface RouterDeps {
   config: ConfigStore
@@ -71,6 +73,11 @@ export interface RouterDeps {
   // paneClosed = processo saiu (onExit, pode reabrir via auto-restart); paneRemoved =
   // usuário tirou o pane do grid (pty:kill) — eventos semanticamente distintos (§4.14).
   telemetry: { paneOpened: (p: { id: string; command: string; cwd: string }) => void; paneClosed: (id: string) => void; paneRemoved: (id: string) => void; get: () => TelemetrySnapshot }
+  // --- F8 (receitas + cron) ---
+  recipes: RecipesStore
+  cron: CronService
+  emitRecipesChanged: () => void
+  emitCronChanged: () => void
 }
 
 type Handler<C extends IpcChannel> = (args: IpcRequest[C]['args'], e: IpcMainInvokeEvent) => IpcRequest[C]['result'] | Promise<IpcRequest[C]['result']>
@@ -304,6 +311,16 @@ export function registerIpc(deps: RouterDeps): void {
 
   // F7 §4.12 — hidratação inicial do renderer (atualizações ao vivo via 'telemetry:changed').
   handle('telemetry:get', () => deps.telemetry.get())
+
+  // F8 §4.10 — receitas + cron (handlers sempre devolvem a lista atualizada, pattern pins:*).
+  handle('recipes:list', () => deps.recipes.list())
+  handle('recipes:save', (a) => { deps.recipes.save(a.recipe); deps.emitRecipesChanged(); return deps.recipes.list() })
+  handle('recipes:delete', (a) => { deps.recipes.delete(a.id); deps.emitRecipesChanged(); return deps.recipes.list() })
+  handle('cron:list', () => deps.cron.list())
+  handle('cron:create', (a) => { deps.cron.create(a); deps.emitCronChanged(); return deps.cron.list() })
+  handle('cron:delete', (a) => { deps.cron.delete(a.id); deps.emitCronChanged(); return deps.cron.list() })
+  handle('cron:setEnabled', (a) => { deps.cron.setEnabled(a.id, a.enabled); deps.emitCronChanged(); return deps.cron.list() })
+  handle('cron:runNow', (a) => deps.cron.fire(a.id))
 }
 
 export function makeSenderGuard(devUrl: string, isPackaged: boolean) {
