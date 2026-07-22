@@ -61,6 +61,9 @@ export const ROLE_TOOL_MATRIX: Readonly<Record<string, readonly AgentRole[]>> = 
   write_terminal: ORCH_ONLY,
   start_discussion: ORCH_ONLY,
   task_create: ORCH_ONLY,
+  // missões (F2) — lifecycle é coordenação; tools futuras declaram linha ao nascer
+  mission_create: ORCH_ONLY,
+  mission_set_status: ORCH_ONLY,
 
   // mutações leves — sem scout
   create_pin: NO_SCOUT,

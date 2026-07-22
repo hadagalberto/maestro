@@ -9,7 +9,7 @@ describe('toolsForRole', () => {
     expect(toolsForRole(undefined)).toBeNull()
   })
 
-  it('orchestrator tem spawn/kill/write e task_create', () => {
+  it('orchestrator tem spawn/kill/write, task_create e mission_*', () => {
     const t = toolsForRole('orchestrator')!
     expect(t.has('spawn_terminal')).toBe(true)
     expect(t.has('spawn_sub_agent')).toBe(true)
@@ -17,15 +17,19 @@ describe('toolsForRole', () => {
     expect(t.has('write_terminal')).toBe(true)
     expect(t.has('start_discussion')).toBe(true)
     expect(t.has('task_create')).toBe(true)
+    expect(t.has('mission_create')).toBe(true)
+    expect(t.has('mission_set_status')).toBe(true)
     expect(t.has('list_terminals')).toBe(true)
   })
 
-  it('executor NÃO tem spawn/kill/write/task_create; TEM task_update e pins leves', () => {
+  it('executor NÃO tem spawn/kill/write/task_create/mission_*; TEM task_update e pins leves', () => {
     const t = toolsForRole('executor')!
     expect(t.has('spawn_terminal')).toBe(false)
     expect(t.has('kill_terminal')).toBe(false)
     expect(t.has('write_terminal')).toBe(false)
     expect(t.has('task_create')).toBe(false)
+    expect(t.has('mission_create')).toBe(false)
+    expect(t.has('mission_set_status')).toBe(false)
     expect(t.has('task_update')).toBe(true)
     expect(t.has('create_pin')).toBe(true)
     expect(t.has('update_pin')).toBe(true)
@@ -77,6 +81,8 @@ describe('toolsForRole', () => {
       task_create: { orchestrator: true, executor: false, scout: false, reviewer: false },
       task_update: { orchestrator: true, executor: true, scout: false, reviewer: true },
       task_list: { orchestrator: true, executor: true, scout: true, reviewer: true },
+      mission_create: { orchestrator: true, executor: false, scout: false, reviewer: false },
+      mission_set_status: { orchestrator: true, executor: false, scout: false, reviewer: false },
     }
     for (const [tool, expected] of Object.entries(sample)) {
       for (const role of roles) {

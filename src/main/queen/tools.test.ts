@@ -271,7 +271,7 @@ describe('registerQueenTools', () => {
     expect(handlers['task_create']).toBeTypeOf('function')
   })
 
-  it('orchestrator registra spawn_terminal; executor não', () => {
+  it('orchestrator registra spawn_terminal e mission_*; executor não', () => {
     const roleOf = vi.fn((id: string) => (id === 'orch' ? 'orchestrator' as const : 'executor' as const))
     const hasTerminal = vi.fn(() => true)
 
@@ -280,7 +280,11 @@ describe('registerQueenTools', () => {
     expect(orch['spawn_sub_agent']).toBeTypeOf('function')
     expect(orch['write_terminal']).toBeTypeOf('function')
     expect(orch['task_create']).toBeTypeOf('function')
+    expect(orch['mission_create']).toBeTypeOf('function')
+    expect(orch['mission_set_status']).toBeTypeOf('function')
     expect(orch['list_terminals']).toBeTypeOf('function')
+    // com role ativo, orchestrator recebe o toolset completo da matriz (= todas as 29 tools)
+    expect(Object.keys(orch).length).toBe(29)
 
     const exec = registerQueenTools(new McpServer({ name: 't', version: '1' }), deps({ roleOf, hasTerminal }), 'exec')
     expect(exec['spawn_terminal']).toBeUndefined()
@@ -288,6 +292,8 @@ describe('registerQueenTools', () => {
     expect(exec['kill_terminal']).toBeUndefined()
     expect(exec['write_terminal']).toBeUndefined()
     expect(exec['task_create']).toBeUndefined()
+    expect(exec['mission_create']).toBeUndefined()
+    expect(exec['mission_set_status']).toBeUndefined()
     expect(exec['list_terminals']).toBeTypeOf('function')
     expect(exec['task_update']).toBeTypeOf('function')
     expect(exec['task_list']).toBeTypeOf('function')
