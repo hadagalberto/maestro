@@ -3,6 +3,7 @@ import type { PaneConfig } from '@shared/types'
 import { useGrid } from '../store/gridStore'
 import { useTelemetry } from '../store/telemetryStore'
 import { TelemetryBadge } from '../ui/TelemetryBadge'
+import { RoleBadge } from '../ui/RoleBadge'
 import { TerminalPane } from '../term/TerminalPane'
 import { HibernatedPane } from './HibernatedPane'
 import { statusColor, statusLabel, type PaneStatus } from '../state/paneLifecycle'
@@ -27,6 +28,8 @@ export function PaneFrame({ pane, hidden }: { pane: PaneConfig; hidden: boolean 
   const toggleMaximize = useGrid((s) => s.toggleMaximize)
   const setHibernated = useGrid((s) => s.setHibernated)
   const telemetry = useTelemetry((s) => s.byPane[pane.id]) ?? null
+  // ordinal de exibição (1-based) — rótulo curto e estável de relance, no molde do cockpit
+  const ordinal = useGrid((s) => s.panes.findIndex((p) => p.id === pane.id) + 1)
   const [dragOver, setDragOver] = useState(false)
 
   const st: PaneStatus = status
@@ -50,7 +53,17 @@ export function PaneFrame({ pane, hidden }: { pane: PaneConfig; hidden: boolean 
         className="flex h-6 shrink-0 cursor-move select-none items-center gap-1.5 bg-zinc-900 px-2 text-xs"
       >
         <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: statusColor(st) }} title={dotTitle} />
+        <RoleBadge role={pane.role} />
         <span className="flex-1 truncate text-zinc-300">{pane.name}</span>
+        {ordinal > 0 && (
+          <span
+            className="shrink-0 rounded-sm bg-zinc-800/70 px-1 text-[10px] text-zinc-500"
+            title={`pane ${ordinal} · id ${pane.id}`}
+            data-testid={`pane-ordinal-${pane.id}`}
+          >
+            pane-{ordinal}
+          </span>
+        )}
         <TelemetryBadge t={telemetry} />
         <button
           onClick={(e) => { e.stopPropagation(); toggleMaximize(pane.id) }}

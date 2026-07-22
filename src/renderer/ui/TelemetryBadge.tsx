@@ -16,31 +16,75 @@ export function fmtCost(usd: number): string {
   return `$${usd.toFixed(2)}`
 }
 
+/** Chip de métrica do header do pane — um número por chip, com tooltip próprio. */
+function Chip({ label, title, tone, dot, testId }: {
+  label: string
+  title: string
+  tone?: string
+  dot?: string
+  testId: string
+}) {
+  return (
+    <span
+      title={title}
+      data-testid={testId}
+      className={`flex shrink-0 items-center gap-1 rounded-sm bg-zinc-800/70 px-1 text-[10px] tabular-nums ${tone ?? 'text-zinc-400'}`}
+    >
+      {dot && <span className="h-1 w-1 shrink-0 rounded-full" style={{ background: dot }} />}
+      {label}
+    </span>
+  )
+}
+
+/**
+ * Telemetria do pane em chips separados — custo · entrada · saída · cache lido (R)
+ * · cache escrito (W). Cada número isolado e com tooltip próprio: o header fica
+ * legível de relance, sem esconder as métricas num texto corrido.
+ */
 export function TelemetryBadge({ t }: { t: PaneTelemetry | null }) {
   if (!t || t.source === 'none') return null
 
   if (t.source === 'estimate') {
     return (
-      <span className="shrink-0 truncate text-[10px] text-zinc-500" title="estimativa aproximada por bytes de output do PTY (~4 bytes/token) — nenhum session file identificado">
-        ~{fmtTokens(t.tokensOut)} out
-      </span>
+      <Chip
+        testId="tele-estimate"
+        label={`~${fmtTokens(t.tokensOut)}`}
+        title="estimativa aproximada por bytes de output do PTY (~4 bytes/token) — nenhum session file identificado"
+      />
     )
   }
 
   // 'claude' | 'codex'
-  const totalIn = t.tokensIn + t.cacheRead + t.cacheWrite
-  const cost = t.costUsd != null ? `${fmtCost(t.costUsd)}${t.costIncomplete ? '~' : ''}` : null
-  const title = [
-    t.model ? `modelo: ${t.model}` : null,
-    `cache read: ${fmtTokens(t.cacheRead)} · cache write: ${fmtTokens(t.cacheWrite)}`,
-    t.sessionFile ? `arquivo: ${t.sessionFile}` : null,
+  const costLabel = t.costUsd != null ? `${fmtCost(t.costUsd)}${t.costIncomplete ? '~' : ''}` : null
+  const costTitle = [
     'custo estimado equivalente API — não é cobrança real (planos Max/Plus não pagam por token)',
     t.costIncomplete ? 'parte dos tokens veio de um modelo fora da tabela de preços — custo parcial' : null,
   ].filter(Boolean).join('\n')
+  const ctx = [
+    t.model ? `modelo: ${t.model}` : null,
+    t.sessionFile ? `arquivo: ${t.sessionFile}` : null,
+  ].filter(Boolean).join('\n')
 
   return (
-    <span className="shrink-0 truncate text-[10px] text-zinc-500" title={title}>
-      {cost ? `${cost} · ` : ''}{fmtTokens(totalIn)} in · {fmtTokens(t.tokensOut)} out
-    </span>
+    <>
+      {costLabel && <Chip testId="tele-cost" label={costLabel} title={costTitle} tone="text-amber-300/90" />}
+      <Chip
+        testId="tele-in"
+        label={fmtTokens(t.tokensIn)}
+        title={`entrada não-cacheada: ${t.tokensIn.toLocaleString('pt-BR')} tokens${ctx ? `\n${ctx}` : ''}`}
+      />
+      <Chip
+        testId="tele-out"
+        label={fmtTokens(t.tokensOut)}
+        title={`saída: ${t.tokensOut.toLocaleString('pt-BR')} tokens`}
+        dot="#3fb950"
+      />
+      {t.cacheRead > 0 && (
+        <Chip testId="tele-r" label={`R${fmtTokens(t.cacheRead)}`} title={`cache lido: ${t.cacheRead.toLocaleString('pt-BR')} tokens`} />
+      )}
+      {t.cacheWrite > 0 && (
+        <Chip testId="tele-w" label={`W${fmtTokens(t.cacheWrite)}`} title={`cache escrito: ${t.cacheWrite.toLocaleString('pt-BR')} tokens`} />
+      )}
+    </>
   )
 }

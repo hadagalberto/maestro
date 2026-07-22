@@ -29,32 +29,40 @@ describe('fmtCost', () => {
 })
 
 describe('TelemetryBadge', () => {
-  test('formato claude com custo: $0.14 · 132k in · 12k out', async () => {
+  test('claude: chips separados de custo, entrada, saida, R e W', async () => {
     const screen = await render(<TelemetryBadge t={t({ source: 'claude', tokensIn: 130_000, cacheRead: 2_000, cacheWrite: 400, tokensOut: 12_000, costUsd: 0.14 })} />)
-    await expect.element(screen.getByText('$0.14 · 132k in · 12k out')).toBeVisible()
+    await expect.element(screen.getByTestId('tele-cost')).toHaveTextContent('$0.14')
+    await expect.element(screen.getByTestId('tele-in')).toHaveTextContent('130k')
+    await expect.element(screen.getByTestId('tele-out')).toHaveTextContent('12k')
+    await expect.element(screen.getByTestId('tele-r')).toHaveTextContent('R2k')
+    await expect.element(screen.getByTestId('tele-w')).toHaveTextContent('W400')
   })
 
-  test('estimate: ~2k out', async () => {
+  test('estimate: chip unico ~2k', async () => {
     const screen = await render(<TelemetryBadge t={t({ source: 'estimate', tokensOut: 2_000 })} />)
-    await expect.element(screen.getByText('~2k out')).toBeVisible()
+    await expect.element(screen.getByTestId('tele-estimate')).toHaveTextContent('~2k')
   })
 
-  test('custo null → mostra só tokens (sem $)', async () => {
+  test('custo null -> sem chip de custo; cache zerado -> sem R/W', async () => {
     const screen = await render(<TelemetryBadge t={t({ source: 'codex', tokensIn: 21_000, tokensOut: 53, costUsd: null })} />)
-    await expect.element(screen.getByText('21k in · 53 out')).toBeVisible()
+    await expect.element(screen.getByTestId('tele-in')).toHaveTextContent('21k')
+    await expect.element(screen.getByTestId('tele-out')).toHaveTextContent('53')
+    expect(screen.container.querySelector('[data-testid="tele-cost"]')).toBeNull()
+    expect(screen.container.querySelector('[data-testid="tele-r"]')).toBeNull()
+    expect(screen.container.querySelector('[data-testid="tele-w"]')).toBeNull()
   })
 
-  test('costIncomplete → sufixo ~ no $', async () => {
+  test('costIncomplete -> sufixo ~ no chip de custo', async () => {
     const screen = await render(<TelemetryBadge t={t({ source: 'claude', tokensIn: 100, tokensOut: 20, costUsd: 0.05, costIncomplete: true })} />)
-    await expect.element(screen.getByText('$0.05~ · 100 in · 20 out')).toBeVisible()
+    await expect.element(screen.getByTestId('tele-cost')).toHaveTextContent('$0.05~')
   })
 
-  test('null → não renderiza nada', async () => {
+  test('null -> nao renderiza nada', async () => {
     const screen = await render(<TelemetryBadge t={null} />)
     expect(screen.container.textContent).toBe('')
   })
 
-  test("source 'none' → não renderiza nada", async () => {
+  test("source 'none' -> nao renderiza nada", async () => {
     const screen = await render(<TelemetryBadge t={t({ source: 'none' })} />)
     expect(screen.container.textContent).toBe('')
   })
