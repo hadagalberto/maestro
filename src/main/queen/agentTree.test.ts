@@ -80,4 +80,38 @@ describe('AgentTree', () => {
     expect(last[0].id).toBe('n10')     // os 10 mais antigos ficam de fora
     expect(last.at(-1)!.id).toBe('n509')
   })
+
+  // F3 §4.6 — registro de role (fonte do tri-estado da Queen em 4.7)
+  it('open grava role no nó', () => {
+    const t = new AgentTree(() => 1)
+    t.open({ id: 'orch', name: 'orch', command: 'claude', role: 'orchestrator' })
+    expect(t.get('orch')).toMatchObject({ id: 'orch', role: 'orchestrator', status: 'running' })
+  })
+  it('roleOf devolve role do nó vivo; sem role → undefined', () => {
+    const t = new AgentTree(() => 1)
+    t.open({ id: 'with', name: 'with', command: 'x', role: 'scout' })
+    t.open({ id: 'bare', name: 'bare', command: 'x' })
+    expect(t.roleOf('with')).toBe('scout')
+    expect(t.roleOf('bare')).toBeUndefined()
+  })
+  it('roleOf em nó ausente → undefined; get distingue ausência do tri-estado', () => {
+    const t = new AgentTree(() => 1)
+    t.open({ id: 'vivo', name: 'vivo', command: 'x' }) // vivo sem role
+    expect(t.roleOf('vivo')).toBeUndefined()
+    expect(t.get('vivo')).toBeDefined()                 // vivo sem role: roleOf undefined + get presente
+    expect(t.roleOf('ghost')).toBeUndefined()
+    expect(t.get('ghost')).toBeUndefined()              // ausente: roleOf undefined + get ausente
+  })
+  it('persist: open com role flusheia o campo', () => {
+    const p = fakePersist()
+    const t = new AgentTree(() => 1, p)
+    t.open({ id: 'r', name: 'r', command: 'x', role: 'reviewer' })
+    expect((p.saveAgents.mock.calls.at(-1)![0] as AgentNode[])[0]).toMatchObject({ id: 'r', role: 'reviewer' })
+  })
+  it('persist: load preserva role (running→exited mantém role)', () => {
+    const p = fakePersist([node('a', { status: 'running', role: 'executor' })])
+    const t = new AgentTree(() => 1, p)
+    expect(t.get('a')).toMatchObject({ status: 'exited', role: 'executor' })
+    expect(t.roleOf('a')).toBe('executor')
+  })
 })

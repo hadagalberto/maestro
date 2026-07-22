@@ -1,7 +1,17 @@
+import type { AgentRole } from '@shared/types'
 import type { QueenPersist } from './queenStore'
 
 export type AgentStatus = 'running' | 'exited'
-export interface AgentNode { id: string; name: string; command: string; parentId?: string; status: AgentStatus; exitCode?: number; createdAt: number }
+export interface AgentNode {
+  id: string
+  name: string
+  command: string
+  parentId?: string
+  role?: AgentRole
+  status: AgentStatus
+  exitCode?: number
+  createdAt: number
+}
 export interface AgentTreeNode extends AgentNode { children: AgentTreeNode[] }
 export type AwaitResult = { exitCode: number } | 'timeout' | 'gone'
 
@@ -16,8 +26,16 @@ export class AgentTree {
     }
   }
 
-  open(n: { id: string; name: string; command: string; parentId?: string }): void {
-    this.nodes.set(n.id, { id: n.id, name: n.name, command: n.command, parentId: n.parentId, status: 'running', createdAt: this.now() })
+  open(n: { id: string; name: string; command: string; parentId?: string; role?: AgentRole }): void {
+    this.nodes.set(n.id, {
+      id: n.id,
+      name: n.name,
+      command: n.command,
+      parentId: n.parentId,
+      role: n.role,
+      status: 'running',
+      createdAt: this.now(),
+    })
     this.flush()
   }
 
@@ -44,6 +62,9 @@ export class AgentTree {
   }
 
   get(id: string): AgentNode | undefined { return this.nodes.get(id) }
+
+  /** Role do nó vivo. `undefined` = sem role (sem filtro). NÃO distingue nó ausente — use `get(id)`. */
+  roleOf(id: string): AgentRole | undefined { return this.nodes.get(id)?.role }
 
   tree(): AgentTreeNode[] {
     const ids = new Set(this.nodes.keys())
