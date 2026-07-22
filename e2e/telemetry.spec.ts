@@ -24,8 +24,8 @@ test('shell: badge de estimativa (~N out) aparece sem depender de CLI de IA', as
   await expect(win.locator('.xterm-rows')).toContainText('TELEMETRYOK', { timeout: 20_000 })
 
   // cliKind 'other' (shell) → source 'estimate' desde o 1º poll (2s) — sem grace.
-  // AgentTreeView (sidebar) é o mount point de fallback v1 (§4.17).
-  await expect(win.getByText(/~\d+(\.\d)?[kM]? out/)).toBeVisible({ timeout: 10_000 })
+  // TelemetryBadge é montado 2x (PaneFrame + AgentTreeView) — .first() evita strict mode violation.
+  await expect(win.getByText(/~\d+(\.\d)?[kM]? out/).first()).toBeVisible({ timeout: 10_000 })
 
   await app.close()
 })
