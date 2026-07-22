@@ -42,6 +42,11 @@ import { RegistryClient, DEFAULT_REGISTRY_URL } from './catalog/registryClient'
 import { CatalogStore } from './catalog/catalogStore'
 import type { SkillCli, SkillInfo, CatalogSearchResult } from '@shared/skills'
 import { TelemetryService } from './telemetry/telemetryService'
+import { RecipesStore } from './recipes/recipesStore'
+import { CronStore } from './cron/cronStore'
+import { NodeCronDriver } from './cron/cronDriver'
+import { CronService } from './cron/cronService'
+import { MissionRunner } from './missions/missionRunner'
 
 const DEV_URL = process.env['ELECTRON_RENDERER_URL'] ?? 'http://localhost:5173'
 const scrollbackStore = new ScrollbackStore(join(app.getPath('userData'), 'scrollback'))
@@ -80,6 +85,8 @@ const emitMemoryChanged = () => { if (win && !win.webContents.isDestroyed()) win
 const emitMissionsChanged = () => { if (win && !win.webContents.isDestroyed()) win.webContents.send('missions:changed') }
 const emitHandoffsChanged = () => { if (win && !win.webContents.isDestroyed()) win.webContents.send('handoffs:changed') }
 const emitSkillsChanged = () => { if (win && !win.webContents.isDestroyed()) win.webContents.send('skills:changed') }
+const emitRecipesChanged = () => { if (win && !win.webContents.isDestroyed()) win.webContents.send('recipes:changed') }
+const emitCronChanged = () => { if (win && !win.webContents.isDestroyed()) win.webContents.send('cron:changed') }
 
 // F7 — telemetria de custo/tokens por pane (poll único de 2s; feature-flag settings.telemetry).
 const telemetry = new TelemetryService({
@@ -212,6 +219,31 @@ ptyHost.onExit = (id, code) => {
 const bridge = new RendererBridge(() => win?.webContents ?? null)
 // SquadRuntime depende do bridge (kill do worker) — construído após ele.
 const squad = new SquadRuntime({ kill: async (id) => { try { await bridge.request('terminals.kill', { id }) } catch { /* pane já fechado */ } } })
+// F8 — receitas + cron. MissionRunner depende do bridge/briefing (spawn+injeção de
+// briefing sem intervenção do renderer) — construído após ambos.
+const recipes = new RecipesStore()
+const cronStore = new CronStore()
+const missionRunner = new MissionRunner({
+  missions,
+  worktrees,
+  currentProject: () => config.get().currentProject,
+  effectiveEntries: () => project.effectiveEntries(),
+  bridge,
+  briefing,
+})
+const cronService = new CronService({
+  store: cronStore,
+  driver: new NodeCronDriver(),
+  recipes,
+  startMission: (input) => missionRunner.start(input),
+  missionStatus: (root, id) => missions.get(root, id)?.status ?? null,
+  currentProject: () => config.get().currentProject,
+  isTrusted: (root) => isTrusted(root, config.get().trust),
+  // SEMPRE mostra (não usa o gate de foco/toggle do maybeNotify — falha de automação
+  // precisa ser visível mesmo com a janela em foco ou notificações de tarefa desligadas).
+  notifyFailure: (title, body) => { new Notification({ title, body }).show() },
+  onChanged: emitCronChanged,
+})
 let queen: QueenHandle | null = null
 let mcpConfigPath: string | null = null
 let enforcerPaths: { settingsPath: string; hookPath: string } | null = null
@@ -344,6 +376,11 @@ app.whenReady().then(async () => {
     onHandoffsChanged: emitHandoffsChanged,
     // --- F5 ---
     catalog: { search: mcpCatalogSearch, install: installFromRegistry },
+    // --- F8 ---
+    recipes,
+    cron: cronService,
+    onRecipesChanged: emitRecipesChanged,
+    onCronChanged: emitCronChanged,
   }, new QueenAuth(config.getOrCreateQueenToken()), { port: config.get().settings.queenPort })
   // publish url+token for agents/users (the panel references this file)
   try {
@@ -407,17 +444,23 @@ app.whenReady().then(async () => {
       paneRemoved: (id) => telemetry.paneRemoved(id),
       get: () => telemetry.snapshot(),
     },
+    // --- F8 ---
+    recipes,
+    cron: cronService,
+    emitRecipesChanged,
+    emitCronChanged,
   })
   Menu.setApplicationMenu(null)
   createWindow()
   openProjectFromArgs(process.argv, process.cwd())
   setupAutoUpdate()
   telemetry.start()
+  cronService.start() // reagenda jobs persistidos (jobs perdidos com o app fechado não disparam retroativamente)
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow() })
 })
 
 app.on('before-quit', () => {
-  squad.dispose(); briefing.dispose(); wake.dispose(); telemetry.stop()
+  squad.dispose(); briefing.dispose(); wake.dispose(); telemetry.stop(); cronService.stop()
   ptyHost.dispose(); project.stop(); discussion.abortAll(); void queen?.close()
   try { rmSync(join(app.getPath('userData'), 'queen.json'), { force: true }) } catch { /* ignore */ }
   try { rmSync(join(app.getPath('userData'), 'mcp-maestro.json'), { force: true }) } catch { /* ignore */ }
