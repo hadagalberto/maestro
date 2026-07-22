@@ -201,7 +201,8 @@ app.whenReady().then(async () => {
       return { command: e.command, args: [...(e.args ?? []), ...e.discuss.argsTemplate], stdin }
     },
     notifyTask: maybeNotify,
-    mcpAugment: (command, cwd) => applyMcp(command, cwd, queen ? { url: queen.url, token: queen.token } : null, mcpConfigPath),
+    mcpAugment: (command, cwd, terminalId) =>
+      applyMcp(command, cwd, queen ? { url: queen.url, token: queen.token } : null, mcpConfigPath, terminalId),
   })
   Menu.setApplicationMenu(null)
   createWindow()

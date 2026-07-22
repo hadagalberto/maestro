@@ -1,4 +1,4 @@
-import type { AppConfig, PaneConfig, Profile, ConfigProblem, ProfileEntry, ConfigPatch } from './types'
+import type { AppConfig, PaneConfig, Profile, ConfigProblem, ProfileEntry, ConfigPatch, AgentRole } from './types'
 import type { Discussion, DiscussionEvent, TemplateKind } from './discussion/types'
 import type { QueenInfo } from './queen'
 import type { GitStatus, GitResult, PrResult } from './git'
@@ -17,7 +17,7 @@ export interface ProjectState {
 }
 
 export interface IpcRequest {
-  'pty:create': { args: { id: string; command: string; args?: string[]; cwd: string; env?: Record<string,string>; cols: number; rows: number; origin?: 'user'|'project'; projectRoot?: string; name?: string; parentId?: string }; result: void }
+  'pty:create': { args: { id: string; command: string; args?: string[]; cwd: string; env?: Record<string,string>; cols: number; rows: number; origin?: 'user'|'project'; projectRoot?: string; name?: string; parentId?: string; role?: AgentRole }; result: void }
   'pty:write':  { args: { id: string; data: string }; result: void }
   'pty:resize': { args: { id: string; cols: number; rows: number }; result: void }
   'pty:kill':   { args: { id: string; keepScrollback?: boolean }; result: void }

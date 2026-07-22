@@ -40,7 +40,8 @@ export interface RouterDeps {
   currentProjectRoot: () => string | null
   suggestProfile: () => { command: string; args: string[]; stdin?: boolean } | null   // AI cmd+args for commit suggestion
   notifyTask: (title: string, body: string) => void                  // OS notification (gated in main)
-  mcpAugment: (command: string, cwd: string) => { args: string[]; env: Record<string, string> }  // auto-conecta CLI na Queen
+  // terminalId: repassado a applyMcp p/ anexar ?tid= nas URLs de codex/opencode (F3 §4.9/4.10)
+  mcpAugment: (command: string, cwd: string, terminalId: string) => { args: string[]; env: Record<string, string> }
 }
 
 type Handler<C extends IpcChannel> = (args: IpcRequest[C]['args'], e: IpcMainInvokeEvent) => IpcRequest[C]['result'] | Promise<IpcRequest[C]['result']>
@@ -63,12 +64,12 @@ export function registerIpc(deps: RouterDeps): void {
         err.code = TRUST_REQUIRED; err.projectRoot = canonical(root); throw err
       }
     }
-    const aug = deps.mcpAugment(a.command, a.cwd)
+    const aug = deps.mcpAugment(a.command, a.cwd, a.id)
     const spawn = aug.args.length || Object.keys(aug.env).length
       ? { ...a, args: [...(a.args ?? []), ...aug.args], env: { ...a.env, ...aug.env } }
       : a
     deps.ptyHost.spawn(spawn)
-    deps.agentTree.open({ id: a.id, name: a.name ?? a.command, command: a.command, parentId: a.parentId })
+    deps.agentTree.open({ id: a.id, name: a.name ?? a.command, command: a.command, parentId: a.parentId, role: a.role })
   })
   handle('pty:write', (a) => { deps.ptyHost.write(a.id, a.data) })
   handle('pty:resize', (a) => { deps.ptyHost.resize(a.id, a.cols, a.rows) })

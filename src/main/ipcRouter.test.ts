@@ -42,17 +42,26 @@ type WtMocks = {
 function makeDeps(opts?: {
   root?: string | null
   worktrees?: Partial<WtMocks>
+  mcpAugment?: ReturnType<typeof vi.fn>
 }): {
   deps: RouterDeps
   kill: ReturnType<typeof vi.fn>
+  spawn: ReturnType<typeof vi.fn>
+  open: ReturnType<typeof vi.fn>
+  close: ReturnType<typeof vi.fn>
   del: ReturnType<typeof vi.fn>
   emitMissionsChanged: ReturnType<typeof vi.fn>
+  mcpAugment: ReturnType<typeof vi.fn>
   missions: MissionStore
   worktrees: WtMocks
 } {
   const kill = vi.fn()
+  const spawn = vi.fn()
+  const open = vi.fn()
+  const close = vi.fn()
   const del = vi.fn()
   const emitMissionsChanged = vi.fn()
+  const mcpAugment = opts?.mcpAugment ?? vi.fn(() => ({ args: [], env: {} }))
   const missions = new MissionStore()
   const worktrees: WtMocks = {
     add: vi.fn(async () => ({ ok: true as const, path: '/wt/path', branch: 'maestro/x-abcd' })),
@@ -63,8 +72,8 @@ function makeDeps(opts?: {
   }
   const root = opts && 'root' in opts ? opts.root : ROOT
   const deps = {
-    ptyHost: { kill },
-    agentTree: { close: vi.fn() },
+    ptyHost: { kill, spawn },
+    agentTree: { close, open },
     scrollback: { delete: del, save: vi.fn(), load: vi.fn() },
     isTrustedSender: () => true,
     missions,
@@ -84,14 +93,79 @@ function makeDeps(opts?: {
     emitPinsChanged: vi.fn(),
     suggestProfile: () => null,
     notifyTask: vi.fn(),
-    mcpAugment: () => ({ args: [], env: {} }),
+    mcpAugment,
   } as unknown as RouterDeps
-  return { deps, kill, del, emitMissionsChanged, missions, worktrees }
+  return { deps, kill, spawn, open, close, del, emitMissionsChanged, mcpAugment, missions, worktrees }
 }
 
 beforeEach(() => {
   handlers.clear()
   mem.clear()
+})
+
+const ptyCreateBase = {
+  id: 'pane-1',
+  command: 'claude',
+  cwd: '/proj/a',
+  cols: 80,
+  rows: 24,
+  origin: 'user' as const,
+}
+
+describe('ipcRouter pty:create (F3 §4.10)', () => {
+  it('mcpAugment recebe (command, cwd, terminalId)', async () => {
+    const { deps, mcpAugment, spawn } = makeDeps()
+    registerIpc(deps)
+    await invoke('pty:create', { ...ptyCreateBase, args: ['--print'] })
+    expect(mcpAugment).toHaveBeenCalledWith('claude', '/proj/a', 'pane-1')
+    expect(spawn).toHaveBeenCalledOnce()
+  })
+
+  it('agentTree.open repassa role do payload', async () => {
+    const { deps, open } = makeDeps()
+    registerIpc(deps)
+    await invoke('pty:create', {
+      ...ptyCreateBase,
+      name: 'Orch',
+      parentId: 'parent-1',
+      role: 'orchestrator',
+    })
+    expect(open).toHaveBeenCalledWith({
+      id: 'pane-1',
+      name: 'Orch',
+      command: 'claude',
+      parentId: 'parent-1',
+      role: 'orchestrator',
+    })
+  })
+
+  it('agentTree.open sem role → role undefined (retrocompat)', async () => {
+    const { deps, open } = makeDeps()
+    registerIpc(deps)
+    await invoke('pty:create', ptyCreateBase)
+    expect(open).toHaveBeenCalledWith({
+      id: 'pane-1',
+      name: 'claude',
+      command: 'claude',
+      parentId: undefined,
+      role: undefined,
+    })
+  })
+
+  it('mcpAugment com args/env mescla no spawn', async () => {
+    const mcpAugment = vi.fn(() => ({
+      args: ['--mcp-config', '/cfg.json'],
+      env: { MAESTRO_MCP_URL: 'http://127.0.0.1/mcp?tid=pane-1' },
+    }))
+    const { deps, spawn } = makeDeps({ mcpAugment })
+    registerIpc(deps)
+    await invoke('pty:create', { ...ptyCreateBase, args: ['--print'], env: { FOO: '1' } })
+    expect(spawn).toHaveBeenCalledWith(expect.objectContaining({
+      id: 'pane-1',
+      args: ['--print', '--mcp-config', '/cfg.json'],
+      env: { FOO: '1', MAESTRO_MCP_URL: 'http://127.0.0.1/mcp?tid=pane-1' },
+    }))
+  })
 })
 
 describe('ipcRouter pty:kill (keepScrollback)', () => {
