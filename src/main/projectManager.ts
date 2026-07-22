@@ -32,16 +32,19 @@ export class ProjectManager {
     let projectEntries: Record<string, ProfileEntry> = {}
     let problems: ProjectState['problems'] = []
     let hasMaestroFile = false
+    let defaultProfile: string | null = null
 
     if (root) {
       const res = await loadMaestroConfig(this.maestroPath(root))
-      if (res.ok === true) { projectEntries = res.profiles; hasMaestroFile = true }
+      if (res.ok === true) { projectEntries = res.profiles; hasMaestroFile = true; defaultProfile = res.defaultProfile ?? null }
       else if (res.ok === false) { problems = res.problems; hasMaestroFile = true }
     }
     this.projectEntries = projectEntries
     const profiles = mergeProfiles(PROFILE_PRESETS, global, projectEntries)
+    // defaultProfile inexistente/desabilitado no merge → null (evita botão morto)
+    if (defaultProfile && !profiles.some((p) => p.id === defaultProfile)) defaultProfile = null
     const trusted = root ? isTrusted(root, cfg.trust) : true
-    return { currentProject: root, recentProjects: cfg.recentProjects, trusted, profiles, problems, hasMaestroFile }
+    return { currentProject: root, recentProjects: cfg.recentProjects, trusted, profiles, problems, hasMaestroFile, defaultProfile }
   }
 
   effectiveEntries(): Record<string, ProfileEntry> {

@@ -38,5 +38,30 @@ describe('ProjectManager.computeState', () => {
     const pm = new ProjectManager(fakeConfig({ currentProject: '/p' }), () => {})
     const st = await pm.state()
     expect(st.problems.length).toBe(1)
+    expect(st.defaultProfile).toBeNull()
+  })
+  it('defaultProfile válido é exposto no state', async () => {
+    ;(loadMaestroConfig as any).mockResolvedValue({ ok: true, profiles: { api: { command: 'npm' } }, defaultProfile: 'api' })
+    const pm = new ProjectManager(fakeConfig({ currentProject: '/p' }), () => {})
+    expect((await pm.state()).defaultProfile).toBe('api')
+  })
+  it('defaultProfile pode apontar para um preset (ex.: claude)', async () => {
+    ;(loadMaestroConfig as any).mockResolvedValue({ ok: true, profiles: {}, defaultProfile: 'claude' })
+    const pm = new ProjectManager(fakeConfig({ currentProject: '/p' }), () => {})
+    expect((await pm.state()).defaultProfile).toBe('claude')
+  })
+  it('defaultProfile inexistente -> null (evita botão morto)', async () => {
+    ;(loadMaestroConfig as any).mockResolvedValue({ ok: true, profiles: { api: { command: 'npm' } }, defaultProfile: 'nope' })
+    const pm = new ProjectManager(fakeConfig({ currentProject: '/p' }), () => {})
+    expect((await pm.state()).defaultProfile).toBeNull()
+  })
+  it('defaultProfile desabilitado -> null (não passa no merge)', async () => {
+    ;(loadMaestroConfig as any).mockResolvedValue({ ok: true, profiles: { api: { command: 'npm', disabled: true } }, defaultProfile: 'api' })
+    const pm = new ProjectManager(fakeConfig({ currentProject: '/p' }), () => {})
+    expect((await pm.state()).defaultProfile).toBeNull()
+  })
+  it('sem projeto -> defaultProfile null', async () => {
+    const pm = new ProjectManager(fakeConfig(), () => {})
+    expect((await pm.state()).defaultProfile).toBeNull()
   })
 })

@@ -12,6 +12,7 @@ export interface ProjectState {
   profiles: Profile[]
   problems: ConfigProblem[]
   hasMaestroFile: boolean
+  defaultProfile: string | null   // id validado contra os profiles mergeados (null se ausente/inválido)
 }
 
 export interface IpcRequest {

@@ -50,6 +50,7 @@ export function App() {
   const [showSearch, setShowSearch] = useState(false)
   const [showPins, setShowPins] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
+  const [pickerOpen, setPickerOpen] = useState(false)
   const [taskNotify, setTaskNotify] = useState(true)
   const refreshDiscussions = useDiscussions((s) => s.refresh)
 
@@ -87,6 +88,14 @@ export function App() {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'p') { e.preventDefault(); setShowFinder(true) }
       else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'f') { e.preventDefault(); setShowSearch(true) }
+      else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 't') {
+        e.preventDefault()
+        // Ctrl/Cmd+T: abre o terminal do defaultProfile do maestro.yml; sem default → picker
+        const st = useProject.getState()
+        const def = st.defaultProfile ? st.profiles.find((p) => p.id === st.defaultProfile) : undefined
+        if (def) pickProfileRef.current(def)
+        else setPickerOpen(true)
+      }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -97,9 +106,13 @@ export function App() {
     const id = uuid()
     const isProject = p.source === 'project'
     const yi = yoloInject(p.command, p.yolo)
-    return { id, name: p.name, command: p.command, args: [...p.args, ...yi.args], cwd: p.cwd ?? project.currentProject ?? '.', env: { ...queenEnv(), MAESTRO_TERMINAL_ID: id, ...yi.env, ...(p.env ?? {}) }, color: p.color, profileId: p.id, origin: isProject ? 'project' : 'user', projectRoot: project.currentProject ?? undefined, parentId, autoRestart: p.autoRestart }
+    const root = useProject.getState().currentProject
+    return { id, name: p.name, command: p.command, args: [...p.args, ...yi.args], cwd: p.cwd ?? root ?? '.', env: { ...queenEnv(), MAESTRO_TERMINAL_ID: id, ...yi.env, ...(p.env ?? {}) }, color: p.color, profileId: p.id, origin: isProject ? 'project' : 'user', projectRoot: root ?? undefined, parentId, autoRestart: p.autoRestart }
   }
   function pickProfile(p: Profile) { addPane(paneFromProfile(p)) }
+  // ref estável para o handler global de teclado ([] deps) sem closure stale
+  const pickProfileRef = useRef(pickProfile)
+  useEffect(() => { pickProfileRef.current = pickProfile })
 
   useEffect(() => {
     if (!project.trusted || !project.currentProject) return
@@ -128,7 +141,7 @@ export function App() {
           className="ml-auto rounded bg-zinc-800 px-2 py-0.5 text-xs text-zinc-200"
         >{taskNotify ? '🔔' : '🔕'} Notif</button>
       </div>
-      <Toolbar onPickProfile={pickProfile} />
+      <Toolbar onPickProfile={pickProfile} pickerOpen={pickerOpen} setPickerOpen={setPickerOpen} />
       <div className="flex min-h-0 flex-1">
         <Sidebar />
         <main className="min-w-0 flex-1">{openId ? <DiscussionView id={openId} /> : <Grid />}</main>

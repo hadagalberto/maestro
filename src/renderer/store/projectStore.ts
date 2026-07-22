@@ -6,7 +6,7 @@ interface ProjectStore extends ProjectState {
   apply: (s: ProjectState) => void
 }
 
-const EMPTY: ProjectState = { currentProject: null, recentProjects: [], trusted: true, profiles: [], problems: [], hasMaestroFile: false }
+const EMPTY: ProjectState = { currentProject: null, recentProjects: [], trusted: true, profiles: [], problems: [], hasMaestroFile: false, defaultProfile: null }
 
 export const useProject = create<ProjectStore>((set) => ({
   ...EMPTY,
