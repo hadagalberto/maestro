@@ -18,6 +18,8 @@ import { MemoryPanel } from './ui/MemoryPanel'
 import { TasksPanel } from './ui/TasksPanel'
 import { SettingsPanel } from './ui/SettingsPanel'
 import { SkillsPanel } from './ui/SkillsPanel'
+import { RecipesPanel } from './ui/RecipesPanel'
+import { MissionWizard } from './ui/MissionWizard'
 import { Grid } from './grid/Grid'
 import { useGrid } from './store/gridStore'
 import { useProject } from './store/projectStore'
@@ -53,6 +55,10 @@ export function App() {
   const [showTasks, setShowTasks] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
   const [showSkills, setShowSkills] = useState(false)
+  const [showRecipes, setShowRecipes] = useState(false)
+  // F8 §4.14 — "usar" no cardápio abre uma instância própria do wizard pré-seleccionada
+  // com a receita (distinta da instância que o MissionSidebar abre via "+ Nova Missão").
+  const [wizardRecipeId, setWizardRecipeId] = useState<string | null>(null)
   const [pickerOpen, setPickerOpen] = useState(false)
   const [taskNotify, setTaskNotify] = useState(true)
   const refreshDiscussions = useDiscussions((s) => s.refresh)
@@ -169,7 +175,12 @@ export function App() {
           className="ml-auto rounded bg-zinc-800 px-2 py-0.5 text-xs text-zinc-200"
         >{taskNotify ? '🔔' : '🔕'} Notif</button>
       </div>
-      <Toolbar onPickProfile={pickProfile} pickerOpen={pickerOpen} setPickerOpen={setPickerOpen} />
+      <Toolbar
+        onPickProfile={pickProfile}
+        pickerOpen={pickerOpen}
+        setPickerOpen={setPickerOpen}
+        onOpenRecipes={() => setShowRecipes(true)}
+      />
       <div className="flex min-h-0 flex-1">
         <Sidebar />
         <main className="min-w-0 flex-1">{openId ? <DiscussionView id={openId} /> : <Grid />}</main>
@@ -186,6 +197,15 @@ export function App() {
       {showTasks && <TasksPanel onClose={() => setShowTasks(false)} />}
       {showSettings && <SettingsPanel onClose={() => setShowSettings(false)} />}
       {showSkills && <SkillsPanel onClose={() => setShowSkills(false)} />}
+      {showRecipes && (
+        <RecipesPanel
+          onClose={() => setShowRecipes(false)}
+          onUseRecipe={(r) => { setShowRecipes(false); setWizardRecipeId(r.id) }}
+        />
+      )}
+      {wizardRecipeId && (
+        <MissionWizard initialRecipeId={wizardRecipeId} onClose={() => setWizardRecipeId(null)} />
+      )}
       {switchPrompt && (
         <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/50">
           <div className="w-96 rounded border border-zinc-700 bg-zinc-900 p-4 text-sm">

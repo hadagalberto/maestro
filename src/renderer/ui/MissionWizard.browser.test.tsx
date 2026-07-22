@@ -1,7 +1,8 @@
 import { render } from 'vitest-browser-react'
 import { expect, test, beforeEach, vi } from 'vitest'
 import type { Mission, MissionMode } from '@shared/missions'
-import { MissionWizard, missionSlug, previewWorktree, squadPreamble } from './MissionWizard'
+import type { Recipe } from '@shared/recipes'
+import { MissionWizard, missionSlug, previewWorktree, squadPreamble, resolveRecipeRosterEntry } from './MissionWizard'
 import { useMissions } from '../store/missionStore'
 import { useProject } from '../store/projectStore'
 import { useGrid } from '../store/gridStore'
@@ -24,8 +25,10 @@ const emptyProject = {
 function mockTerm(opts: {
   isRepo?: boolean
   create?: (args: unknown) => Promise<{ ok: true; mission: Mission } | { ok: false; message: string }>
+  recipes?: Recipe[]
 }) {
   const invoke = vi.fn().mockImplementation(async (ch: string, args?: unknown) => {
+    if (ch === 'recipes:list') return opts.recipes ?? []
     if (ch === 'git:status') {
       return {
         isRepo: opts.isRepo ?? false,
@@ -291,4 +294,88 @@ test('checkbox worktree + preview com repo git', async () => {
   await screen.getByTestId('use-worktree').click()
   await expect.element(screen.getByTestId('worktree-preview')).toBeVisible()
   await expect.element(screen.getByText(/maestro\/fix-auth-xxxxxxxx/)).toBeVisible()
+})
+
+// --- F8 §4.14 — select de receita + autofill (delta) ---
+
+const RECIPE: Recipe = {
+  id: 'builtin-x', name: 'Site Factory', mode: 'squad',
+  roster: [
+    { role: 'orchestrator', profileHint: 'claude', name: 'maestro' },
+    { role: 'executor', profileHint: 'claude', name: 'frontend' },
+  ],
+  intake: [
+    { id: 'publico', label: 'Público-alvo' },
+    { id: 'secoes', label: 'Seções', value: 'hero, features' },
+  ],
+  gates: [{ id: 'g1', label: 'Aprovar styleboard' }],
+  builtin: true, createdAt: 1, updatedAt: 1,
+}
+
+test('resolveRecipeRosterEntry: profileId direto, depois hint por id, depois por basename do command', () => {
+  const profiles = [
+    { id: 'maestro', name: 'Maestro', command: '/usr/bin/claude', args: [], autoStart: false, source: 'project' as const },
+    { id: 'other', name: 'Other', command: 'claude', args: [], autoStart: false, source: 'project' as const },
+  ]
+  expect(resolveRecipeRosterEntry({ role: 'orchestrator', profileId: 'maestro' }, profiles)?.id).toBe('maestro')
+  expect(resolveRecipeRosterEntry({ role: 'orchestrator', profileHint: 'other' }, profiles)?.id).toBe('other')
+  expect(resolveRecipeRosterEntry({ role: 'orchestrator', profileHint: 'claude' }, profiles)?.id).toBe('maestro')
+  expect(resolveRecipeRosterEntry({ role: 'orchestrator', profileHint: 'ghost' }, profiles)).toBeNull()
+})
+
+test('escolher receita trava o modo e pré-preenche maestro/roster/intake (delta destacado)', async () => {
+  useProject.setState({ ...emptyProject, currentProject: '/repos/app', profiles: SQUAD_PROFILES as never })
+  mockTerm({ isRepo: false, recipes: [RECIPE] })
+  const screen = await render(<MissionWizard onClose={() => {}} />)
+
+  await expect.element(screen.getByTestId('wizard-recipe-select')).toBeVisible()
+  await screen.getByTestId('wizard-recipe-select').selectOptions('Site Factory (da casa)')
+  await expect.element(screen.getByTestId('mode-squad')).toBeDisabled()
+  await screen.getByRole('button', { name: 'Continuar' }).click()
+
+  await screen.getByPlaceholder('ex: fix auth').fill('via receita')
+  await expect.element(screen.getByTestId('squad-config')).toBeVisible()
+  // maestro resolvido via profileHint 'claude' → perfil "Maestro" (command claude)
+  await expect.element(screen.getByTestId('maestro-select')).toHaveValue('maestro')
+  // frontend resolvido pelo mesmo hint 'claude' → único agente executor disponível é 'coder'
+  await expect.element(screen.getByTestId('roster-chip-coder')).toHaveAttribute('data-selected', 'true')
+
+  // intake: campo com value vem preenchido; sem value fica vazio e bloqueia o avanço
+  await expect.element(screen.getByTestId('recipe-intake-secoes')).toHaveValue('hero, features')
+  await expect.element(screen.getByRole('button', { name: 'Continuar' })).toBeDisabled()
+  await screen.getByTestId('recipe-intake-publico').fill('startups')
+  await expect.element(screen.getByRole('button', { name: 'Continuar' })).toBeEnabled()
+})
+
+test('cria com receita: intake materializado + gates anexados ao briefing', async () => {
+  useProject.setState({ ...emptyProject, currentProject: '/repos/app', profiles: SQUAD_PROFILES as never })
+  useGrid.setState({ panes: [], activePaneId: null, exited: {}, status: {}, maximizedId: null })
+  const invoke = mockTerm({
+    isRepo: false,
+    recipes: [RECIPE],
+    create: async (args) => ({
+      ok: true,
+      mission: {
+        id: 'm-recipe', name: (args as { name: string }).name, mode: 'squad', status: 'draft',
+        intake: (args as { intake: string }).intake, paneIds: [], createdAt: 1,
+      },
+    }),
+  })
+  const onClose = vi.fn()
+  const screen = await render(<MissionWizard onClose={onClose} />)
+
+  await screen.getByTestId('wizard-recipe-select').selectOptions('Site Factory (da casa)')
+  await screen.getByRole('button', { name: 'Continuar' }).click()
+  await screen.getByPlaceholder('ex: fix auth').fill('via receita')
+  await screen.getByTestId('recipe-intake-publico').fill('startups')
+  await screen.getByRole('button', { name: 'Continuar' }).click()
+  await screen.getByTestId('create-mission').click()
+
+  await vi.waitFor(() => { expect(onClose).toHaveBeenCalled() })
+  expect(invoke).toHaveBeenCalledWith('mission:create', expect.objectContaining({
+    mode: 'squad', intake: 'Público-alvo: startups\nSeções: hero, features',
+  }))
+  const briefingCall = invoke.mock.calls.find((c) => c[0] === 'mission:injectBriefing')
+  expect(briefingCall).toBeTruthy()
+  expect((briefingCall![1] as { briefing: string }).briefing).toContain('Aprovar styleboard')
 })

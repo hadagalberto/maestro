@@ -4,10 +4,11 @@ import { ProfilePicker } from './ProfilePicker'
 import { AgentCatalog } from './AgentCatalog'
 import type { Profile } from '@shared/ipc'
 
-export function Toolbar({ onPickProfile, pickerOpen, setPickerOpen }: {
+export function Toolbar({ onPickProfile, pickerOpen, setPickerOpen, onOpenRecipes }: {
   onPickProfile: (p: Profile) => void
   pickerOpen: boolean
   setPickerOpen: (open: boolean) => void
+  onOpenRecipes?: () => void
 }) {
   const profiles = useProject((s) => s.profiles)
   const defaultProfileId = useProject((s) => s.defaultProfile)
@@ -21,6 +22,14 @@ export function Toolbar({ onPickProfile, pickerOpen, setPickerOpen }: {
       >
         Agentes
       </button>
+      {onOpenRecipes && (
+        <button
+          onClick={onOpenRecipes}
+          className="rounded bg-zinc-800 px-2 py-0.5 text-xs text-zinc-200"
+        >
+          Receitas
+        </button>
+      )}
       {def ? (
         <span className="ml-auto flex items-center gap-1">
           <button onClick={() => onPickProfile(def)} title={`abrir terminal padrão do projeto (${def.command})`}

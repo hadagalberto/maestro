@@ -1,9 +1,39 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { MissionMode, MissionRosterEntry } from '@shared/missions'
+import type { Recipe, RecipeRosterEntry } from '@shared/recipes'
+import { materializeIntake } from '@shared/recipes'
+import type { Profile } from '@shared/ipc'
 import { useMissions } from '../store/missionStore'
 import { useProject } from '../store/projectStore'
 import { useGrid } from '../store/gridStore'
 import { paneFromProfile } from '../missions/paneFromProfile'
+import { basename } from '../util/basename'
+
+/**
+ * F8 §4.14 — resolve um roster entry de receita contra os perfis efetivos do projeto:
+ * profileId direto, senão profileHint por id, senão por basename do command. null = sem
+ * match — o wizard degrada para o usuário completar manualmente (chips de roster), nunca
+ * erro fatal (ao contrário do cron, que falha o disparo — MissionRunner/§4.8).
+ * `excludeIds` evita que dois slots do roster (ex.: dois hints 'claude') colapsem no MESMO
+ * perfil — cada slot já resolvido "consome" seu perfil para os próximos (§4.14).
+ */
+export function resolveRecipeRosterEntry(
+  entry: RecipeRosterEntry,
+  profiles: Profile[],
+  excludeIds?: Set<string>,
+): Profile | null {
+  const available = excludeIds ? profiles.filter((p) => !excludeIds.has(p.id)) : profiles
+  if (entry.profileId) {
+    const byId = available.find((p) => p.id === entry.profileId)
+    if (byId) return byId
+  }
+  const hint = entry.profileHint
+  if (!hint) return null
+  const direct = available.find((p) => p.id === hint)
+  if (direct) return direct
+  const hintBase = basename(hint).toLowerCase()
+  return available.find((p) => basename(p.command).toLowerCase() === hintBase) ?? null
+}
 
 /** Preâmbulo de protocolo injetado no maestro: roster + como coordenar. */
 export function squadPreamble(roster: MissionRosterEntry[], intake: string): string {
@@ -66,7 +96,7 @@ const MODES: { mode: MissionMode; name: string; desc: string }[] = [
   },
 ]
 
-export function MissionWizard({ onClose }: { onClose: () => void }) {
+export function MissionWizard({ onClose, initialRecipeId }: { onClose: () => void; initialRecipeId?: string }) {
   const currentProject = useProject((s) => s.currentProject)
   const profiles = useProject((s) => s.profiles)
   const setActive = useMissions((s) => s.setActive)
@@ -84,8 +114,61 @@ export function MissionWizard({ onClose }: { onClose: () => void }) {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
 
+  // F8 §4.14 — receita (opcional): cardápio + autofill de modo/roster/intake.
+  const [recipes, setRecipes] = useState<Recipe[]>([])
+  const [selectedRecipeId, setSelectedRecipeId] = useState('')
+  const [intakeValues, setIntakeValues] = useState<Record<string, string>>({})
+  const selectedRecipe = useMemo(() => recipes.find((r) => r.id === selectedRecipeId) ?? null, [recipes, selectedRecipeId])
+
   // maestro = agentes role orchestrator do catálogo (F3); roster = qualquer agente
   const orchestrators = useMemo(() => profiles.filter((p) => p.role === 'orchestrator'), [profiles])
+
+  useEffect(() => {
+    let cancelled = false
+    void window.term.invoke('recipes:list', undefined)
+      .then((list) => {
+        if (cancelled) return
+        const safe = list ?? []
+        setRecipes(safe)
+        // vindo de RecipesPanel "usar" (App.tsx) — pré-seleciona sem esperar o usuário escolher.
+        if (initialRecipeId) {
+          const preselected = safe.find((r) => r.id === initialRecipeId)
+          if (preselected) applyRecipe(preselected)
+        }
+      })
+      .catch(() => { /* cardápio é opcional — sem lista, wizard segue sem autofill */ })
+    return () => { cancelled = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- roda 1x no mount; initialRecipeId é fixo por instância
+  }, [])
+
+  /** Trava o modo e pré-preenche roster (delta = hints sem match) + intake para `recipe`. */
+  function applyRecipe(recipe: Recipe) {
+    setSelectedRecipeId(recipe.id)
+    setMode(recipe.mode)
+    const seeded: Record<string, string> = {}
+    for (const f of recipe.intake) if (f.value) seeded[f.id] = f.value
+    setIntakeValues(seeded)
+    if (recipe.mode === 'squad') {
+      const orchEntry = recipe.roster.find((e) => e.role === 'orchestrator')
+      const resolvedOrch = orchEntry ? resolveRecipeRosterEntry(orchEntry, profiles) : null
+      setMaestroId(resolvedOrch?.id ?? '')
+      // cada slot já resolvido consome seu perfil — evita 2 slots colapsando no mesmo hint
+      const usedIds = new Set<string>(resolvedOrch ? [resolvedOrch.id] : [])
+      const rosterProfileIds: string[] = []
+      for (const e of recipe.roster.filter((r) => r.role !== 'orchestrator')) {
+        const match = resolveRecipeRosterEntry(e, profiles, usedIds)
+        if (match) { rosterProfileIds.push(match.id); usedIds.add(match.id) }
+      }
+      setRosterIds(rosterProfileIds)
+    }
+  }
+
+  /** Escolha manual no <select> do passo 1. */
+  function selectRecipe(id: string) {
+    if (!id) { setSelectedRecipeId(''); return }
+    const recipe = recipes.find((r) => r.id === id)
+    if (recipe) applyRecipe(recipe)
+  }
 
   useEffect(() => {
     let cancelled = false
@@ -126,6 +209,8 @@ export function MissionWizard({ onClose }: { onClose: () => void }) {
 
   function canNextFrom2(): boolean {
     if (name.trim().length === 0) return false
+    // receita ativa: campos required sem value nem delta bloqueiam o avanço (§4.14 ponto 3)
+    if (selectedRecipe && !materializeIntake(selectedRecipe, intakeValues).ok) return false
     // squad exige maestro (orchestrator) + ao menos 1 agente no roster
     if (mode === 'squad') return maestroId !== '' && rosterIds.length >= 1
     return true
@@ -142,6 +227,13 @@ export function MissionWizard({ onClose }: { onClose: () => void }) {
       .map((p) => ({ agent: p.name, profileId: p.id, role: p.role ?? 'executor' }))
   }
 
+  /** intake final: materializado da receita (quando houver) ou o texto livre do passo 2. */
+  function resolveIntake(): string {
+    if (!selectedRecipe) return intake
+    const materialized = materializeIntake(selectedRecipe, intakeValues)
+    return materialized.ok ? materialized.intake : intake
+  }
+
   async function create() {
     if (!name.trim()) {
       setErr('Nome é obrigatório')
@@ -155,10 +247,11 @@ export function MissionWizard({ onClose }: { onClose: () => void }) {
     setErr('')
     try {
       const roster = mode === 'squad' ? buildRoster() : undefined
+      const finalIntake = resolveIntake()
       const r = await window.term.invoke('mission:create', {
         name: name.trim(),
         mode,
-        intake,
+        intake: finalIntake,
         useWorktree: useWorktree && worktreeEnabled,
         roster,
       })
@@ -177,9 +270,13 @@ export function MissionWizard({ onClose }: { onClose: () => void }) {
           })
           useGrid.getState().addPane(pane)
           await window.term.invoke('mission:attachPane', { missionId: r.mission.id, paneId: pane.id })
+          // F8 §4.14 ponto 4 — gates da receita anexados ao briefing do orquestrador.
+          const gatesText = selectedRecipe && selectedRecipe.gates.length > 0
+            ? `\n\nGates de aprovação da receita:\n${selectedRecipe.gates.map((g) => `- ${g.label}`).join('\n')}`
+            : ''
           void window.term.invoke('mission:injectBriefing', {
             paneId: pane.id,
-            briefing: squadPreamble(roster, intake),
+            briefing: squadPreamble(roster, finalIntake) + gatesText,
           })
         }
       }
@@ -212,15 +309,37 @@ export function MissionWizard({ onClose }: { onClose: () => void }) {
 
         {step === 1 && (
           <div data-testid="wizard-step-mode">
+            {recipes.length > 0 && (
+              <div className="mb-4">
+                <div className="mb-1 text-xs text-zinc-400">Receita (opcional)</div>
+                <select
+                  value={selectedRecipeId}
+                  onChange={(e) => selectRecipe(e.target.value)}
+                  data-testid="wizard-recipe-select"
+                  className="w-full rounded bg-zinc-800 p-2"
+                >
+                  <option value="">— nenhuma —</option>
+                  {recipes.map((r) => (
+                    <option key={r.id} value={r.id}>{r.name}{r.builtin ? ' (da casa)' : ''}</option>
+                  ))}
+                </select>
+                {selectedRecipe && (
+                  <div className="mt-1 text-[11px] text-zinc-500" data-testid="wizard-recipe-hint">
+                    modo travado em &quot;{selectedRecipe.mode}&quot; — complete o delta no próximo passo.
+                  </div>
+                )}
+              </div>
+            )}
             <div className="mb-2 text-xs text-zinc-400">Modo</div>
             <div className="mb-4 grid grid-cols-2 gap-2">
               {MODES.map((m) => (
                 <button
                   key={m.mode}
                   type="button"
+                  disabled={Boolean(selectedRecipe)}
                   onClick={() => setMode(m.mode)}
                   data-testid={`mode-${m.mode}`}
-                  className={`rounded border p-3 text-left ${
+                  className={`rounded border p-3 text-left disabled:opacity-50 ${
                     mode === m.mode
                       ? 'border-sky-500 bg-sky-950/30'
                       : 'border-zinc-700 bg-zinc-800/40'
@@ -258,17 +377,48 @@ export function MissionWizard({ onClose }: { onClose: () => void }) {
               data-testid="mission-name"
               autoFocus
             />
-            <div className="mb-1 text-xs text-zinc-400">
-              Briefing {mode === 'free' ? '(opcional)' : ''}
-            </div>
-            <textarea
-              value={intake}
-              onChange={(e) => setIntake(e.target.value)}
-              rows={4}
-              className="mb-4 w-full rounded bg-zinc-800 p-2"
-              placeholder="Contexto para os agentes…"
-              data-testid="mission-intake"
-            />
+            {selectedRecipe ? (
+              <div className="mb-4 space-y-2" data-testid="recipe-intake-fields">
+                <div className="text-xs text-zinc-400">Intake da receita</div>
+                {selectedRecipe.intake.map((f) => {
+                  const required = f.required !== false
+                  const value = intakeValues[f.id] ?? ''
+                  const missing = required && value.trim().length === 0
+                  return (
+                    <div key={f.id}>
+                      <div className={`mb-0.5 text-[11px] ${missing ? 'text-amber-400' : 'text-zinc-500'}`}>
+                        {f.label}{!required && ' (opcional)'}
+                      </div>
+                      <input
+                        value={value}
+                        onChange={(e) => setIntakeValues((cur) => ({ ...cur, [f.id]: e.target.value }))}
+                        data-testid={`recipe-intake-${f.id}`}
+                        className={`w-full rounded bg-zinc-800 p-2 text-xs ${missing ? 'border border-amber-500' : ''}`}
+                      />
+                    </div>
+                  )
+                })}
+                {selectedRecipe.gates.length > 0 && (
+                  <div className="text-[11px] text-zinc-500" data-testid="recipe-gates-preview">
+                    Gates: {selectedRecipe.gates.map((g) => g.label).join(' · ')}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <>
+                <div className="mb-1 text-xs text-zinc-400">
+                  Briefing {mode === 'free' ? '(opcional)' : ''}
+                </div>
+                <textarea
+                  value={intake}
+                  onChange={(e) => setIntake(e.target.value)}
+                  rows={4}
+                  className="mb-4 w-full rounded bg-zinc-800 p-2"
+                  placeholder="Contexto para os agentes…"
+                  data-testid="mission-intake"
+                />
+              </>
+            )}
 
             {mode === 'squad' && (
               <div data-testid="squad-config">
