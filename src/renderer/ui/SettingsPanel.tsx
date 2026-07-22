@@ -11,6 +11,7 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
   const [scrollback, setScrollback] = useState(String(settings.scrollback))
   const [theme, setTheme] = useState(settings.theme)
   const [queenPort, setQueenPort] = useState(String(settings.queenPort))
+  const [registryUrl, setRegistryUrl] = useState(settings.registryUrl ?? '')
 
   async function save() {
     await patch({
@@ -19,6 +20,7 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
       scrollback: clamp(Number(scrollback) || settings.scrollback, 1000, 100000),
       theme,
       queenPort: clamp(Number(queenPort) || settings.queenPort, 0, 65535),
+      registryUrl: registryUrl.trim(),
     })
     onClose()
   }
@@ -55,6 +57,17 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
           <span className={lbl}>Porta da Queen</span>
           <input aria-label="queenPort" type="number" min={0} max={65535} value={queenPort} onChange={(e) => setQueenPort(e.target.value)} className={inp} />
           <span className="text-[10px] text-zinc-500">requer reiniciar</span>
+        </div>
+        <div className={row}>
+          <span className={lbl}>Registry URL</span>
+          <input
+            aria-label="registryUrl"
+            value={registryUrl}
+            onChange={(e) => setRegistryUrl(e.target.value)}
+            placeholder="raw.githubusercontent.com/hadagalberto/maestro-registry/main"
+            className={inp}
+          />
+          <span className="text-[10px] text-zinc-500">vazio = padrão</span>
         </div>
         <div className="mt-3 flex justify-end gap-2">
           <button onClick={onClose} className="rounded bg-zinc-800 px-2 py-0.5 text-xs text-zinc-300">cancelar</button>

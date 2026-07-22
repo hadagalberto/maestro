@@ -49,7 +49,8 @@ const settingsPatchSchema = z.object({
   theme: z.enum(['system', 'light', 'dark']),
   taskNotify: z.boolean(),
   queenPort: z.number().int().min(0).max(65535),
-  registryUrl: z.string().url(), // F5 §4.15: fork/mirror do maestro-registry
+  // F5 §4.15: fork/mirror do maestro-registry. '' = "voltar ao default" (tratado no main).
+  registryUrl: z.union([z.string().url(), z.literal('')]),
 }).partial()
 export const configSet = z.object({
   patch: z.object({

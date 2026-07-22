@@ -91,7 +91,8 @@ async function fetchViaNet(url: string): Promise<Response> {
   } finally { clearTimeout(timer) }
 }
 const registry = new RegistryClient(
-  () => config.get().settings.registryUrl ?? DEFAULT_REGISTRY_URL,
+  // '' (limpar no painel) volta ao default — || em vez de ?? por design (P1).
+  () => config.get().settings.registryUrl || DEFAULT_REGISTRY_URL,
   {
     fetchText: async (url) => (await fetchViaNet(url)).text(),
     fetchBin: async (url) => Buffer.from(await (await fetchViaNet(url)).arrayBuffer()),

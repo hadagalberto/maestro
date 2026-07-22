@@ -37,3 +37,21 @@ test('trocar o tema envia theme no patch', async () => {
   const call = invoke.mock.calls.find((c) => c[0] === 'config:set')
   expect(call![1].patch.settings.theme).toBe('light')
 })
+
+test('salvar registryUrl envia a URL no patch (P1)', async () => {
+  const screen = await render(<SettingsPanel onClose={() => {}} />)
+  await screen.getByLabelText('registryUrl').fill('https://example.com/mirror')
+  await screen.getByRole('button', { name: 'salvar' }).click()
+  const call = invoke.mock.calls.find((c) => c[0] === 'config:set')
+  expect(call![1].patch.settings.registryUrl).toBe('https://example.com/mirror')
+  expect(useSettings.getState().settings.registryUrl).toBe('https://example.com/mirror')
+})
+
+test('limpar registryUrl envia string vazia (volta ao default no main)', async () => {
+  useSettings.setState({ settings: { ...DEFAULT_CONFIG.settings, registryUrl: 'https://example.com/mirror' } })
+  const screen = await render(<SettingsPanel onClose={() => {}} />)
+  await screen.getByLabelText('registryUrl').fill('')
+  await screen.getByRole('button', { name: 'salvar' }).click()
+  const call = invoke.mock.calls.find((c) => c[0] === 'config:set')
+  expect(call![1].patch.settings.registryUrl).toBe('')
+})
