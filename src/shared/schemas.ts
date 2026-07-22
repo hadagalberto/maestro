@@ -1,5 +1,9 @@
 import { z } from 'zod'
 
+// Roles canônicos e effort (F3) — reusados por profile, pane e pty:create.
+export const agentRoleSchema = z.enum(['orchestrator', 'executor', 'scout', 'reviewer'])
+export const effortSchema = z.enum(['minimal', 'low', 'medium', 'high', 'xhigh'])
+
 export const ptyCreate = z.object({
   id: z.string().min(1),
   command: z.string().min(1),
@@ -12,6 +16,7 @@ export const ptyCreate = z.object({
   projectRoot: z.string().optional(),
   name: z.string().optional(),
   parentId: z.string().optional(),
+  role: agentRoleSchema.optional(), // F3: flui renderer → main → AgentTree
 }).refine((v) => v.origin !== 'project' || (v.projectRoot != null && v.projectRoot.length > 0), {
   message: 'projectRoot is required when origin is "project"',
   path: ['projectRoot'],
@@ -34,6 +39,7 @@ const paneConfigSchema = z.object({
   autoRestart: z.boolean().optional(),
   hibernated: z.boolean().optional(),
   missionId: z.string().optional(),
+  role: agentRoleSchema.optional(), // F3: persiste p/ restore recriar o pane com o mesmo role
 })
 const settingsPatchSchema = z.object({
   fontFamily: z.string(),
@@ -74,11 +80,28 @@ export const profileEntrySchema = z.object({
     captureMode: z.enum(['pipe', 'pty']).optional(),
     timeoutMs: z.number().int().positive().optional(),
   }).optional(),
+  role: agentRoleSchema.optional(),
+  model: z.string().optional(),
+  effort: effortSchema.optional(),
+  skills: z.array(z.string()).optional(),
 })
+// v1: profiles obrigatório via superRefine; v2: agents: é alias de profiles.
+// Campos novos (role/model/effort/skills) são aceitos em qualquer version (opcionais).
 export const maestroConfigSchema = z.object({
-  version: z.literal(1),
+  version: z.union([z.literal(1), z.literal(2)]),
   defaultProfile: z.string().optional(),
-  profiles: z.record(z.string(), profileEntrySchema),
+  profiles: z.record(z.string(), profileEntrySchema).optional(),
+  agents: z.record(z.string(), profileEntrySchema).optional(), // v2: alias de profiles
+}).superRefine((v, ctx) => {
+  if (v.profiles && v.agents) {
+    ctx.addIssue({ code: 'custom', path: ['agents'], message: 'use profiles: OU agents:, não ambos' })
+  }
+  if (!v.profiles && !v.agents) {
+    ctx.addIssue({ code: 'custom', path: ['profiles'], message: 'profiles: (v1) ou agents: (v2) é obrigatório' })
+  }
+  if (v.version === 1 && v.agents) {
+    ctx.addIssue({ code: 'custom', path: ['agents'], message: 'agents: requer version: 2' })
+  }
 })
 
 export const openPath = z.object({ path: z.string().min(1) })

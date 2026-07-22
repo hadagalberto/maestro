@@ -79,6 +79,17 @@ describe('paneConfigSchema via configSet (missionId)', () => {
     expect(without.success).toBe(true)
     if (without.success) expect(without.data.patch.panes?.[0]?.missionId).toBeUndefined()
   })
+
+  it('aceita missionId + role juntos (F2+F3)', () => {
+    const r = configSet.safeParse({
+      patch: { panes: [{ ...pane, missionId: 'm1', role: 'executor' }] },
+    })
+    expect(r.success).toBe(true)
+    if (r.success) {
+      expect(r.data.patch.panes?.[0]?.missionId).toBe('m1')
+      expect(r.data.patch.panes?.[0]?.role).toBe('executor')
+    }
+  })
 })
 
 describe('schemaByChannel mission/*', () => {

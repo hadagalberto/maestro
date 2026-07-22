@@ -28,7 +28,8 @@ export async function loadMaestroConfig(file: string): Promise<LoadResult> {
       kind: 'schema', path: i.path.join('.') || '(root)', message: i.message,
     })) }
   }
-  return { ok: true, profiles: parsed.data.profiles, defaultProfile: parsed.data.defaultProfile }
+  // F3 §4.2: profiles/agents opcionais no schema; normalização agents→profiles é §4.5.
+  return { ok: true, profiles: parsed.data.profiles ?? {}, defaultProfile: parsed.data.defaultProfile }
 }
 
 export async function scaffoldMaestroConfig(file: string): Promise<void> {
