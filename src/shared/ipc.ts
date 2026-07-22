@@ -102,8 +102,5 @@ export type { SearchFileResult, SearchMatch, SearchOptions, FileContent } from '
 export type { Pin, PinsData } from './pins'
 export type { Mission, MissionMode, MissionStatus, MissionTask, MissionView, MissionsData } from './missions'
 
-// `pins:changed` is a raw push channel (main -> renderer, no payload) subscribed
-// via a dedicated preload method (api.onPinsChanged) added in a later task.
-//
-// `missions:changed` is a raw push channel (main -> renderer, no payload) subscribed
-// via a dedicated preload method (api.onMissionsChanged) added in a later task.
+// `pins:changed` / `missions:changed` are raw push channels (main -> renderer, no
+// payload) subscribed via dedicated preload methods (onPinsChanged / onMissionsChanged).
