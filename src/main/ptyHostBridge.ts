@@ -9,6 +9,8 @@ type OutMsg =
 export class PtyHostBridge {
   private proc: UtilityProcess | null = null
   onExit: ((id: string, code: number) => void) | null = null
+  // F4 §4.8: tap de saída do PTY (alimenta o BriefingInjector p/ detectar "CLI pronta").
+  onData: ((id: string, data: string) => void) | null = null
   constructor(private getWebContents: () => WebContents | null) {}
 
   start(): void {
@@ -17,6 +19,7 @@ export class PtyHostBridge {
     this.proc = utilityProcess.fork(entry, [], { stdio: 'inherit' })
     this.proc.on('message', (m: OutMsg) => {
       if (m.type === 'exit') this.onExit?.(m.id, m.code)
+      else if (m.type === 'data') this.onData?.(m.id, m.data)
       const wc = this.getWebContents()
       if (!wc || wc.isDestroyed()) return
       if (m.type === 'data') wc.send(ptyDataChannel(m.id), { data: m.data })
