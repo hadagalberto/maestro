@@ -536,6 +536,58 @@ describe('registerQueenTools', () => {
     expect(inject).toHaveBeenCalledWith('worker-1', 'faça X')
   })
 
+  it('agent_invoke: fato relevante (overlap de tokens) entra no briefing injetado', async () => {
+    const spawn = vi.fn().mockResolvedValue({ id: 'worker-1' })
+    const inject = vi.fn()
+    const d = deps({
+      currentProject: () => '/proj',
+      paneRole: () => 'orchestrator',
+      bridge: { request: spawn },
+      resolveAgent: () => ({ profileId: 'reviewer', agentName: 'reviewer-1' }),
+      briefing: { inject } as never,
+    })
+    d.memory.write('/proj', { text: 'usar pnpm para instalar dependencias', author: 'user' })
+    const handlers = registerQueenTools(new McpServer({ name: 't', version: '1' }), d, { terminalId: 'orch' })
+    await handlers['agent_invoke']({ agent: 'reviewer-1', briefing: 'configure o pnpm do projeto' })
+    expect(inject).toHaveBeenCalledTimes(1)
+    const briefing = inject.mock.calls[0][1] as string
+    expect(briefing).toContain('## Memórias do projeto')
+    expect(briefing).toContain('usar pnpm para instalar dependencias')
+  })
+
+  it('agent_invoke: sem fato relevante → briefing injetado idêntico ao argumento', async () => {
+    const spawn = vi.fn().mockResolvedValue({ id: 'worker-1' })
+    const inject = vi.fn()
+    const d = deps({
+      currentProject: () => '/proj',
+      paneRole: () => 'orchestrator',
+      bridge: { request: spawn },
+      resolveAgent: () => ({ profileId: 'reviewer', agentName: 'reviewer-1' }),
+      briefing: { inject } as never,
+    })
+    d.memory.write('/proj', { text: 'fato totalmente não relacionado sobre bananas', author: 'user' })
+    const handlers = registerQueenTools(new McpServer({ name: 't', version: '1' }), d, { terminalId: 'orch' })
+    await handlers['agent_invoke']({ agent: 'reviewer-1', briefing: 'ajuste o layout do menu' })
+    expect(inject).toHaveBeenCalledWith('worker-1', 'ajuste o layout do menu')
+  })
+
+  it('agent_invoke: fato com tag "sempre" entra mesmo sem overlap de tokens', async () => {
+    const spawn = vi.fn().mockResolvedValue({ id: 'worker-1' })
+    const inject = vi.fn()
+    const d = deps({
+      currentProject: () => '/proj',
+      paneRole: () => 'orchestrator',
+      bridge: { request: spawn },
+      resolveAgent: () => ({ profileId: 'reviewer', agentName: 'reviewer-1' }),
+      briefing: { inject } as never,
+    })
+    d.memory.write('/proj', { text: 'nunca commitar direto na main', tags: ['sempre'], author: 'user' })
+    const handlers = registerQueenTools(new McpServer({ name: 't', version: '1' }), d, { terminalId: 'orch' })
+    await handlers['agent_invoke']({ agent: 'reviewer-1', briefing: 'ajuste o layout do menu' })
+    const briefing = inject.mock.calls[0][1] as string
+    expect(briefing).toContain('nunca commitar direto na main')
+  })
+
   it('agent_invoke: agente fora do roster/catálogo → isError', async () => {
     const d = deps({ currentProject: () => '/proj', paneRole: () => 'orchestrator', resolveAgent: () => null })
     const handlers = registerQueenTools(new McpServer({ name: 't', version: '1' }), d, { terminalId: 'orch' })

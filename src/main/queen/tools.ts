@@ -16,6 +16,7 @@ import type { WakeWriter } from './wake'
 import type { BriefingInjector } from './briefing'
 import type { QueenCaller } from '@shared/queen'
 import { toolsForRole } from '@shared/agents'
+import { relevantFacts, renderMemoryBlock } from '../memory/relevance'
 import { effortSchema, handoffPayloadSchema, skillCliSchema } from '@shared/schemas'
 import type { SkillCli, CatalogSearchResult } from '@shared/skills'
 
@@ -399,7 +400,15 @@ export function registerQueenTools(mcp: McpServer, deps: QueenToolDeps, caller: 
           agentName: resolved.agentName,
           invokedAt: Date.now(),
         })
-        deps.briefing.inject(workerId, a.briefing as string)
+        // F6 §4.3 + F4 §4.8: anexa memórias relevantes do projeto ao fim do briefing.
+        // Sem projeto aberto ou sem fato relevante, o briefing segue intacto.
+        let briefing = a.briefing as string
+        const root = proj()
+        if (root) {
+          const block = renderMemoryBlock(relevantFacts(deps.memory.list(root), briefing, 8))
+          if (block) briefing = `${briefing}\n\n${block}`
+        }
+        deps.briefing.inject(workerId, briefing)
         return json({ terminalId: workerId })
       } catch (e) {
         return err(e instanceof Error ? e.message : String(e))
