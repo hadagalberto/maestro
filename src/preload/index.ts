@@ -36,6 +36,11 @@ const api = {
     ipcRenderer.on('pins:changed', h)
     return () => ipcRenderer.removeListener('pins:changed', h)
   },
+  onMissionsChanged(cb: () => void): () => void {
+    const h = () => cb()
+    ipcRenderer.on('missions:changed', h)
+    return () => ipcRenderer.removeListener('missions:changed', h)
+  },
 }
 
 contextBridge.exposeInMainWorld('term', api)
