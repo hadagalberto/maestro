@@ -1,38 +1,48 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useProject } from '../store/projectStore'
 import type { ProfileEntry } from '@shared/ipc'
 
+// Edita o MAPA CRU de perfis globais (profiles:getGlobal), nunca o Profile resolvido
+// do projectStore: o Profile perde `discuss` no merge e omite perfis `disabled` —
+// round-trip por ele destruiria esses campos silenciosamente.
+// Selectors zustand: manter refs estáveis (zustand v5 + React 19: selector que
+// retorna array/objeto novo a cada render entra em loop infinito — React #185).
 export function GlobalProfiles({ onClose }: { onClose: () => void }) {
   const apply = useProject((s) => s.apply)
-  // seleciona a ref estável e filtra no corpo: selector retornando .filter() (array novo
-  // a cada render) faz zustand v5 + React 19 entrarem em loop infinito (React #185).
-  const globals = useProject((s) => s.profiles).filter((p) => p.source === 'global')
+  const [raw, setRaw] = useState<Record<string, ProfileEntry>>({})
   const [id, setId] = useState(''); const [command, setCommand] = useState(''); const [yolo, setYolo] = useState(false)
-  const keep = (g: typeof globals[number]): ProfileEntry => ({ command: g.command, args: g.args, color: g.color, yolo: g.yolo })
+
+  useEffect(() => {
+    let alive = true
+    void window.term.invoke('profiles:getGlobal', undefined).then((m) => { if (alive) setRaw(m) })
+    return () => { alive = false }
+  }, [])
 
   async function save() {
     if (!id.trim() || !command.trim()) return
-    const cur: Record<string, ProfileEntry> = {}
-    for (const g of globals) cur[g.id] = keep(g)
-    cur[id.trim()] = { command: command.trim(), args: [], yolo: yolo || undefined }
-    const s = await window.term.invoke('profiles:setGlobal', { profiles: cur })
-    apply(s); setId(''); setCommand(''); setYolo(false)
+    const next = { ...raw, [id.trim()]: { command: command.trim(), args: [], yolo: yolo || undefined } }
+    const s = await window.term.invoke('profiles:setGlobal', { profiles: next })
+    setRaw(next); apply(s); setId(''); setCommand(''); setYolo(false)
   }
   async function remove(rid: string) {
-    const cur: Record<string, ProfileEntry> = {}
-    for (const g of globals) if (g.id !== rid) cur[g.id] = keep(g)
-    const s = await window.term.invoke('profiles:setGlobal', { profiles: cur })
-    apply(s)
+    const next = { ...raw }; delete next[rid]
+    const s = await window.term.invoke('profiles:setGlobal', { profiles: next })
+    setRaw(next); apply(s)
   }
+  const entries = Object.entries(raw)
   return (
     <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/50" onClick={onClose}>
       <div className="w-96 rounded border border-zinc-700 bg-zinc-900 p-4 text-sm" onClick={(e) => e.stopPropagation()}>
         <div className="mb-2 font-semibold">Perfis globais</div>
-        {globals.length === 0 && <div className="mb-2 text-xs text-zinc-500">nenhum perfil global</div>}
-        {globals.map((g) => (
-          <div key={g.id} className="flex items-center gap-2 py-0.5">
-            <span className="flex-1">{g.name} <span className="text-zinc-500">({g.command})</span>{g.yolo && <span className="ml-1 text-amber-500" title="todas permissões (yolo)">⚠</span>}</span>
-            <button onClick={() => remove(g.id)} className="text-zinc-500 hover:text-red-400">remover</button>
+        {entries.length === 0 && <div className="mb-2 text-xs text-zinc-500">nenhum perfil global</div>}
+        {entries.map(([rid, e]) => (
+          <div key={rid} className="flex items-center gap-2 py-0.5">
+            <span className="flex-1">
+              {e.name ?? rid} <span className="text-zinc-500">({e.command})</span>
+              {e.yolo && <span className="ml-1 text-amber-500" title="todas permissões (yolo)">⚠</span>}
+              {e.disabled && <span className="ml-1 text-zinc-500" title="perfil desabilitado">(desabilitado)</span>}
+            </span>
+            <button onClick={() => remove(rid)} className="text-zinc-500 hover:text-red-400">remover</button>
           </div>
         ))}
         <div className="mt-2 flex gap-1">

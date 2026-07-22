@@ -28,6 +28,7 @@ export interface IpcRequest {
   'project:openPath': { args: { path: string }; result: ProjectState }
   'project:state': { args: undefined; result: ProjectState }
   'profiles:setGlobal': { args: { profiles: Record<string, ProfileEntry> }; result: ProjectState }
+  'profiles:getGlobal': { args: undefined; result: Record<string, ProfileEntry> }
   'maestro:scaffold': { args: { path: string }; result: ProjectState }
   'trust:get': { args: { path: string }; result: boolean }
   'trust:grant': { args: { path: string }; result: ProjectState }

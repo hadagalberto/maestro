@@ -79,6 +79,7 @@ export function registerIpc(deps: RouterDeps): void {
   handle('project:openPath', (a) => deps.project.open(a.path))
   handle('project:state', () => deps.project.state())
   handle('profiles:setGlobal', async (a) => { deps.config.setGlobalProfiles(a.profiles); return deps.project.state() })
+  handle('profiles:getGlobal', () => deps.config.get().globalProfiles)
   handle('maestro:scaffold', async (a) => { await scaffoldMaestroConfig(deps.project.maestroPath(a.path)); return deps.project.state() })
   handle('trust:get', (a) => isTrusted(a.path, deps.config.get().trust))
   handle('trust:grant', async (a) => { deps.config.grantTrust(canonical(a.path)); return deps.project.state() })
