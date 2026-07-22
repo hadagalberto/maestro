@@ -35,8 +35,11 @@ export async function startQueen(deps: QueenToolDeps, auth = new QueenAuth(), op
       if (sid && sessions.has(sid)) {
         transport = sessions.get(sid)!.transport
       } else if (!sid && req.method === 'POST' && (body as { method?: string } | undefined)?.method === 'initialize') {
+        // tid da query (?tid=<terminalId>) fixa o toolset da sessão no initialize.
+        // Pane imutável → role não muda em vida; sem re-filtragem dinâmica.
+        const tid = url.searchParams.get('tid') ?? undefined
         const mcp = new McpServer({ name: 'maestro-queen', version: '0.1.0' }, { capabilities: { tools: {} } })
-        registerQueenTools(mcp, deps)
+        registerQueenTools(mcp, deps, tid)
         transport = new StreamableHTTPServerTransport({
           sessionIdGenerator: () => randomUUID(),
           onsessioninitialized: (id) => { sessions.set(id, { transport, mcp }) },

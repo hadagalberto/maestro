@@ -95,4 +95,43 @@ describe('Queen integration (real MCP client)', () => {
       await expect(client.connect(transport)).rejects.toBeTruthy()
     } finally { await h.close() }
   })
+
+  // F3 §4.8 / §7: toolset decidido no initialize a partir de ?tid=
+  it('sem ?tid= vê toolset completo; com ?tid= de scout vê só a matriz', async () => {
+    const d = deps()
+    d.agentTree.open({ id: 'scout-pane', name: 'scout', command: 'claude', role: 'scout' })
+    const auth = new QueenAuth('tok')
+    const h = await startQueen(d, auth)
+    try {
+      // sessão A: sem tid → toolset completo (retrocompat)
+      const full = await connect(h.url, 'tok')
+      const fullTools = await full.client.listTools()
+      const fullNames = fullTools.tools.map((t) => t.name)
+      expect(fullNames).toContain('spawn_terminal')
+      expect(fullNames).toContain('notify')
+      expect(fullNames.length).toBe(29)
+
+      // sessão B: mesmo servidor, tid de nó scout → só matriz scout
+      const scout = await connect(`${h.url}?tid=scout-pane`, 'tok')
+      const scoutTools = await scout.client.listTools()
+      const scoutNames = scoutTools.tools.map((t) => t.name)
+      expect(scoutNames).toContain('list_terminals')
+      expect(scoutNames).toContain('read_inbox')
+      expect(scoutNames).toContain('task_list')
+      expect(scoutNames).not.toContain('spawn_terminal')
+      expect(scoutNames).not.toContain('write_terminal')
+      expect(scoutNames).not.toContain('create_pin')
+      expect(scoutNames).not.toContain('task_create')
+      expect(scoutNames.length).toBe(14)
+
+      // tool fora do toolset nunca foi registrada → SDK responde "tool not found"
+      const r = await scout.client.callTool({ name: 'spawn_terminal', arguments: { profileId: 'claude' } })
+      expect(r.isError).toBe(true)
+      const text = (r.content as { text?: string }[]).map((c) => c.text ?? '').join(' ')
+      expect(text.toLowerCase()).toMatch(/not found|unknown tool|tool .* not/)
+
+      await full.transport.close()
+      await scout.transport.close()
+    } finally { await h.close() }
+  })
 })
