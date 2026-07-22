@@ -1,7 +1,9 @@
-import { describe, it, expect } from 'vitest'
-import { AgentTree } from './agentTree'
+import { describe, it, expect, vi } from 'vitest'
+import { AgentTree, type AgentNode } from './agentTree'
 
 const open = (t: AgentTree, id: string, parentId?: string) => t.open({ id, name: id, command: 'x', parentId })
+const node = (id: string, over: Partial<AgentNode> = {}): AgentNode => ({ id, name: id, command: 'x', status: 'running', createdAt: 1, ...over })
+const fakePersist = (initial: AgentNode[] = []) => ({ loadAgents: vi.fn(() => initial), saveAgents: vi.fn() })
 
 describe('AgentTree', () => {
   it('tree() monta raízes e filhos', () => {
@@ -49,5 +51,33 @@ describe('AgentTree', () => {
   it('close remove o nó', () => {
     const t = new AgentTree(() => 1); open(t, 'a'); t.close('a')
     expect(t.get('a')).toBeUndefined()
+  })
+  it('persist: load converte running→exited e preserva exited', () => {
+    const p = fakePersist([node('vivo', { status: 'running' }), node('morto', { status: 'exited', exitCode: 3 })])
+    const t = new AgentTree(() => 1, p)
+    expect(t.get('vivo')!.status).toBe('exited')
+    expect(t.get('vivo')!.exitCode).toBeUndefined()
+    expect(t.get('morto')).toMatchObject({ status: 'exited', exitCode: 3 })
+  })
+  it('persist: open/markExited/close flusham', () => {
+    const p = fakePersist()
+    const t = new AgentTree(() => 1, p)
+    open(t, 'a')
+    expect(p.saveAgents).toHaveBeenCalledTimes(1)
+    t.markExited('a', 0)
+    expect(p.saveAgents).toHaveBeenCalledTimes(2)
+    expect((p.saveAgents.mock.calls.at(-1)![0] as AgentNode[])[0]).toMatchObject({ id: 'a', status: 'exited', exitCode: 0 })
+    t.close('a')
+    expect(p.saveAgents).toHaveBeenCalledTimes(3)
+    expect(p.saveAgents.mock.calls.at(-1)![0]).toEqual([])
+  })
+  it('persist: cap 500 MRU no snapshot', () => {
+    const p = fakePersist()
+    const t = new AgentTree(() => 1, p)
+    for (let i = 0; i < 510; i++) open(t, `n${i}`)
+    const last = p.saveAgents.mock.calls.at(-1)![0] as AgentNode[]
+    expect(last).toHaveLength(500)
+    expect(last[0].id).toBe('n10')     // os 10 mais antigos ficam de fora
+    expect(last.at(-1)!.id).toBe('n509')
   })
 })

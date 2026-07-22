@@ -15,6 +15,7 @@ import { autoUpdater } from 'electron-updater'
 import { RendererBridge } from './queen/rendererBridge'
 import { Mailbox } from './queen/mailbox'
 import { AgentTree } from './queen/agentTree'
+import { QueenStore } from './queen/queenStore'
 import { GitService } from './git/gitService'
 import { FileService } from './files/fileService'
 import { PinsStore } from './pins/pinsStore'
@@ -47,8 +48,9 @@ const discussion = new DiscussionRunner({
   now: () => Date.now(),
   ids: () => randomUUID(),
 })
-const mailbox = new Mailbox()
-const agentTree = new AgentTree()
+const queenStore = new QueenStore()
+const mailbox = new Mailbox(undefined, undefined, 200, queenStore)
+const agentTree = new AgentTree(undefined, queenStore)
 const git = new GitService()
 const files = new FileService()
 const pins = new PinsStore()

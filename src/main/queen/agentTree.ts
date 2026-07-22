@@ -1,3 +1,5 @@
+import type { QueenPersist } from './queenStore'
+
 export type AgentStatus = 'running' | 'exited'
 export interface AgentNode { id: string; name: string; command: string; parentId?: string; status: AgentStatus; exitCode?: number; createdAt: number }
 export interface AgentTreeNode extends AgentNode { children: AgentTreeNode[] }
@@ -6,16 +8,24 @@ export type AwaitResult = { exitCode: number } | 'timeout' | 'gone'
 export class AgentTree {
   private nodes = new Map<string, AgentNode>()
   private waiters = new Map<string, ((r: AwaitResult) => void)[]>()
-  constructor(private now: () => number = () => Date.now()) {}
+  constructor(private now: () => number = () => Date.now(), private persist?: Pick<QueenPersist, 'loadAgents' | 'saveAgents'>) {
+    for (const n of persist?.loadAgents() ?? []) {
+      // processos não sobrevivem ao restart: running → exited (exitCode indefinido);
+      // panes restaurados sobrescrevem via pty:create → open() de volta a running.
+      this.nodes.set(n.id, n.status === 'running' ? { ...n, status: 'exited' } : n)
+    }
+  }
 
   open(n: { id: string; name: string; command: string; parentId?: string }): void {
     this.nodes.set(n.id, { id: n.id, name: n.name, command: n.command, parentId: n.parentId, status: 'running', createdAt: this.now() })
+    this.flush()
   }
 
   close(id: string): void {
     this.nodes.delete(id)
     const w = this.waiters.get(id)
     if (w) { for (const r of w) r('gone'); this.waiters.delete(id) }
+    this.flush()
   }
 
   markExited(id: string, code: number): { parentId?: string } | null {
@@ -24,7 +34,13 @@ export class AgentTree {
     n.status = 'exited'; n.exitCode = code
     const w = this.waiters.get(id)
     if (w) { for (const r of w) r({ exitCode: code }); this.waiters.delete(id) }
+    this.flush()
     return { parentId: n.parentId }
+  }
+
+  // Persistência best-effort com cap 500 MRU (Map preserva ordem de inserção).
+  private flush(): void {
+    try { this.persist?.saveAgents([...this.nodes.values()].slice(-500)) } catch (e) { console.error('[agent-tree] flush', e) }
   }
 
   get(id: string): AgentNode | undefined { return this.nodes.get(id) }
