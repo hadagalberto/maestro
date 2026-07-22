@@ -1,0 +1,306 @@
+import { useEffect, useMemo, useState } from 'react'
+import type { MissionMode } from '@shared/missions'
+import { useMissions } from '../store/missionStore'
+import { useProject } from '../store/projectStore'
+
+/** slug de nome de missão: lowercase, [a-z0-9-], máx. 24 chars (espelha worktreeService). */
+export function missionSlug(name: string): string {
+  const s = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 24)
+    .replace(/-+$/, '')
+  return s || 'mission'
+}
+
+/** Preview de branch/path antes do create (id real só existe no main). */
+export function previewWorktree(root: string, name: string): { branch: string; path: string } {
+  const s = missionSlug(name || 'mission')
+  const id8 = 'xxxxxxxx'
+  const branch = `maestro/${s}-${id8}`
+  const sep = root.includes('\\') ? '\\' : '/'
+  const cleaned = root.replace(/[/\\]+$/, '')
+  const parts = cleaned.split(/[/\\]/)
+  const base = parts.pop() ?? 'project'
+  const parent = parts.join(sep)
+  const path = parent
+    ? `${parent}${sep}${base}-worktrees${sep}${s}-${id8}`
+    : `${base}-worktrees${sep}${s}-${id8}`
+  return { branch, path }
+}
+
+type Step = 1 | 2 | 3
+
+const MODES: { mode: MissionMode; name: string; desc: string }[] = [
+  {
+    mode: 'free',
+    name: 'Livre',
+    desc: 'Exploração — você escolhe os panes e o fluxo.',
+  },
+  {
+    mode: 'squad',
+    name: 'Squad',
+    desc: 'Orquestração na F4 — por ora se comporta como Livre.',
+  },
+]
+
+export function MissionWizard({ onClose }: { onClose: () => void }) {
+  const currentProject = useProject((s) => s.currentProject)
+  const setActive = useMissions((s) => s.setActive)
+  const refresh = useMissions((s) => s.refresh)
+
+  const [step, setStep] = useState<Step>(1)
+  const [mode, setMode] = useState<MissionMode>('free')
+  const [name, setName] = useState('')
+  const [intake, setIntake] = useState('')
+  const [useWorktree, setUseWorktree] = useState(false)
+  const [isRepo, setIsRepo] = useState(false)
+  const [repoChecked, setRepoChecked] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+
+  useEffect(() => {
+    let cancelled = false
+    async function check() {
+      if (!currentProject) {
+        if (!cancelled) {
+          setIsRepo(false)
+          setRepoChecked(true)
+        }
+        return
+      }
+      try {
+        const st = await window.term.invoke('git:status', undefined)
+        if (!cancelled) {
+          setIsRepo(st.isRepo)
+          setRepoChecked(true)
+        }
+      } catch {
+        if (!cancelled) {
+          setIsRepo(false)
+          setRepoChecked(true)
+        }
+      }
+    }
+    void check()
+    return () => { cancelled = true }
+  }, [currentProject])
+
+  const worktreeEnabled = Boolean(currentProject) && isRepo
+  const preview = useMemo(
+    () => (currentProject ? previewWorktree(currentProject, name) : null),
+    [currentProject, name],
+  )
+
+  function canNextFrom1(): boolean {
+    return mode === 'free' || mode === 'squad'
+  }
+
+  function canNextFrom2(): boolean {
+    return name.trim().length > 0
+  }
+
+  async function create() {
+    if (!name.trim()) {
+      setErr('Nome é obrigatório')
+      return
+    }
+    setBusy(true)
+    setErr('')
+    try {
+      const r = await window.term.invoke('mission:create', {
+        name: name.trim(),
+        mode,
+        intake,
+        useWorktree: useWorktree && worktreeEnabled,
+      })
+      if (!r.ok) {
+        setErr(r.message)
+        return
+      }
+      setActive(r.mission.id)
+      void refresh()
+      onClose()
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60"
+      data-testid="mission-wizard-slot"
+      onClick={onClose}
+    >
+      <div
+        className="w-[560px] max-h-[90vh] overflow-auto rounded-lg border border-zinc-700 bg-zinc-900 p-5 text-sm"
+        onClick={(e) => e.stopPropagation()}
+        data-testid="mission-wizard"
+      >
+        <div className="mb-1 flex items-center justify-between">
+          <div className="text-base font-semibold">Nova Missão</div>
+          <div className="text-[11px] text-zinc-500" data-testid="wizard-step-indicator">
+            passo {step}/3
+          </div>
+        </div>
+
+        {step === 1 && (
+          <div data-testid="wizard-step-mode">
+            <div className="mb-2 text-xs text-zinc-400">Modo</div>
+            <div className="mb-4 grid grid-cols-2 gap-2">
+              {MODES.map((m) => (
+                <button
+                  key={m.mode}
+                  type="button"
+                  onClick={() => setMode(m.mode)}
+                  data-testid={`mode-${m.mode}`}
+                  className={`rounded border p-3 text-left ${
+                    mode === m.mode
+                      ? 'border-sky-500 bg-sky-950/30'
+                      : 'border-zinc-700 bg-zinc-800/40'
+                  }`}
+                >
+                  <div className="font-medium">{m.name}</div>
+                  <div className="text-[11px] text-zinc-400">{m.desc}</div>
+                </button>
+              ))}
+            </div>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={onClose} className="rounded px-3 py-1 text-zinc-400">
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={!canNextFrom1()}
+                onClick={() => setStep(2)}
+                className="rounded bg-sky-700 px-3 py-1 text-white disabled:opacity-40"
+              >
+                Continuar
+              </button>
+            </div>
+          </div>
+        )}
+
+        {step === 2 && (
+          <div data-testid="wizard-step-intake">
+            <div className="mb-1 text-xs text-zinc-400">Nome</div>
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className="mb-4 w-full rounded bg-zinc-800 p-2"
+              placeholder="ex: fix auth"
+              data-testid="mission-name"
+              autoFocus
+            />
+            <div className="mb-1 text-xs text-zinc-400">
+              Briefing {mode === 'free' ? '(opcional)' : ''}
+            </div>
+            <textarea
+              value={intake}
+              onChange={(e) => setIntake(e.target.value)}
+              rows={4}
+              className="mb-4 w-full rounded bg-zinc-800 p-2"
+              placeholder="Contexto para os agentes…"
+              data-testid="mission-intake"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setStep(1)}
+                className="rounded px-3 py-1 text-zinc-400"
+              >
+                Voltar
+              </button>
+              <button
+                type="button"
+                disabled={!canNextFrom2()}
+                onClick={() => { setErr(''); setStep(3) }}
+                className="rounded bg-sky-700 px-3 py-1 text-white disabled:opacity-40"
+              >
+                Continuar
+              </button>
+            </div>
+          </div>
+        )}
+
+        {step === 3 && (
+          <div data-testid="wizard-step-worktree">
+            <label
+              className={`mb-2 flex items-start gap-2 text-xs ${
+                worktreeEnabled ? 'text-zinc-200' : 'text-zinc-500'
+              }`}
+            >
+              <input
+                type="checkbox"
+                checked={useWorktree && worktreeEnabled}
+                disabled={!worktreeEnabled || busy}
+                onChange={(e) => setUseWorktree(e.target.checked)}
+                data-testid="use-worktree"
+                className="mt-0.5"
+              />
+              <span>
+                <span className="font-medium">Isolar em git worktree</span>
+                <span className="mt-0.5 block text-[11px] text-zinc-500">
+                  Cria um branch e pasta irmã do repo para o trabalho da missão.
+                </span>
+              </span>
+            </label>
+
+            {!worktreeEnabled && repoChecked && (
+              <div className="mb-3 text-[11px] text-zinc-500" data-testid="worktree-hint">
+                {!currentProject
+                  ? 'Abra um projeto para usar worktree.'
+                  : 'Worktree indisponível — projeto não é um repositório git (ou git ausente no PATH).'}
+              </div>
+            )}
+
+            {useWorktree && worktreeEnabled && preview && (
+              <div
+                className="mb-3 rounded border border-zinc-800 bg-zinc-950/60 p-2 font-mono text-[11px] text-zinc-400"
+                data-testid="worktree-preview"
+              >
+                <div>
+                  <span className="text-zinc-600">branch </span>
+                  {preview.branch}
+                </div>
+                <div className="mt-0.5 break-all">
+                  <span className="text-zinc-600">path </span>
+                  {preview.path}
+                </div>
+              </div>
+            )}
+
+            {err && (
+              <div className="mb-3 text-xs text-red-400" data-testid="wizard-error" role="alert">
+                {err}
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => { setErr(''); setStep(2) }}
+                className="rounded px-3 py-1 text-zinc-400"
+              >
+                Voltar
+              </button>
+              <button
+                type="button"
+                disabled={busy || !name.trim()}
+                onClick={() => void create()}
+                className="rounded bg-sky-700 px-3 py-1 text-white disabled:opacity-40"
+                data-testid="create-mission"
+              >
+                {busy ? 'Criando…' : 'Criar'}
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}

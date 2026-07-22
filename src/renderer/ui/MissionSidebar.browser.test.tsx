@@ -32,6 +32,9 @@ beforeEach(() => {
     if (ch === 'mission:list') return useMissions.getState().missions
     if (ch === 'tasks:list') return useMissions.getState().tasks
     if (ch === 'mission:archive') return { ok: true, paneIds: [] }
+    if (ch === 'git:status') {
+      return { isRepo: false, branch: null, ahead: 0, behind: 0, hasRemote: false, staged: [], unstaged: [] }
+    }
     return undefined
   })
   ;(window as unknown as { term: object }).term = {

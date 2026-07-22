@@ -3,6 +3,7 @@ import type { MissionStatus, MissionView } from '@shared/missions'
 import { useMissions } from '../store/missionStore'
 import { useGrid } from '../store/gridStore'
 import { closePaneTree } from '../grid/PaneFrame'
+import { MissionWizard } from './MissionWizard'
 
 /** Paleta de status de missão (paridade com dots de agente / AgentTreeView). */
 export const missionStatusColor: Record<MissionStatus, string> = {
@@ -179,29 +180,7 @@ export function MissionSidebar() {
         </button>
       )}
 
-      {/* MissionWizard completo chega na §4.13; o botão já abre o slot. */}
-      {showWizard && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60"
-          data-testid="mission-wizard-slot"
-          onClick={() => setShowWizard(false)}
-        >
-          <div
-            className="w-[420px] rounded-lg border border-zinc-700 bg-zinc-900 p-4 text-sm"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="mb-2 font-semibold">Nova Missão</div>
-            <p className="mb-3 text-xs text-zinc-500">
-              O assistente de criação (modo → intake → worktree) chega na próxima unidade.
-            </p>
-            <div className="flex justify-end">
-              <button type="button" onClick={() => setShowWizard(false)} className="rounded px-3 py-1 text-zinc-400">
-                Fechar
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {showWizard && <MissionWizard onClose={() => setShowWizard(false)} />}
 
       {archivePrompt && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
