@@ -1,5 +1,6 @@
-import { app, BrowserWindow, Menu, session, Notification } from 'electron'
-import { join } from 'node:path'
+import { app, BrowserWindow, Menu, session, Notification, net } from 'electron'
+import { join, dirname } from 'node:path'
+import { homedir } from 'node:os'
 import { writeFileSync, rmSync } from 'node:fs'
 import { ConfigStore } from './configStore'
 import { ScrollbackStore } from './scrollbackStore'
@@ -31,6 +32,14 @@ import type { QueenInfo } from '@shared/queen'
 import { randomUUID } from 'node:crypto'
 import { projectPathFromArgs, userArgs } from './cliArgs'
 import { applyMcp } from './mcp/inject'
+import { SkillScanner } from './skills/scanner'
+import { installSkill, uninstallSkill } from './skills/installer'
+import { ensureEnforcerFiles, resolveAllowedSkills, skillsAugment as computeSkillsAugment } from './skills/enforcer'
+import { seedRoleSkills, ensureRoleSkill } from './skills/roleSeeder'
+import { adapterFor, cliFromCommand } from './skills/cliAdapters'
+import { RegistryClient, DEFAULT_REGISTRY_URL } from './catalog/registryClient'
+import { CatalogStore } from './catalog/catalogStore'
+import type { SkillCli, SkillInfo, CatalogSearchResult } from '@shared/skills'
 
 const DEV_URL = process.env['ELECTRON_RENDERER_URL'] ?? 'http://localhost:5173'
 const scrollbackStore = new ScrollbackStore(join(app.getPath('userData'), 'scrollback'))
@@ -66,6 +75,105 @@ const worktrees = new WorktreeService()
 const emitPinsChanged = () => { if (win && !win.webContents.isDestroyed()) win.webContents.send('pins:changed') }
 const emitMissionsChanged = () => { if (win && !win.webContents.isDestroyed()) win.webContents.send('missions:changed') }
 const emitHandoffsChanged = () => { if (win && !win.webContents.isDestroyed()) win.webContents.send('handoffs:changed') }
+const emitSkillsChanged = () => { if (win && !win.webContents.isDestroyed()) win.webContents.send('skills:changed') }
+
+// F5 — skills instaladas + catálogo (marketplace OSS).
+const skillScanner = new SkillScanner({ home: homedir(), projectRoot: () => config.get().currentProject })
+const catalogStore = new CatalogStore()
+const FETCH_TIMEOUT_MS = 10_000
+async function fetchViaNet(url: string): Promise<Response> {
+  const ac = new AbortController()
+  const timer = setTimeout(() => ac.abort(), FETCH_TIMEOUT_MS)
+  try {
+    const res = await net.fetch(url, { signal: ac.signal })
+    if (!res.ok) throw new Error(`HTTP ${res.status} ao buscar ${url}`)
+    return res
+  } finally { clearTimeout(timer) }
+}
+const registry = new RegistryClient(
+  () => config.get().settings.registryUrl ?? DEFAULT_REGISTRY_URL,
+  {
+    fetchText: async (url) => (await fetchViaNet(url)).text(),
+    fetchBin: async (url) => Buffer.from(await (await fetchViaNet(url)).arrayBuffer()),
+    now: () => Date.now(),
+    cache: catalogStore,
+  },
+)
+
+// F5 §4.13 — allowedSkills da missão (F2/F4): campo aditivo, ainda sem UI que o escreva;
+// null = sem restrição (universo), mesma semântica de ausência em resolveAllowedSkills.
+function missionAllowedSkills(paneId: string): string[] | null {
+  const root = config.get().currentProject
+  if (!root) return null
+  const m = missions.list(root).find((mm) => mm.paneIds.includes(paneId))
+  return m?.allowedSkills ?? null
+}
+
+// pty:create §4.12/4.13 — resolve role/skills do agente (profileId) + allowedSkills da
+// missão do pane, garante a role skill instalada no CLI alvo, e devolve args/env do
+// enforcement mecânico (só claude; demais CLIs são deploy-only, ver skillsAugment).
+function skillsAugmentImpl(command: string, profileId: string | undefined, paneId: string): { args: string[]; env: Record<string, string> } {
+  if (!enforcerPaths) return { args: [], env: {} }
+  const entry = profileId ? project.effectiveEntries()[profileId] : undefined
+  const cli = cliFromCommand(command)
+  const roleSkillId = entry?.role && cli ? ensureRoleSkill(entry.role, cli, homedir()) : null
+  const allowed = resolveAllowedSkills(entry?.skills, missionAllowedSkills(paneId), roleSkillId)
+  return computeSkillsAugment(command, allowed, enforcerPaths)
+}
+
+function installedClisFor(scanned: SkillInfo[], id: string): SkillCli[] {
+  const found = scanned.find((s) => s.id.toLowerCase() === id.toLowerCase())
+  return found ? [...new Set(found.presences.map((p) => p.cli))] : []
+}
+
+async function catalogSearch(query: string, cli?: SkillCli): Promise<{ items: CatalogSearchResult[]; stale: boolean }> {
+  const { index, stale } = await registry.index()
+  const q = query.trim().toLowerCase()
+  const scanned = skillScanner.scan()
+  const items = index.items
+    .filter((it) => {
+      if (cli && !it.clis.includes(cli)) return false
+      if (!q) return true
+      return it.id.toLowerCase().includes(q) || it.name.toLowerCase().includes(q) ||
+        it.description.toLowerCase().includes(q) || it.tags.some((t) => t.toLowerCase().includes(q))
+    })
+    .map((it) => ({ ...it, installed: installedClisFor(scanned, it.id) }))
+  return { items, stale }
+}
+
+// Núcleo do install — usado tanto pela tool MCP (propaga throw; o SDK devolve isError) quanto
+// pelo IPC (catalogInstall abaixo, que envolve em {ok,message,skills} pro painel).
+async function installFromRegistry(id: string, cli: SkillCli): Promise<{ path: string }> {
+  const { index } = await registry.index()
+  const item = index.items.find((it) => it.id === id)
+  if (!item) throw new Error(`skill "${id}" não encontrada no catálogo`)
+  const files = await registry.fetchItemFiles(item)
+  const targetDir = adapterFor(cli).installDir(homedir())
+  const r = installSkill({ id: item.id, files, targetDir })
+  catalogStore.pushInstall(item.id, cli)
+  return r
+}
+
+async function mcpCatalogSearch(query: string, cli?: SkillCli): Promise<CatalogSearchResult[]> {
+  return (await catalogSearch(query, cli)).items
+}
+
+async function catalogInstall(id: string, cli: SkillCli): Promise<{ ok: boolean; message?: string; skills: SkillInfo[] }> {
+  try {
+    await installFromRegistry(id, cli)
+    return { ok: true, skills: skillScanner.scan() }
+  } catch (e) {
+    return { ok: false, message: e instanceof Error ? e.message : String(e), skills: skillScanner.scan() }
+  }
+}
+
+function skillsUninstall(id: string, cli: SkillCli): SkillInfo[] {
+  const scanned = skillScanner.scan()
+  const info = scanned.find((s) => s.id.toLowerCase() === id.toLowerCase())
+  const presence = info?.presences.find((p) => p.cli === cli && p.scope === 'user' && p.managedByMaestro)
+  if (presence) uninstallSkill(dirname(presence.path))
+  return skillScanner.scan()
+}
 // F4 (squad mode): estado vivo + entregas duráveis + wake event-driven + injeção de briefing.
 const handoffs = new HandoffStore()
 const wake = new WakeWriter({ write: (id, d) => ptyHost.write(id, d), isRunning: (id) => agentTree.get(id)?.status === 'running' })
@@ -84,6 +192,7 @@ const bridge = new RendererBridge(() => win?.webContents ?? null)
 const squad = new SquadRuntime({ kill: async (id) => { try { await bridge.request('terminals.kill', { id }) } catch { /* pane já fechado */ } } })
 let queen: QueenHandle | null = null
 let mcpConfigPath: string | null = null
+let enforcerPaths: { settingsPath: string; hookPath: string } | null = null
 function queenInfo(): QueenInfo {
   return { running: queen != null, url: queen?.url ?? null, port: queen?.port ?? null, token: queen?.token ?? null, mcpConfigPath }
 }
@@ -160,6 +269,10 @@ app.whenReady().then(async () => {
   )
   ptyHost.start()
   scrollbackStore.prune(config.get().panes.map((p) => p.id))
+  // F5 §4.13 — enforcement mecânico (hook do claude) + seed das 4 role skills (re-seed
+  // estilo "Originals", idempotente): ambos precisam rodar antes do 1º spawn de pane.
+  enforcerPaths = ensureEnforcerFiles(app.getPath('userData'))
+  seedRoleSkills(homedir())
   queen = await startQueen({
     discussionRunner: discussion,
     discussionStore,
@@ -205,6 +318,8 @@ app.whenReady().then(async () => {
       return byName ? { profileId: byName[0], agentName: byName[1].name ?? byName[0] } : null
     },
     onHandoffsChanged: emitHandoffsChanged,
+    // --- F5 ---
+    catalog: { search: mcpCatalogSearch, install: installFromRegistry },
   }, new QueenAuth(config.getOrCreateQueenToken()), { port: config.get().settings.queenPort })
   // publish url+token for agents/users (the panel references this file)
   try {
@@ -247,6 +362,18 @@ app.whenReady().then(async () => {
     notifyTask: maybeNotify,
     mcpAugment: (command, cwd, terminalId) =>
       applyMcp(command, cwd, queen ? { url: queen.url, token: queen.token } : null, mcpConfigPath, terminalId),
+    // --- F5 ---
+    skills: { scan: () => skillScanner.scan(), uninstall: skillsUninstall },
+    catalog: {
+      search: catalogSearch,
+      install: catalogInstall,
+      refresh: async () => {
+        try { const r = await registry.index(true); return { ok: true, stale: r.stale } }
+        catch { return { ok: false, stale: true } }
+      },
+    },
+    skillsAugment: skillsAugmentImpl,
+    emitSkillsChanged,
   })
   Menu.setApplicationMenu(null)
   createWindow()

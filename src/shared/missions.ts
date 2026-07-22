@@ -21,6 +21,10 @@ export interface Mission {
   createdAt: number
   roster?: MissionRosterEntry[]   // F4 — squad: agentes invocáveis pelo maestro
   gateReason?: string             // F4 — motivo do último gate solicitado pelo maestro
+  // F5 §4.13 — decisão provisória: extensão aditiva para o skillsAugment interseccionar
+  // com ProfileEntry.skills. undefined/ausente = missão não restringe (universo); nenhuma
+  // superfície escreve este campo ainda (fica para a UI/wizard de missão restringir skills).
+  allowedSkills?: string[]
 }
 
 // visão computada (não persistida) devolvida por mission:list
