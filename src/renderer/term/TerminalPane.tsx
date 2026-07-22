@@ -15,8 +15,11 @@ import { registerTerminalReader, unregisterTerminalReader } from '../queen/termi
 import { useGrid } from '../store/gridStore'
 import { nextRestart } from '../reliability/restart'
 import { initialArm, armOnInput, noteOutput, onIdle } from '../notify/taskSignal'
+import { nextStatus, type PaneSignal } from '../state/paneLifecycle'
 
 const IDLE_MS = 4000
+const SAVE_DEBOUNCE_MS = 5000   // salva 5s após o último output
+const SAVE_FLOOR_MS = 15000     // ...mas no máximo 1 write a cada 15s
 
 export function TerminalPane({ pane }: { pane: PaneConfig }) {
   const host = useRef<HTMLDivElement>(null)
@@ -28,6 +31,11 @@ export function TerminalPane({ pane }: { pane: PaneConfig }) {
     const el = host.current
     if (!el) return
     let disposed = false
+    // emite um sinal de ciclo de vida para o gridStore (FSM pura)
+    const sig = (s: PaneSignal) => {
+      const g = useGrid.getState()
+      g.setStatus(pane.id, nextStatus(g.status[pane.id] ?? 'starting', s))
+    }
     const fireTaskDone = () => {
       void window.term.invoke('app:notify', { title: 'Maestro — tarefa concluída', body: pane.name ?? pane.command, paneId: pane.id })
     }
@@ -51,12 +59,26 @@ export function TerminalPane({ pane }: { pane: PaneConfig }) {
     let cleanupExit = () => {}
     let webgl: WebglAddon | null = null
 
+    // guard de fit: pane oculto (maximização de outro) tem dims 0 → cols/rows lixo
+    // → pty:resize rejeitado pelo zod (positive()). O observer redispara ao reexibir.
+    const safeFit = () => { if (el.clientWidth >= 2 && el.clientHeight >= 2) fit.fit() }
+
+    // autosave debounced: 5s após o último output, com piso de 15s entre writes
+    // (substitui o interval de 30s da F0). O save no unmount cobre o fechamento normal.
+    let saveTimer: ReturnType<typeof setTimeout> | null = null
+    let lastSave = 0
+    const doSave = () => { saveTimer = null; lastSave = Date.now(); void window.term.invoke('scrollback:save', { id: pane.id, data: serialize.serialize() }) }
+    const scheduleSave = () => {
+      if (saveTimer) return
+      saveTimer = setTimeout(doSave, Math.max(SAVE_DEBOUNCE_MS, SAVE_FLOOR_MS - (Date.now() - lastSave)))
+    }
+
     async function start() {
       const saved = await window.term.invoke('scrollback:load', { id: pane.id })
       if (disposed) return
       if (typeof saved === 'string' && saved) term.write(saved)
       term.open(el!)
-      fit.fit()
+      safeFit()
       term.focus()
       registerTerminalReader(pane.id, () => serialize.serialize())
 
@@ -75,33 +97,38 @@ export function TerminalPane({ pane }: { pane: PaneConfig }) {
 
       cleanupData = window.term.onPtyData(pane.id, ({ data }) => {
         term.write(data)
+        sig({ kind: 'output' })
+        scheduleSave()
         arm.current = noteOutput(arm.current)
         if (idleTimer.current) clearTimeout(idleTimer.current)
         idleTimer.current = setTimeout(() => {
           const { fire, next } = onIdle(arm.current); arm.current = next
+          sig(fire ? { kind: 'task-done' } : { kind: 'quiet' })
           if (fire) fireTaskDone()
         }, IDLE_MS)
       })
       // sinais explícitos do CLI: bell + OSC 9 (iTerm/WT, ignora 9;4 progress) + OSC 777
-      term.onBell(() => fireTaskDone())
-      term.parser.registerOscHandler(9, (data) => { if (!data.startsWith('4;')) fireTaskDone(); return true })
-      term.parser.registerOscHandler(777, () => { fireTaskDone(); return true })
+      term.onBell(() => { sig({ kind: 'task-done' }); fireTaskDone() })
+      term.parser.registerOscHandler(9, (data) => { if (!data.startsWith('4;')) { sig({ kind: 'task-done' }); fireTaskDone() } return true })
+      term.parser.registerOscHandler(777, () => { sig({ kind: 'task-done' }); fireTaskDone(); return true })
       cleanupExit = window.term.onPtyExit(pane.id, ({ code, reason }) => {
         if (idleTimer.current) { clearTimeout(idleTimer.current); idleTimer.current = null }
         arm.current = initialArm()
         useGrid.getState().setExited(pane.id, code)
         const { restart, delayMs } = nextRestart(pane.autoRestart, code, restarts.current)
+        sig({ kind: 'exit', code, willRestart: restart })
         if (restart) {
           restarts.current += 1
           term.writeln(`\r\n\x1b[33m[reiniciando ${restarts.current}/3 em ${delayMs}ms…]\x1b[0m`)
-          setTimeout(() => { if (!disposed) { useGrid.getState().clearExited(pane.id); void window.term.invoke('pty:create', { id: pane.id, command: pane.command, args: pane.args, cwd: pane.cwd, env: pane.env, cols: term.cols, rows: term.rows, origin: pane.origin ?? 'user', projectRoot: pane.projectRoot, name: pane.name, parentId: pane.parentId }) } }, delayMs)
+          setTimeout(() => { if (!disposed) { useGrid.getState().clearExited(pane.id); sig({ kind: 'spawn' }); void window.term.invoke('pty:create', { id: pane.id, command: pane.command, args: pane.args, cwd: pane.cwd, env: pane.env, cols: term.cols, rows: term.rows, origin: pane.origin ?? 'user', projectRoot: pane.projectRoot, name: pane.name, parentId: pane.parentId }) } }, delayMs)
         } else {
           term.writeln(`\r\n\x1b[31m[processo terminou code=${code}${reason ? ' ' + reason : ''}]\x1b[0m`)
         }
       })
-      term.onData((d) => { arm.current = armOnInput(); void window.term.invoke('pty:write', { id: pane.id, data: d }) })
+      term.onData((d) => { sig({ kind: 'input' }); arm.current = armOnInput(); void window.term.invoke('pty:write', { id: pane.id, data: d }) })
 
       try {
+        sig({ kind: 'spawn' })
         await window.term.invoke('pty:create', {
           id: pane.id, command: pane.command, args: pane.args, cwd: pane.cwd,
           env: pane.env, cols: term.cols, rows: term.rows,
@@ -110,6 +137,8 @@ export function TerminalPane({ pane }: { pane: PaneConfig }) {
         })
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e)
+        // TRUST_REQUIRED lança antes do spawn → sem pty:exit; emite exit sintético p/ ir a 'error'
+        sig({ kind: 'exit', code: 1, willRestart: false })
         if (msg.includes('TRUST_REQUIRED')) term.writeln('\r\n\x1b[33m[pasta não confiável — confie no projeto para rodar este perfil]\x1b[0m')
         else term.writeln(`\r\n\x1b[31m[falha ao iniciar: ${msg}]\x1b[0m`)
       }
@@ -124,20 +153,15 @@ export function TerminalPane({ pane }: { pane: PaneConfig }) {
       term.options.fontFamily = s.settings.fontFamily
       term.options.fontSize = s.settings.fontSize
       term.options.theme = resolveTheme(s.settings.theme)
-      fit.fit()
+      safeFit()
     })
     // tema "system": re-aplica quando o SO troca de esquema, sem reload
     const mq = window.matchMedia('(prefers-color-scheme: dark)')
     const onScheme = () => { if (useSettings.getState().settings.theme === 'system') term.options.theme = resolveTheme('system') }
     mq.addEventListener('change', onScheme)
 
-    // autosave: o unmount-save não roda no quit da janela — o intervalo de 30s
-    // é o que garante durabilidade do scrollback (perda máxima aceita: 30s).
-    const saveTimer = setInterval(() => {
-      void window.term.invoke('scrollback:save', { id: pane.id, data: serialize.serialize() })
-    }, 30_000)
-
     const ro = new ResizeObserver(() => {
+      if (el.clientWidth < 2 || el.clientHeight < 2) return   // oculto por maximização: dims 0 → não redimensiona
       fit.fit()
       void window.term.invoke('pty:resize', { id: pane.id, cols: term.cols, rows: term.rows })
     })
@@ -149,7 +173,7 @@ export function TerminalPane({ pane }: { pane: PaneConfig }) {
     return () => {
       disposed = true
       if (idleTimer.current) clearTimeout(idleTimer.current)
-      clearInterval(saveTimer)
+      if (saveTimer) clearTimeout(saveTimer)
       offSettings()
       mq.removeEventListener('change', onScheme)
       ro.disconnect()
