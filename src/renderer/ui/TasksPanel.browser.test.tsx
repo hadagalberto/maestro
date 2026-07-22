@@ -1,8 +1,16 @@
 import { render } from 'vitest-browser-react'
 import { expect, test, beforeEach, vi } from 'vitest'
 import type { MissionTask, MissionView } from '@shared/missions'
+import type { Handoff } from '@shared/queen'
 import { TasksPanel } from './TasksPanel'
 import { useMissions } from '../store/missionStore'
+
+const handoff = (id: string, agentName: string, status: Handoff['status'], summary: string): Handoff => ({
+  id, missionId: 'm1', projectRoot: '/p', from: { terminalId: 'w', agentName }, to: 'orch',
+  status, summary, artifacts: [{ description: 'x' }], createdAt: 1, acceptedAt: 1,
+})
+
+let handoffList: Handoff[] = []
 
 const mission = (partial: Partial<MissionView> & { id: string; name: string }): MissionView => ({
   mode: 'free',
@@ -26,9 +34,11 @@ let pushCb: (() => void) | null = null
 
 beforeEach(() => {
   pushCb = null
+  handoffList = []
   const invoke = vi.fn().mockImplementation(async (ch: string) => {
     if (ch === 'mission:list') return useMissions.getState().missions
     if (ch === 'tasks:list') return useMissions.getState().tasks
+    if (ch === 'handoffs:list') return handoffList
     return undefined
   })
   ;(window as unknown as { term: object }).term = {
@@ -39,6 +49,7 @@ beforeEach(() => {
         pushCb = null
       }
     },
+    onHandoffsChanged: () => () => {},
   }
   useMissions.setState({
     missions: [
@@ -140,4 +151,23 @@ test('seletor filtra por missão e oculta arquivadas', async () => {
   expect(document.body.textContent).not.toContain('escrever testes')
   await expect.element(screen.getByTestId('tasks-count-todo')).toHaveTextContent('1')
   await expect.element(screen.getByTestId('tasks-count-doing')).toHaveTextContent('0')
+})
+
+test('feed de handoffs vazio mostra placeholder', async () => {
+  handoffList = []
+  const screen = await render(<TasksPanel onClose={() => {}} />)
+  await expect.element(screen.getByTestId('handoffs-feed')).toBeVisible()
+  await expect.element(screen.getByTestId('handoffs-empty')).toBeVisible()
+})
+
+test('feed lista handoffs com agente, status e summary', async () => {
+  handoffList = [
+    handoff('h1', 'reviewer-1', 'done', 'implementei o login'),
+    handoff('h2', 'scout-2', 'blocked', 'travado no build'),
+  ]
+  const screen = await render(<TasksPanel onClose={() => {}} />)
+  await expect.element(screen.getByTestId('handoff-h1')).toBeVisible()
+  await expect.element(screen.getByText('reviewer-1')).toBeVisible()
+  await expect.element(screen.getByText('implementei o login')).toBeVisible()
+  await expect.element(screen.getByText('travado no build')).toBeVisible()
 })

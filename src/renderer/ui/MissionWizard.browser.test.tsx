@@ -1,9 +1,15 @@
 import { render } from 'vitest-browser-react'
 import { expect, test, beforeEach, vi } from 'vitest'
 import type { Mission, MissionMode } from '@shared/missions'
-import { MissionWizard, missionSlug, previewWorktree } from './MissionWizard'
+import { MissionWizard, missionSlug, previewWorktree, squadPreamble } from './MissionWizard'
 import { useMissions } from '../store/missionStore'
 import { useProject } from '../store/projectStore'
+import { useGrid } from '../store/gridStore'
+
+const SQUAD_PROFILES = [
+  { id: 'maestro', name: 'Maestro', command: 'claude', args: [], autoStart: false, role: 'orchestrator' as const, source: 'project' as const },
+  { id: 'coder', name: 'Coder', command: 'claude', args: [], autoStart: false, role: 'executor' as const, source: 'project' as const },
+]
 
 const emptyProject = {
   currentProject: null as string | null,
@@ -74,13 +80,20 @@ test('previewWorktree monta branch e pasta irmã', () => {
   expect(p.path.replace(/\\/g, '/')).toBe('/repos/app-worktrees/fix-auth-xxxxxxxx')
 })
 
+test('squadPreamble lista o roster e o intake', () => {
+  const s = squadPreamble([{ agent: 'Coder', profileId: 'coder', role: 'executor' }], 'faça X')
+  expect(s).toMatch(/agent_invoke/)
+  expect(s).toMatch(/- Coder \(executor\)/)
+  expect(s).toMatch(/faça X/)
+})
+
 test('abre no passo 1 com cards Livre e Squad', async () => {
   mockTerm({ isRepo: true })
   const screen = await render(<MissionWizard onClose={() => {}} />)
   await expect.element(screen.getByTestId('wizard-step-mode')).toBeVisible()
   await expect.element(screen.getByTestId('mode-free')).toBeVisible()
   await expect.element(screen.getByTestId('mode-squad')).toBeVisible()
-  await expect.element(screen.getByText(/orquestração na F4/i)).toBeVisible()
+  await expect.element(screen.getByText(/orquestra um roster/i)).toBeVisible()
   await expect.element(screen.getByText('passo 1/3')).toBeVisible()
 })
 
@@ -179,7 +192,6 @@ test('{ok:true} seta active e fecha', async () => {
   const onClose = vi.fn()
   const screen = await render(<MissionWizard onClose={onClose} />)
 
-  await screen.getByTestId('mode-squad').click()
   await screen.getByRole('button', { name: 'Continuar' }).click()
   await screen.getByPlaceholder('ex: fix auth').fill('ok missao')
   await screen.getByPlaceholder('Contexto para os agentes…').fill('brief')
@@ -190,6 +202,74 @@ test('{ok:true} seta active e fecha', async () => {
     expect(useMissions.getState().activeMissionId).toBe('m-ok')
     expect(onClose).toHaveBeenCalled()
   })
+})
+
+test('squad: maestro obrigatório + roster ≥1 barram o Continuar do passo 2', async () => {
+  useProject.setState({ ...emptyProject, currentProject: '/repos/app', profiles: SQUAD_PROFILES as never })
+  mockTerm({ isRepo: true })
+  const screen = await render(<MissionWizard onClose={() => {}} />)
+
+  await screen.getByTestId('mode-squad').click()
+  await screen.getByRole('button', { name: 'Continuar' }).click()
+  await expect.element(screen.getByTestId('squad-config')).toBeVisible()
+
+  // com nome mas sem maestro/roster → Continuar desabilitado
+  await screen.getByPlaceholder('ex: fix auth').fill('build feature')
+  await expect.element(screen.getByRole('button', { name: 'Continuar' })).toBeDisabled()
+
+  // escolhe maestro — ainda falta roster
+  await screen.getByTestId('maestro-select').selectOptions('Maestro')
+  await expect.element(screen.getByRole('button', { name: 'Continuar' })).toBeDisabled()
+
+  // seleciona 1 agente no roster → habilita
+  await screen.getByTestId('roster-chip-coder').click()
+  await expect.element(screen.getByRole('button', { name: 'Continuar' })).toBeEnabled()
+})
+
+test('squad: cria com roster, spawna o maestro e injeta o briefing', async () => {
+  useProject.setState({ ...emptyProject, currentProject: '/repos/app', profiles: SQUAD_PROFILES as never })
+  useGrid.setState({ panes: [], activePaneId: null, exited: {}, status: {}, maximizedId: null })
+  const invoke = mockTerm({
+    isRepo: false,
+    create: async (args) => ({
+      ok: true,
+      mission: {
+        id: 'm-squad',
+        name: (args as { name: string }).name,
+        mode: 'squad',
+        status: 'draft',
+        intake: (args as { intake: string }).intake,
+        paneIds: [],
+        createdAt: 1,
+      },
+    }),
+  })
+  const onClose = vi.fn()
+  const screen = await render(<MissionWizard onClose={onClose} />)
+
+  await screen.getByTestId('mode-squad').click()
+  await screen.getByRole('button', { name: 'Continuar' }).click()
+  await screen.getByPlaceholder('ex: fix auth').fill('squad mission')
+  await screen.getByPlaceholder('Contexto para os agentes…').fill('faça o site')
+  await screen.getByTestId('maestro-select').selectOptions('Maestro')
+  await screen.getByTestId('roster-chip-coder').click()
+  await screen.getByRole('button', { name: 'Continuar' }).click()
+  await screen.getByTestId('create-mission').click()
+
+  await vi.waitFor(() => {
+    expect(useMissions.getState().activeMissionId).toBe('m-squad')
+    expect(onClose).toHaveBeenCalled()
+  })
+  // mission:create recebeu o roster
+  expect(invoke).toHaveBeenCalledWith('mission:create', expect.objectContaining({
+    mode: 'squad',
+    roster: [{ agent: 'Coder', profileId: 'coder', role: 'executor' }],
+  }))
+  // spawnou 1 pane (o maestro, role orchestrator) e injetou o briefing
+  const panes = useGrid.getState().panes
+  expect(panes).toHaveLength(1)
+  expect(panes[0].role).toBe('orchestrator')
+  expect(invoke).toHaveBeenCalledWith('mission:injectBriefing', expect.objectContaining({ paneId: panes[0].id }))
 })
 
 test('checkbox worktree + preview com repo git', async () => {

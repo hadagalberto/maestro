@@ -1,7 +1,26 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { MissionMode } from '@shared/missions'
+import type { MissionMode, MissionRosterEntry } from '@shared/missions'
 import { useMissions } from '../store/missionStore'
 import { useProject } from '../store/projectStore'
+import { useGrid } from '../store/gridStore'
+import { paneFromProfile } from '../missions/paneFromProfile'
+
+/** Preâmbulo de protocolo injetado no maestro: roster + como coordenar. */
+export function squadPreamble(roster: MissionRosterEntry[], intake: string): string {
+  const names = roster.map((r) => `- ${r.agent} (${r.role})`).join('\n')
+  return [
+    'Você é o maestro (orchestrator) desta missão squad no Maestro.',
+    'Coordene delegando — você não edita arquivos nem roda shell.',
+    'Roster disponível (invoque por nome com agent_invoke):',
+    names || '- (roster vazio)',
+    'Protocolo: use agent_invoke(agent, briefing, effort?) para delegar; cada worker',
+    'devolve via handoff_submit e você acompanha com handoff_list. Ao concluir uma etapa',
+    'que precise de aprovação humana, chame mission_set_status(status:"gate", reason).',
+    '',
+    'Intake da missão:',
+    intake || '(sem intake)',
+  ].join('\n')
+}
 
 /** slug de nome de missão: lowercase, [a-z0-9-], máx. 24 chars (espelha worktreeService). */
 export function missionSlug(name: string): string {
@@ -41,12 +60,13 @@ const MODES: { mode: MissionMode; name: string; desc: string }[] = [
   {
     mode: 'squad',
     name: 'Squad',
-    desc: 'Orquestração na F4 — por ora se comporta como Livre.',
+    desc: 'Um maestro orquestra um roster de agentes via handoffs.',
   },
 ]
 
 export function MissionWizard({ onClose }: { onClose: () => void }) {
   const currentProject = useProject((s) => s.currentProject)
+  const profiles = useProject((s) => s.profiles)
   const setActive = useMissions((s) => s.setActive)
   const refresh = useMissions((s) => s.refresh)
 
@@ -54,11 +74,16 @@ export function MissionWizard({ onClose }: { onClose: () => void }) {
   const [mode, setMode] = useState<MissionMode>('free')
   const [name, setName] = useState('')
   const [intake, setIntake] = useState('')
+  const [maestroId, setMaestroId] = useState('')
+  const [rosterIds, setRosterIds] = useState<string[]>([])
   const [useWorktree, setUseWorktree] = useState(false)
   const [isRepo, setIsRepo] = useState(false)
   const [repoChecked, setRepoChecked] = useState(false)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
+
+  // maestro = agentes role orchestrator do catálogo (F3); roster = qualquer agente
+  const orchestrators = useMemo(() => profiles.filter((p) => p.role === 'orchestrator'), [profiles])
 
   useEffect(() => {
     let cancelled = false
@@ -98,7 +123,21 @@ export function MissionWizard({ onClose }: { onClose: () => void }) {
   }
 
   function canNextFrom2(): boolean {
-    return name.trim().length > 0
+    if (name.trim().length === 0) return false
+    // squad exige maestro (orchestrator) + ao menos 1 agente no roster
+    if (mode === 'squad') return maestroId !== '' && rosterIds.length >= 1
+    return true
+  }
+
+  function toggleRoster(id: string) {
+    setRosterIds((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]))
+  }
+
+  function buildRoster(): MissionRosterEntry[] {
+    return rosterIds
+      .map((id) => profiles.find((p) => p.id === id))
+      .filter((p): p is NonNullable<typeof p> => p != null)
+      .map((p) => ({ agent: p.name, profileId: p.id, role: p.role ?? 'executor' }))
   }
 
   async function create() {
@@ -106,20 +145,42 @@ export function MissionWizard({ onClose }: { onClose: () => void }) {
       setErr('Nome é obrigatório')
       return
     }
+    if (mode === 'squad' && (!maestroId || rosterIds.length < 1)) {
+      setErr('Squad exige um maestro e ao menos 1 agente no roster')
+      return
+    }
     setBusy(true)
     setErr('')
     try {
+      const roster = mode === 'squad' ? buildRoster() : undefined
       const r = await window.term.invoke('mission:create', {
         name: name.trim(),
         mode,
         intake,
         useWorktree: useWorktree && worktreeEnabled,
+        roster,
       })
       if (!r.ok) {
         setErr(r.message)
         return
       }
       setActive(r.mission.id)
+      // squad: spawna o pane do maestro (role orchestrator) e injeta o preâmbulo+intake
+      if (mode === 'squad' && roster) {
+        const maestro = profiles.find((p) => p.id === maestroId)
+        if (maestro) {
+          const pane = paneFromProfile(maestro, {
+            projectRoot: currentProject,
+            mission: { id: r.mission.id, worktreePath: r.mission.worktreePath },
+          })
+          useGrid.getState().addPane(pane)
+          await window.term.invoke('mission:attachPane', { missionId: r.mission.id, paneId: pane.id })
+          void window.term.invoke('mission:injectBriefing', {
+            paneId: pane.id,
+            briefing: squadPreamble(roster, intake),
+          })
+        }
+      }
       void refresh()
       onClose()
     } catch (e) {
@@ -206,6 +267,52 @@ export function MissionWizard({ onClose }: { onClose: () => void }) {
               placeholder="Contexto para os agentes…"
               data-testid="mission-intake"
             />
+
+            {mode === 'squad' && (
+              <div data-testid="squad-config">
+                <div className="mb-1 text-xs text-zinc-400">Maestro (orquestrador)</div>
+                {orchestrators.length === 0 ? (
+                  <div className="mb-3 text-[11px] text-amber-400" data-testid="no-orchestrator">
+                    Nenhum agente com role orchestrator no catálogo — defina um em maestro.yml (role: orchestrator).
+                  </div>
+                ) : (
+                  <select
+                    value={maestroId}
+                    onChange={(e) => setMaestroId(e.target.value)}
+                    className="mb-4 w-full rounded bg-zinc-800 p-2"
+                    data-testid="maestro-select"
+                  >
+                    <option value="">— selecione —</option>
+                    {orchestrators.map((p) => (
+                      <option key={p.id} value={p.id}>{p.name}</option>
+                    ))}
+                  </select>
+                )}
+
+                <div className="mb-1 text-xs text-zinc-400">Roster (≥1 agente)</div>
+                <div className="mb-4 flex flex-wrap gap-2" data-testid="roster-chips">
+                  {profiles.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => toggleRoster(p.id)}
+                      data-testid={`roster-chip-${p.id}`}
+                      data-selected={rosterIds.includes(p.id)}
+                      className={`flex items-center gap-1 rounded border px-2 py-1 text-xs ${
+                        rosterIds.includes(p.id) ? 'border-sky-500 bg-sky-950/40' : 'border-zinc-700'
+                      }`}
+                    >
+                      <span className="h-2 w-2 rounded-full" style={{ background: p.color ?? '#6e7681' }} />
+                      {p.name}
+                    </button>
+                  ))}
+                  {profiles.length === 0 && (
+                    <span className="text-[11px] text-zinc-500">nenhum agente no catálogo</span>
+                  )}
+                </div>
+              </div>
+            )}
+
             <div className="flex justify-end gap-2">
               <button
                 type="button"

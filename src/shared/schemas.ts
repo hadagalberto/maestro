@@ -143,11 +143,17 @@ export const notesSetArgs = z.object({ notes: z.string() })
 export const notesAppendArgs = z.object({ chunk: z.string() })
 export const appNotifyArgs = z.object({ title: z.string(), body: z.string(), paneId: z.string().optional() })
 
+export const missionRosterEntrySchema = z.object({
+  agent: z.string().min(1),
+  profileId: z.string().min(1),
+  role: agentRoleSchema,
+})
 export const missionCreateArgs = z.object({
   name: z.string().min(1),
   mode: z.enum(['free', 'squad']),
   intake: z.string(),
   useWorktree: z.boolean(),
+  roster: z.array(missionRosterEntrySchema).optional(),
 })
 export const missionStatusArgs = z.object({
   id: z.string().min(1),

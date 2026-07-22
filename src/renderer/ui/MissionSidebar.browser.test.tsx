@@ -127,3 +127,61 @@ test('contador de tasks done/total na linha da missão', async () => {
   const screen = await render(<MissionSidebar />)
   await expect.element(screen.getByText('1/3')).toBeVisible()
 })
+
+test('missão em gate mostra banner com reason e botões Aprovar/Rejeitar', async () => {
+  useMissions.setState({
+    missions: [mission({ id: 'm-gate', name: 'Gate', status: 'gate', gateReason: 'plano pronto — aprovar?' })],
+    tasks: [],
+    activeMissionId: null,
+  })
+  const screen = await render(<MissionSidebar />)
+  await expect.element(screen.getByTestId('gate-banner-m-gate')).toBeVisible()
+  await expect.element(screen.getByTestId('gate-reason-m-gate')).toHaveTextContent('plano pronto')
+  await expect.element(screen.getByTestId('gate-approve-m-gate')).toBeVisible()
+  await expect.element(screen.getByTestId('gate-reject-m-gate')).toBeVisible()
+})
+
+test('Aprovar chama mission:gate {approve:true}', async () => {
+  const invoke = vi.fn().mockResolvedValue(undefined)
+  ;(window as unknown as { term: object }).term = {
+    invoke: (ch: string, args?: unknown) => {
+      if (ch === 'mission:list') return Promise.resolve(useMissions.getState().missions)
+      if (ch === 'tasks:list') return Promise.resolve(useMissions.getState().tasks)
+      return invoke(ch, args)
+    },
+    onMissionsChanged: () => () => {},
+  }
+  useMissions.setState({
+    missions: [mission({ id: 'm-gate', name: 'Gate', status: 'gate', gateReason: 'ok?' })],
+    tasks: [],
+    activeMissionId: null,
+  })
+  const screen = await render(<MissionSidebar />)
+  await screen.getByTestId('gate-approve-m-gate').click()
+  await vi.waitFor(() => {
+    expect(invoke).toHaveBeenCalledWith('mission:gate', expect.objectContaining({ id: 'm-gate', approve: true }))
+  })
+})
+
+test('Rejeitar envia a nota digitada', async () => {
+  const invoke = vi.fn().mockResolvedValue(undefined)
+  ;(window as unknown as { term: object }).term = {
+    invoke: (ch: string, args?: unknown) => {
+      if (ch === 'mission:list') return Promise.resolve(useMissions.getState().missions)
+      if (ch === 'tasks:list') return Promise.resolve(useMissions.getState().tasks)
+      return invoke(ch, args)
+    },
+    onMissionsChanged: () => () => {},
+  }
+  useMissions.setState({
+    missions: [mission({ id: 'm-gate', name: 'Gate', status: 'gate' })],
+    tasks: [],
+    activeMissionId: null,
+  })
+  const screen = await render(<MissionSidebar />)
+  await screen.getByTestId('gate-note-m-gate').fill('faltou testar')
+  await screen.getByTestId('gate-reject-m-gate').click()
+  await vi.waitFor(() => {
+    expect(invoke).toHaveBeenCalledWith('mission:gate', expect.objectContaining({ id: 'm-gate', approve: false, note: 'faltou testar' }))
+  })
+})

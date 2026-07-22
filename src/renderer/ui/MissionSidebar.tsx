@@ -42,6 +42,19 @@ export function MissionSidebar() {
   const [menuId, setMenuId] = useState<string | null>(null)
   const [archivePrompt, setArchivePrompt] = useState<ArchivePrompt | null>(null)
   const [archiving, setArchiving] = useState(false)
+  const [gateNote, setGateNote] = useState<Record<string, string>>({})
+  const [gateBusy, setGateBusy] = useState<string | null>(null)
+
+  async function decideGate(id: string, approve: boolean) {
+    setGateBusy(id)
+    try {
+      await window.term.invoke('mission:gate', { id, approve, note: gateNote[id] })
+      setGateNote((n) => { const c = { ...n }; delete c[id]; return c })
+      void refresh()
+    } finally {
+      setGateBusy(null)
+    }
+  }
 
   useEffect(() => {
     void refresh()
@@ -163,6 +176,48 @@ export function MissionSidebar() {
                   >
                     Arquivar
                   </button>
+                </div>
+              )}
+              {m.status === 'gate' && (
+                <div
+                  className="mt-1 rounded border border-amber-800/60 bg-amber-950/30 p-2"
+                  data-testid={`gate-banner-${m.id}`}
+                >
+                  <div className="mb-1 text-[11px] font-medium text-amber-300">
+                    Gate de aprovação
+                  </div>
+                  {m.gateReason && (
+                    <div className="mb-1.5 text-[11px] text-zinc-300" data-testid={`gate-reason-${m.id}`}>
+                      {m.gateReason}
+                    </div>
+                  )}
+                  <input
+                    value={gateNote[m.id] ?? ''}
+                    onChange={(e) => setGateNote((n) => ({ ...n, [m.id]: e.target.value }))}
+                    placeholder="nota (opcional, p/ rejeição)"
+                    data-testid={`gate-note-${m.id}`}
+                    className="mb-1.5 w-full rounded bg-zinc-800 px-1.5 py-0.5 text-[11px]"
+                  />
+                  <div className="flex gap-1.5">
+                    <button
+                      type="button"
+                      disabled={gateBusy === m.id}
+                      onClick={() => void decideGate(m.id, true)}
+                      data-testid={`gate-approve-${m.id}`}
+                      className="rounded bg-green-700 px-2 py-0.5 text-[11px] text-white disabled:opacity-40"
+                    >
+                      Aprovar
+                    </button>
+                    <button
+                      type="button"
+                      disabled={gateBusy === m.id}
+                      onClick={() => void decideGate(m.id, false)}
+                      data-testid={`gate-reject-${m.id}`}
+                      className="rounded bg-red-800 px-2 py-0.5 text-[11px] text-white disabled:opacity-40"
+                    >
+                      Rejeitar
+                    </button>
+                  </div>
                 </div>
               )}
             </div>

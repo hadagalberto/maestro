@@ -1,6 +1,58 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { MissionTask, TaskState } from '@shared/missions'
+import type { Handoff } from '@shared/queen'
 import { useMissions } from '../store/missionStore'
+
+const HANDOFF_STATUS_COLOR: Record<Handoff['status'], string> = {
+  done: '#3fb950',
+  partial: '#d29922',
+  blocked: '#f85149',
+}
+
+function HandoffsFeed({ missionId }: { missionId: string }) {
+  const [handoffs, setHandoffs] = useState<Handoff[]>([])
+
+  useEffect(() => {
+    let cancelled = false
+    const load = async () => {
+      const list = await window.term.invoke('handoffs:list', { missionId, limit: 20 })
+      if (!cancelled) setHandoffs(list)
+    }
+    void load()
+    const off = window.term.onHandoffsChanged(() => void load())
+    return () => { cancelled = true; off() }
+  }, [missionId])
+
+  return (
+    <div className="border-t border-zinc-800" data-testid="handoffs-feed">
+      <div className="px-3 py-1.5 text-[10px] uppercase tracking-wide text-zinc-500">
+        Handoffs
+      </div>
+      <div className="max-h-48 space-y-1 overflow-y-auto px-2 pb-2">
+        {handoffs.length === 0 ? (
+          <div className="px-1 py-2 text-center text-[10px] text-zinc-700" data-testid="handoffs-empty">
+            nenhum handoff
+          </div>
+        ) : (
+          handoffs.map((h) => (
+            <div
+              key={h.id}
+              data-testid={`handoff-${h.id}`}
+              className="rounded border border-zinc-800 bg-zinc-950/60 px-2 py-1.5"
+            >
+              <div className="flex items-center gap-1.5">
+                <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: HANDOFF_STATUS_COLOR[h.status] }} title={h.status} />
+                <span className="min-w-0 flex-1 truncate text-[11px] text-zinc-200">{h.from.agentName}</span>
+                <span className="shrink-0 text-[10px] text-zinc-500">{h.status}</span>
+              </div>
+              <div className="mt-0.5 line-clamp-2 text-[11px] text-zinc-400">{h.summary}</div>
+            </div>
+          ))
+        )}
+      </div>
+    </div>
+  )
+}
 
 const COLUMNS: TaskState[] = ['todo', 'doing', 'done']
 
@@ -141,6 +193,8 @@ export function TasksPanel({ onClose }: { onClose: () => void }) {
             })}
           </div>
         )}
+
+        {filterId && <HandoffsFeed missionId={filterId} />}
 
         <div className="border-t border-zinc-800 px-3 py-1.5 text-[10px] text-zinc-600">
           só os agentes movem os itens

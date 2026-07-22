@@ -4,7 +4,7 @@ import type { QueenInfo, Handoff } from './queen'
 import type { GitStatus, GitResult, PrResult } from './git'
 import type { SearchFileResult, SearchOptions, FileContent } from './files'
 import type { Pin } from './pins'
-import type { Mission, MissionMode, MissionStatus, MissionTask, MissionView } from './missions'
+import type { Mission, MissionMode, MissionStatus, MissionTask, MissionView, MissionRosterEntry } from './missions'
 
 export interface ProjectState {
   currentProject: string | null
@@ -64,7 +64,7 @@ export interface IpcRequest {
   'notes:append': { args: { chunk: string }; result: void }
   'app:notify': { args: { title: string; body: string; paneId?: string }; result: void }
   'mission:create': {
-    args: { name: string; mode: MissionMode; intake: string; useWorktree: boolean }
+    args: { name: string; mode: MissionMode; intake: string; useWorktree: boolean; roster?: MissionRosterEntry[] }
     result: { ok: true; mission: Mission } | { ok: false; message: string }
   }
   'mission:list': { args: undefined; result: MissionView[] }
