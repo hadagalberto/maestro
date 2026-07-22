@@ -1,0 +1,6 @@
+version: 1
+profiles:
+  fakeclaude:
+    name: FakeClaude
+    command: node
+    args: ["fake-claude.js"]
