@@ -1,5 +1,6 @@
 import { writeFileSync, readFileSync, existsSync, mkdirSync, statSync } from 'node:fs'
 import { join, dirname } from 'node:path'
+import { paneToken } from '@shared/queen'
 
 // Auto-conecta cada CLI aberto ao servidor MCP da Queen, com a estratégia que cada um
 // suporta de forma não-interativa (verificado nas docs oficiais):
@@ -23,16 +24,12 @@ export function cliKind(command: string): string {
   return (command.split(/[\\/]/).pop() ?? command).replace(/\.(exe|cmd|bat|ps1)$/i, '').toLowerCase()
 }
 
-/** URL da Queen com `?tid=` quando o spawn tem id de pane (codex/opencode embutem literal). */
-function queenUrlFor(queen: QueenLive, terminalId?: string): string {
-  return terminalId ? `${queen.url}?tid=${terminalId}` : queen.url
-}
-
 // --- flag/env (puro) ---
-// terminalId: anexado à URL literal de codex/opencode para a Queen filtrar tools por role (F3).
-// claude/gemini/amp expandem ${MAESTRO_MCP_URL} (já com ?tid= no env do pane); antigravity fica sem tid.
-export function flagEnvFor(command: string, queen: QueenLive, claudeConfigPath: string | null, terminalId?: string): SpawnAug {
-  const url = queenUrlFor(queen, terminalId)
+// F4: a identidade do pane vem do token por-pane no env (MAESTRO_MCP_TOKEN = <base>.<tid>),
+// não mais de `?tid=` na URL. codex/opencode usam a URL crua; o bearer via env herda o token
+// por-pane. terminalId é mantido na assinatura só por compat de call site (não afeta a URL).
+export function flagEnvFor(command: string, queen: QueenLive, claudeConfigPath: string | null, _terminalId?: string): SpawnAug {
+  const url = queen.url
   switch (cliKind(command)) {
     case 'claude':
       return claudeConfigPath ? { args: ['--mcp-config', claudeConfigPath], env: {} } : { args: [], env: {} }
@@ -63,18 +60,22 @@ export function mergeAmp(existing: string | null): string | null {
   cfg['amp.mcpServers'] = { ...obj(cfg['amp.mcpServers']), [NAME]: { url: `\${${URL_ENV}}`, headers: { Authorization: `Bearer \${${TOKEN_ENV}}` } } }
   return JSON.stringify(cfg, null, 2)
 }
-export function mergeAntigravity(existing: string | null, queen: QueenLive): string | null {
+// F4: antigravity é o único que grava o token LITERAL (não expande env). Passa a receber o
+// token por-pane <base>.<tid> quando há terminalId — sem F3 ele não tinha identidade nenhuma.
+// Limitação (apêndice): o arquivo é por-cwd; dois panes antigravity no mesmo cwd sobrescrevem-se.
+export function mergeAntigravity(existing: string | null, queen: QueenLive, terminalId?: string): string | null {
   const cfg = parseObj(existing); if (!cfg) return null
-  cfg.mcpServers = { ...obj(cfg.mcpServers), [NAME]: { serverUrl: queen.url, headers: { Authorization: `Bearer ${queen.token}` } } }
+  const token = terminalId ? paneToken(queen.token, terminalId) : queen.token
+  cfg.mcpServers = { ...obj(cfg.mcpServers), [NAME]: { serverUrl: queen.url, headers: { Authorization: `Bearer ${token}` } } }
   return JSON.stringify(cfg, null, 2)
 }
 
 interface FileTarget { rel: string; ignore: string; merge: (existing: string | null) => string | null }
-export function fileTargetsFor(command: string, queen: QueenLive): FileTarget[] {
+export function fileTargetsFor(command: string, queen: QueenLive, terminalId?: string): FileTarget[] {
   switch (cliKind(command)) {
     case 'gemini': return [{ rel: '.gemini/settings.json', ignore: '.gemini/', merge: mergeGemini }]
     case 'amp': return [{ rel: '.amp/settings.json', ignore: '.amp/', merge: mergeAmp }]
-    case 'antigravity': case 'agy': return [{ rel: '.agents/mcp_config.json', ignore: '.agents/', merge: (e) => mergeAntigravity(e, queen) }]
+    case 'antigravity': case 'agy': return [{ rel: '.agents/mcp_config.json', ignore: '.agents/', merge: (e) => mergeAntigravity(e, queen, terminalId) }]
     default: return []
   }
 }
@@ -91,11 +92,12 @@ function ensureGitignore(cwd: string, line: string): void {
 }
 
 // Aplica a injeção: devolve args/env p/ o spawn e escreve os arquivos de config necessários.
-// terminalId: repassado a flagEnvFor (codex/opencode com ?tid=); antigravity/arquivos por-cwd não usam tid.
+// terminalId: repassado ao merge do antigravity (token literal por-pane); os demais CLIs
+// herdam o token por-pane do env (MAESTRO_MCP_TOKEN) sem tocar aqui.
 export function applyMcp(command: string, cwd: string, queen: QueenLive | null, claudeConfigPath: string | null, terminalId?: string): SpawnAug {
   if (!queen) return { args: [], env: {} }
   const aug = flagEnvFor(command, queen, claudeConfigPath, terminalId)
-  const targets = fileTargetsFor(command, queen)
+  const targets = fileTargetsFor(command, queen, terminalId)
   if (targets.length && isDir(cwd)) {
     for (const t of targets) {
       try {

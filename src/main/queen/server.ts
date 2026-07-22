@@ -7,7 +7,7 @@ import { registerQueenTools, type QueenToolDeps } from './tools'
 
 const MAX_BODY = 4 * 1024 * 1024
 
-interface Session { transport: InstanceType<typeof StreamableHTTPServerTransport>; mcp: McpServer }
+interface Session { transport: InstanceType<typeof StreamableHTTPServerTransport>; mcp: McpServer; terminalId: string | null }
 
 export interface QueenHandle { url: string; token: string; port: number; close: () => Promise<void> }
 
@@ -26,23 +26,28 @@ export async function startQueen(deps: QueenToolDeps, auth = new QueenAuth(), op
       const url = new URL(req.url ?? '/', 'http://127.0.0.1')
       if (url.pathname !== '/mcp') { res.writeHead(404).end(); return }
       if (!auth.hostAllowed(req.headers.host, port) || !auth.originAllowed(req.headers.origin as string | undefined)) { res.writeHead(403).end(); return }
-      if (!auth.checkToken(req.headers.authorization)) { res.writeHead(401).end(); return }
+      // F4 §4.10: identidade vem do token por-pane <base>.<terminalId> (substitui o ?tid= do F3).
+      const ident = auth.resolveToken(req.headers.authorization)
+      if (!ident.ok) { res.writeHead(401).end(); return }
 
       const sid = req.headers['mcp-session-id'] as string | undefined
       const body = req.method === 'POST' ? await readBody(req) : undefined
 
       let transport: Session['transport']
       if (sid && sessions.has(sid)) {
-        transport = sessions.get(sid)!.transport
+        const sess = sessions.get(sid)!
+        // anti-hijack: request com token de outro pane sobre a mesma mcp-session-id → 403.
+        if (sess.terminalId !== ident.terminalId) { res.writeHead(403).end(); return }
+        transport = sess.transport
       } else if (!sid && req.method === 'POST' && (body as { method?: string } | undefined)?.method === 'initialize') {
-        // tid da query (?tid=<terminalId>) fixa o toolset da sessão no initialize.
-        // Pane imutável → role não muda em vida; sem re-filtragem dinâmica.
-        const tid = url.searchParams.get('tid') ?? undefined
+        // toolset da sessão fixado no initialize a partir do terminalId derivado do token.
+        // Pane imutável → role não muda em vida; sem re-filtragem dinâmica. A query ?tid=,
+        // se presente (cliente antigo do F3), é ignorada.
         const mcp = new McpServer({ name: 'maestro-queen', version: '0.1.0' }, { capabilities: { tools: {} } })
-        registerQueenTools(mcp, deps, tid)
+        registerQueenTools(mcp, deps, { terminalId: ident.terminalId })
         transport = new StreamableHTTPServerTransport({
           sessionIdGenerator: () => randomUUID(),
-          onsessioninitialized: (id) => { sessions.set(id, { transport, mcp }) },
+          onsessioninitialized: (id) => { sessions.set(id, { transport, mcp, terminalId: ident.terminalId }) },
         })
         transport.onclose = () => { if (transport.sessionId) sessions.delete(transport.sessionId) }
         await mcp.connect(transport)

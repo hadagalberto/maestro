@@ -1,3 +1,5 @@
+import { paneToken } from '@shared/queen'
+
 let cache: { url: string; token: string } | null = null
 
 export async function loadQueenEnv(): Promise<void> {
@@ -6,9 +8,13 @@ export async function loadQueenEnv(): Promise<void> {
   cache = i.running && i.url && i.token ? { url: i.url, token: i.token } : null
 }
 
-/** Env da Queen por pane — URL com `?tid=` para a sessão MCP filtrar tools por role (F3). */
+/**
+ * Env da Queen por pane (F4): a identidade vai no TOKEN (`<base>.<terminalId>`), não mais
+ * na URL. A Queen deriva o terminalId do token por-pane e filtra tools por role. A URL
+ * volta a ser crua (o `?tid=` client-asserted do F3 foi substituído).
+ */
 export function queenEnv(terminalId: string): Record<string, string> {
   return cache
-    ? { MAESTRO_MCP_URL: `${cache.url}?tid=${terminalId}`, MAESTRO_MCP_TOKEN: cache.token }
+    ? { MAESTRO_MCP_URL: cache.url, MAESTRO_MCP_TOKEN: paneToken(cache.token, terminalId) }
     : {}
 }

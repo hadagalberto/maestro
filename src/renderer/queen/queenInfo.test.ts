@@ -16,7 +16,7 @@ describe('queenEnv', () => {
     expect(queenEnv('pane-1')).toEqual({})
   })
 
-  it('com cache → MAESTRO_MCP_URL com ?tid= e token', async () => {
+  it('com cache → URL crua + token por-pane <base>.<tid> (F4)', async () => {
     invoke.mockResolvedValue({
       running: true,
       url: 'http://127.0.0.1:4517/mcp',
@@ -24,20 +24,21 @@ describe('queenEnv', () => {
     })
     await loadQueenEnv()
     expect(queenEnv('pane-xyz')).toEqual({
-      MAESTRO_MCP_URL: 'http://127.0.0.1:4517/mcp?tid=pane-xyz',
-      MAESTRO_MCP_TOKEN: 'tok_abc',
+      MAESTRO_MCP_URL: 'http://127.0.0.1:4517/mcp',
+      MAESTRO_MCP_TOKEN: 'tok_abc.pane-xyz',
     })
   })
 
-  it('tid diferente por pane (mesmo cache)', async () => {
+  it('token por-pane diferente por pane (mesmo cache); URL igual', async () => {
     invoke.mockResolvedValue({
       running: true,
       url: 'http://127.0.0.1:4517/mcp',
       token: 'tok',
     })
     await loadQueenEnv()
-    expect(queenEnv('a').MAESTRO_MCP_URL).toBe('http://127.0.0.1:4517/mcp?tid=a')
-    expect(queenEnv('b').MAESTRO_MCP_URL).toBe('http://127.0.0.1:4517/mcp?tid=b')
+    expect(queenEnv('a').MAESTRO_MCP_TOKEN).toBe('tok.a')
+    expect(queenEnv('b').MAESTRO_MCP_TOKEN).toBe('tok.b')
+    expect(queenEnv('a').MAESTRO_MCP_URL).toBe('http://127.0.0.1:4517/mcp')
   })
 
   it('loadQueenEnv com queen parada limpa cache anterior', async () => {
@@ -47,7 +48,7 @@ describe('queenEnv', () => {
       token: 'tok',
     })
     await loadQueenEnv()
-    expect(queenEnv('p').MAESTRO_MCP_URL).toContain('?tid=p')
+    expect(queenEnv('p').MAESTRO_MCP_TOKEN).toBe('tok.p')
 
     invoke.mockResolvedValueOnce({ running: false })
     await loadQueenEnv()

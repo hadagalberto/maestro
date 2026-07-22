@@ -15,6 +15,11 @@ import { Mailbox } from './mailbox'
 import { AgentTree } from './agentTree'
 import { PinsStore } from '../pins/pinsStore'
 import { MissionStore } from '../missions/missionStore'
+import { HandoffStore } from './handoffStore'
+import { SquadRuntime } from './squadRuntime'
+import { WakeWriter } from './wake'
+import { BriefingInjector } from './briefing'
+import { paneToken } from '@shared/queen'
 
 function deps(notify = vi.fn()) {
   const agentTree = new AgentTree(() => 1)
@@ -25,7 +30,7 @@ function deps(notify = vi.fn()) {
     currentProject: () => null,
     isTrusted: () => true,
     mailbox: new Mailbox(() => 'm1', () => 1),
-    bridge: { request: vi.fn().mockResolvedValue('') },
+    bridge: { request: vi.fn().mockResolvedValue({ id: 'worker-x' }) },
     notify,
     agentTree,
     pins: new PinsStore(),
@@ -35,6 +40,14 @@ function deps(notify = vi.fn()) {
     onMissionsChanged: vi.fn(),
     roleOf: (id: string) => agentTree.roleOf(id),
     hasTerminal: (id: string) => agentTree.get(id) !== undefined,
+    handoffs: new HandoffStore(() => 1),
+    squad: new SquadRuntime({ kill: vi.fn(async () => {}) }),
+    wake: new WakeWriter({ write: vi.fn(), isRunning: (id: string) => agentTree.get(id)?.status === 'running' }),
+    briefing: new BriefingInjector({ write: vi.fn() }),
+    paneRole: (id: string) => agentTree.roleOf(id) ?? null,
+    missionOf: () => null,
+    resolveAgent: (name: string) => ({ profileId: name, agentName: name }),
+    onHandoffsChanged: vi.fn(),
   }
 }
 
@@ -54,7 +67,8 @@ describe('Queen integration (real MCP client)', () => {
       const { client, transport } = await connect(h.url, 'tok')
       const tools = await client.listTools()
       expect(tools.tools.map((t) => t.name)).toContain('notify')
-      expect(tools.tools.length).toBe(29)
+      // 29 (F0-F3) + handoff_submit + handoff_list; agent_invoke só p/ orquestrador identificado
+      expect(tools.tools.length).toBe(31)
 
       await client.callTool({ name: 'notify', arguments: { title: 'T', body: 'B' } })
       expect(notify).toHaveBeenCalledWith('T', 'B')
@@ -96,35 +110,36 @@ describe('Queen integration (real MCP client)', () => {
     } finally { await h.close() }
   })
 
-  // F3 §4.8 / §7: toolset decidido no initialize a partir de ?tid=
-  it('sem ?tid= vê toolset completo; com ?tid= de scout vê só a matriz', async () => {
+  // F4 §4.10 / §7: identidade e toolset decididos no initialize a partir do token por-pane
+  it('token puro vê toolset completo; token por-pane de scout vê só a matriz (sem agent_invoke)', async () => {
     const d = deps()
     d.agentTree.open({ id: 'scout-pane', name: 'scout', command: 'claude', role: 'scout' })
     const auth = new QueenAuth('tok')
     const h = await startQueen(d, auth)
     try {
-      // sessão A: sem tid → toolset completo (retrocompat)
+      // sessão A: token puro → toolset completo (retrocompat), sem agent_invoke
       const full = await connect(h.url, 'tok')
-      const fullTools = await full.client.listTools()
-      const fullNames = fullTools.tools.map((t) => t.name)
+      const fullNames = (await full.client.listTools()).tools.map((t) => t.name)
       expect(fullNames).toContain('spawn_terminal')
-      expect(fullNames).toContain('notify')
-      expect(fullNames.length).toBe(29)
+      expect(fullNames).toContain('handoff_submit')
+      expect(fullNames).not.toContain('agent_invoke')
+      expect(fullNames.length).toBe(31)
 
-      // sessão B: mesmo servidor, tid de nó scout → só matriz scout
-      const scout = await connect(`${h.url}?tid=scout-pane`, 'tok')
-      const scoutTools = await scout.client.listTools()
-      const scoutNames = scoutTools.tools.map((t) => t.name)
+      // sessão B: token por-pane de nó scout → só matriz scout (+ handoff_*)
+      const scout = await connect(h.url, paneToken('tok', 'scout-pane'))
+      const scoutNames = (await scout.client.listTools()).tools.map((t) => t.name)
       expect(scoutNames).toContain('list_terminals')
       expect(scoutNames).toContain('read_inbox')
       expect(scoutNames).toContain('task_list')
+      expect(scoutNames).toContain('handoff_submit')
+      expect(scoutNames).toContain('handoff_list')
       expect(scoutNames).not.toContain('spawn_terminal')
       expect(scoutNames).not.toContain('write_terminal')
       expect(scoutNames).not.toContain('create_pin')
       expect(scoutNames).not.toContain('task_create')
-      expect(scoutNames.length).toBe(14)
+      expect(scoutNames).not.toContain('agent_invoke')
+      expect(scoutNames.length).toBe(16)
 
-      // tool fora do toolset nunca foi registrada → SDK responde "tool not found"
       const r = await scout.client.callTool({ name: 'spawn_terminal', arguments: { profileId: 'claude' } })
       expect(r.isError).toBe(true)
       const text = (r.content as { text?: string }[]).map((c) => c.text ?? '').join(' ')
@@ -132,6 +147,52 @@ describe('Queen integration (real MCP client)', () => {
 
       await full.transport.close()
       await scout.transport.close()
+    } finally { await h.close() }
+  })
+
+  it('orchestrator identificado vê agent_invoke; worker não', async () => {
+    const d = deps()
+    d.agentTree.open({ id: 'orch-pane', name: 'maestro', command: 'claude', role: 'orchestrator' })
+    d.agentTree.open({ id: 'worker-pane', name: 'exec', command: 'claude', role: 'executor' })
+    const h = await startQueen(d, new QueenAuth('tok'))
+    try {
+      const orch = await connect(h.url, paneToken('tok', 'orch-pane'))
+      const orchNames = (await orch.client.listTools()).tools.map((t) => t.name)
+      expect(orchNames).toContain('agent_invoke')
+
+      const worker = await connect(h.url, paneToken('tok', 'worker-pane'))
+      const workerNames = (await worker.client.listTools()).tools.map((t) => t.name)
+      expect(workerNames).not.toContain('agent_invoke')
+      expect(workerNames).toContain('handoff_submit')
+
+      await orch.transport.close()
+      await worker.transport.close()
+    } finally { await h.close() }
+  })
+
+  it('handoff_submit inválido → isError com "refaça"; válido → handoff_list retorna', async () => {
+    const d = deps()
+    d.agentTree.open({ id: 'orch-pane', name: 'maestro', command: 'claude', role: 'orchestrator' })
+    d.agentTree.open({ id: 'worker-pane', name: 'exec-1', command: 'claude', role: 'executor', parentId: 'orch-pane' })
+    const h = await startQueen(d, new QueenAuth('tok'))
+    try {
+      const w = await connect(h.url, paneToken('tok', 'worker-pane'))
+      const bad = await w.client.callTool({ name: 'handoff_submit', arguments: { status: 'done', summary: 'curto', artifacts: [] } })
+      expect(bad.isError).toBe(true)
+      expect((bad.content as { text?: string }[]).map((c) => c.text ?? '').join(' ')).toMatch(/refaça/)
+
+      const good = await w.client.callTool({ name: 'handoff_submit', arguments: {
+        status: 'done', summary: 'entrega completa com contexto suficiente para o maestro',
+        artifacts: [{ path: 'src/x.ts', description: 'feito' }], keepPane: true,
+      } })
+      expect(good.isError).toBeFalsy()
+
+      const listed = await w.client.callTool({ name: 'handoff_list', arguments: {} })
+      const body = JSON.parse((listed.content as { text: string }[])[0].text)
+      expect(body).toHaveLength(1)
+      expect(body[0].from.terminalId).toBe('worker-pane')
+
+      await w.transport.close()
     } finally { await h.close() }
   })
 })
