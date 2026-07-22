@@ -20,6 +20,7 @@ import { SettingsPanel } from './ui/SettingsPanel'
 import { SkillsPanel } from './ui/SkillsPanel'
 import { CatalogPanel } from './ui/CatalogPanel'
 import { RecipesPanel } from './ui/RecipesPanel'
+import { ProvidersPanel } from './ui/ProvidersPanel'
 import { MissionWizard } from './ui/MissionWizard'
 import { Grid } from './grid/Grid'
 import { useGrid } from './store/gridStore'
@@ -59,6 +60,7 @@ export function App() {
   const [showSkills, setShowSkills] = useState(false)
   const [showCatalog, setShowCatalog] = useState(false)
   const [showRecipes, setShowRecipes] = useState(false)
+  const [showProviders, setShowProviders] = useState(false)
   // F8 §4.14 — "usar" no cardápio abre uma instância própria do wizard pré-seleccionada
   // com a receita (distinta da instância que o MissionSidebar abre via "+ Nova Missão").
   const [wizardRecipeId, setWizardRecipeId] = useState<string | null>(null)
@@ -187,6 +189,7 @@ export function App() {
         <button onClick={() => setShowTasks(true)} className="rounded bg-zinc-800 px-2 py-0.5 text-xs text-zinc-200">Tasks</button>
         <button onClick={() => setShowSkills(true)} className="rounded bg-zinc-800 px-2 py-0.5 text-xs text-zinc-200">Skills</button>
         <button onClick={() => setShowCatalog(true)} className="rounded bg-zinc-800 px-2 py-0.5 text-xs text-zinc-200">Catálogos</button>
+        <button onClick={() => setShowProviders(true)} className="rounded bg-zinc-800 px-2 py-0.5 text-xs text-zinc-200">Providers</button>
         <button onClick={() => setShowSettings(true)} className="rounded bg-zinc-800 px-2 py-0.5 text-xs text-zinc-200">⚙ Settings</button>
         <button
           onClick={() => { const v = !taskNotify; setTaskNotify(v); void window.term.invoke('config:set', { patch: { settings: { taskNotify: v } } }) }}
@@ -217,6 +220,7 @@ export function App() {
       {showSettings && <SettingsPanel onClose={() => setShowSettings(false)} />}
       {showSkills && <SkillsPanel onClose={() => setShowSkills(false)} />}
       {showCatalog && <CatalogPanel onClose={() => setShowCatalog(false)} />}
+      {showProviders && <ProvidersPanel onClose={() => setShowProviders(false)} />}
       {showRecipes && (
         <RecipesPanel
           onClose={() => setShowRecipes(false)}
