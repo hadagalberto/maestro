@@ -39,20 +39,40 @@ test('abre projeto, modo restrito, confia, perfil shell roda', async () => {
   await app.close()
 })
 
-test('painel perfis globais abre e adiciona (sem crash de render-loop)', async () => {
-  const userDataDir = mkdtempSync(join(tmpdir(), 'maestro-e2e-gp-'))
+// F3 §7 — catálogo via Toolbar "Agentes" (substitui o botão flutuante "perfis globais")
+test('catálogo Agentes: presets com badge, cria global com role e aparece no picker', async () => {
+  const userDataDir = mkdtempSync(join(tmpdir(), 'maestro-e2e-agents-'))
   const app = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`] })
   const errors: string[] = []
   const win = await app.firstWindow()
   win.on('pageerror', (e) => errors.push(e.message))
   await win.waitForSelector('text=Queen', { timeout: 20000 })
 
-  await win.getByRole('button', { name: 'perfis globais' }).click()
-  await expect(win.getByPlaceholder('id')).toBeVisible({ timeout: 10000 })
-  await win.getByPlaceholder('id').fill('meucli')
-  await win.getByPlaceholder('command').fill('node')
-  await win.getByRole('button', { name: 'add', exact: true }).click()
-  await expect(win.getByText('meucli')).toBeVisible({ timeout: 10000 })
+  // Toolbar → Agentes (entrada movida do botão flutuante do App)
+  await win.getByRole('button', { name: 'Agentes' }).click()
+  await expect(win.getByText('Agentes').first()).toBeVisible({ timeout: 10000 })
+
+  // presets aparecem com badge de fonte
+  await expect(win.getByTestId('source-shell')).toHaveText('preset')
+  await expect(win.getByText('shell').first()).toBeVisible()
+
+  // criar agente global com role
+  await win.getByRole('button', { name: '+ novo' }).click()
+  await expect(win.getByTestId('agent-form')).toBeVisible()
+  await win.getByLabel('id').fill('scout-node')
+  await win.getByLabel('command').fill('node')
+  await win.getByLabel('role').selectOption('scout')
+  await win.getByRole('button', { name: 'salvar' }).click()
+  await expect(win.getByText('scout-node')).toBeVisible({ timeout: 10000 })
+  await expect(win.getByTestId('role-scout-node')).toHaveText('scout')
+  await expect(win.getByTestId('source-scout-node')).toHaveText('global')
+
+  // fecha catálogo e confere badge de role no ProfilePicker
+  await win.getByRole('button', { name: 'fechar' }).click()
+  await win.getByRole('button', { name: '+ terminal' }).click()
+  await expect(win.getByTestId('picker-role-scout-node')).toHaveText('scout')
+  await expect(win.getByRole('button', { name: /scout-node/ })).toBeVisible()
+
   expect(errors.join('\n')).not.toMatch(/Minified React error|Maximum update depth/)
   await app.close()
 })
