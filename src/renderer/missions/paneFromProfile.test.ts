@@ -96,6 +96,126 @@ describe('paneFromProfile', () => {
     expect(pane.color).toBe('#f00')
     expect(pane.args).toContain('--dangerously-skip-permissions')
   })
+
+  // ── F3 §4.12: harness (role / model / effort) ───────────────────────────
+
+  it('propaga role do agente no PaneConfig', () => {
+    const pane = paneFromProfile(
+      profile({ role: 'orchestrator', model: 'opus' }),
+      { id: 'pane-role', projectRoot: '/proj', baseEnv: {} },
+    )
+    expect(pane.role).toBe('orchestrator')
+  })
+
+  it('sem role no perfil → PaneConfig sem role (retrocompat)', () => {
+    const pane = paneFromProfile(profile(), {
+      id: 'pane-norole',
+      projectRoot: '/proj',
+      baseEnv: {},
+    })
+    expect(pane.role).toBeUndefined()
+  })
+
+  it('orchestrator claude: injeta --disallowedTools e model do agente', () => {
+    // perfil sem --model nos args; model vem do campo do agente
+    const pane = paneFromProfile(
+      profile({
+        args: [],
+        role: 'orchestrator',
+        model: 'opus',
+        effort: 'high',
+      }),
+      { id: 'pane-orch', projectRoot: '/proj', baseEnv: {} },
+    )
+    expect(pane.args).toEqual([
+      '--model', 'opus',
+      '--disallowedTools', 'Bash,Edit,Write,NotebookEdit',
+    ])
+    expect(pane.env?.MAX_THINKING_TOKENS).toBe('16384')
+    expect(pane.role).toBe('orchestrator')
+  })
+
+  it('invocação vence model/effort do agente; role permanece', () => {
+    const pane = paneFromProfile(
+      profile({
+        args: [],
+        role: 'reviewer',
+        model: 'opus',
+        effort: 'high',
+      }),
+      {
+        id: 'pane-inv',
+        projectRoot: '/proj',
+        baseEnv: {},
+        invocation: { model: 'sonnet', effort: 'low' },
+      },
+    )
+    expect(pane.role).toBe('reviewer')
+    expect(pane.args).toEqual([
+      '--model', 'sonnet',
+      '--disallowedTools', 'Edit,Write,NotebookEdit',
+    ])
+    expect(pane.env?.MAX_THINKING_TOKENS).toBe('4096')
+  })
+
+  it('codex + role restritivo + yolo: role vence (suppressYolo)', () => {
+    const pane = paneFromProfile(
+      profile({
+        command: 'codex',
+        args: [],
+        role: 'scout',
+        yolo: true,
+      }),
+      { id: 'pane-yolo', projectRoot: '/proj', baseEnv: {} },
+    )
+    expect(pane.args).toEqual(['--sandbox', 'read-only'])
+    expect(pane.args).not.toContain('--dangerously-bypass-approvals-and-sandbox')
+  })
+
+  it('codex executor + yolo: yolo aplica (sem suppress)', () => {
+    const pane = paneFromProfile(
+      profile({
+        command: 'codex',
+        args: [],
+        role: 'executor',
+        yolo: true,
+      }),
+      { id: 'pane-exec-yolo', projectRoot: '/proj', baseEnv: {} },
+    )
+    expect(pane.args).toContain('--dangerously-bypass-approvals-and-sandbox')
+    expect(pane.args).not.toContain('--sandbox')
+  })
+
+  it('p.env do usuário vence hi.env (OPENCODE_PERMISSION / MAX_THINKING_TOKENS)', () => {
+    const pane = paneFromProfile(
+      profile({
+        command: 'opencode',
+        args: [],
+        role: 'orchestrator',
+        env: { OPENCODE_PERMISSION: '{"*":"allow"}' },
+      }),
+      { id: 'pane-env', projectRoot: '/proj', baseEnv: {} },
+    )
+    expect(pane.env?.OPENCODE_PERMISSION).toBe('{"*":"allow"}')
+  })
+
+  it('args do perfil + yolo + harness na ordem correta', () => {
+    const pane = paneFromProfile(
+      profile({
+        args: ['--verbose'],
+        role: 'orchestrator',
+        model: 'haiku',
+        yolo: true,
+      }),
+      { id: 'pane-order', projectRoot: '/proj', baseEnv: {} },
+    )
+    expect(pane.args).toEqual([
+      '--verbose',
+      '--dangerously-skip-permissions',
+      '--model', 'haiku',
+      '--disallowedTools', 'Bash,Edit,Write,NotebookEdit',
+    ])
+  })
 })
 
 describe('resolveActiveMission', () => {

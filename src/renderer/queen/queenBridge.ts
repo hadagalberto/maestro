@@ -2,18 +2,11 @@ import { useGrid } from '../store/gridStore'
 import { useProject } from '../store/projectStore'
 import { readTerminal } from './terminalRegistry'
 import { queenEnv } from './queenInfo'
-import { yoloInject } from '../cli/yolo'
-import type { PaneConfig, Profile } from '@shared/types'
+import { paneFromProfile } from '../missions/paneFromProfile'
+import type { EffortLevel, PaneConfig } from '@shared/types'
 import type { QueenRequest } from '@shared/queen'
 
 function uuid(): string { return crypto.randomUUID() }
-
-function paneFromProfile(p: Profile, projectRoot: string | null, parentId?: string): PaneConfig {
-  const id = uuid()
-  const isProject = p.source === 'project'
-  const yi = yoloInject(p.command, p.yolo)
-  return { id, name: p.name, command: p.command, args: [...p.args, ...yi.args], cwd: p.cwd ?? projectRoot ?? '.', env: { ...queenEnv(id), MAESTRO_TERMINAL_ID: id, ...yi.env, ...(p.env ?? {}) }, color: p.color, profileId: p.id, origin: isProject ? 'project' : 'user', projectRoot: projectRoot ?? undefined, parentId, autoRestart: p.autoRestart }
-}
 
 async function handle(req: QueenRequest): Promise<unknown> {
   const grid = useGrid.getState()
@@ -22,15 +15,41 @@ async function handle(req: QueenRequest): Promise<unknown> {
     case 'terminals.list':
       return grid.panes.map((p) => ({ id: p.id, name: p.name, command: p.command }))
     case 'terminals.spawn': {
-      const a = req.args as { profileId?: string; command?: string; name?: string; parentId?: string }
+      const a = req.args as {
+        profileId?: string
+        command?: string
+        name?: string
+        parentId?: string
+        model?: string
+        effort?: EffortLevel
+      }
       let pane: PaneConfig
       if (a.profileId) {
         const prof = proj.profiles.find((p) => p.id === a.profileId)
         if (!prof) throw new Error(`profile ${a.profileId} not found`)
-        pane = paneFromProfile(prof, proj.currentProject, a.parentId)
+        // model/effort da invocação MCP vencem o default do agente (role fica do perfil)
+        const invocation =
+          a.model !== undefined || a.effort !== undefined
+            ? { model: a.model, effort: a.effort }
+            : undefined
+        pane = paneFromProfile(prof, {
+          projectRoot: proj.currentProject,
+          parentId: a.parentId,
+          invocation,
+        })
       } else if (a.command) {
+        // command cru: sem role → toolset completo na Queen (retrocompat)
         const id = uuid()
-        pane = { id, name: a.name ?? a.command, command: a.command, cwd: proj.currentProject ?? '.', env: { ...queenEnv(id), MAESTRO_TERMINAL_ID: id }, origin: 'user', projectRoot: proj.currentProject ?? undefined, parentId: a.parentId }
+        pane = {
+          id,
+          name: a.name ?? a.command,
+          command: a.command,
+          cwd: proj.currentProject ?? '.',
+          env: { ...queenEnv(id), MAESTRO_TERMINAL_ID: id },
+          origin: 'user',
+          projectRoot: proj.currentProject ?? undefined,
+          parentId: a.parentId,
+        }
       } else throw new Error('profileId or command required')
       grid.addPane(pane)
       return { id: pane.id }
@@ -62,3 +81,6 @@ export function mountQueenBridge(): () => void {
     )
   })
 }
+
+/** Exposto só para testes unitários do bridge (spawn com model/effort). */
+export const __test = { handle }
