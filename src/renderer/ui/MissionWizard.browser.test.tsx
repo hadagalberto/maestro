@@ -85,6 +85,9 @@ test('squadPreamble lista o roster e o intake', () => {
   expect(s).toMatch(/agent_invoke/)
   expect(s).toMatch(/- Coder \(executor\)/)
   expect(s).toMatch(/faça X/)
+  // re-sync pós-restart + cobrança/kill de worker travado (spec §5 e apêndice)
+  expect(s).toMatch(/re-sincronize o estado com handoff_list/)
+  expect(s).toMatch(/kill_terminal/)
 })
 
 test('abre no passo 1 com cards Livre e Squad', async () => {

@@ -16,6 +16,8 @@ export function squadPreamble(roster: MissionRosterEntry[], intake: string): str
     'Protocolo: use agent_invoke(agent, briefing, effort?) para delegar; cada worker',
     'devolve via handoff_submit e você acompanha com handoff_list. Ao concluir uma etapa',
     'que precise de aprovação humana, chame mission_set_status(status:"gate", reason).',
+    'Se você foi reiniciado, re-sincronize o estado com handoff_list antes de delegar de novo — workers órfãos podem estar abertos.',
+    'Worker travado ou que nunca entrega: cobre via read_terminal/write_terminal e, se necessário, feche com kill_terminal.',
     '',
     'Intake da missão:',
     intake || '(sem intake)',
