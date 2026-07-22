@@ -17,6 +17,7 @@ export const ptyCreate = z.object({
   name: z.string().optional(),
   parentId: z.string().optional(),
   role: agentRoleSchema.optional(), // F3: flui renderer → main → AgentTree
+  profileId: z.string().optional(), // F5 §4.2: resolve agente (role/skills) no main p/ skillsAugment
 }).refine((v) => v.origin !== 'project' || (v.projectRoot != null && v.projectRoot.length > 0), {
   message: 'projectRoot is required when origin is "project"',
   path: ['projectRoot'],
@@ -48,6 +49,7 @@ const settingsPatchSchema = z.object({
   theme: z.enum(['system', 'light', 'dark']),
   taskNotify: z.boolean(),
   queenPort: z.number().int().min(0).max(65535),
+  registryUrl: z.string().url(), // F5 §4.15: fork/mirror do maestro-registry
 }).partial()
 export const configSet = z.object({
   patch: z.object({
@@ -202,6 +204,29 @@ export const missionInjectBriefingArgs = z.object({
   briefing: z.string().min(1),
 })
 
+// F5 §4.2 — skills instaladas + catálogo (marketplace OSS).
+export const skillCliSchema = z.enum(['claude', 'codex', 'gemini'])
+export const skillsUninstallArgs = z.object({ id: z.string().min(1), cli: skillCliSchema })
+export const catalogSearchArgs = z.object({ query: z.string(), cli: skillCliSchema.optional() })
+export const catalogInstallArgs = z.object({ id: z.string().min(1), cli: skillCliSchema })
+
+export const catalogItemSchema = z.object({
+  id: z.string().min(1).regex(/^[a-z0-9][a-z0-9-]*$/),
+  name: z.string().min(1),
+  description: z.string(),
+  version: z.string(),
+  tags: z.array(z.string()).default([]),
+  clis: z.array(skillCliSchema).min(1),
+  dir: z.string().min(1),
+  files: z.array(z.string().min(1)).min(1).max(20),
+  sha256: z.record(z.string(), z.string()).optional(),
+})
+export const catalogIndexSchema = z.object({
+  version: z.literal(1),
+  updatedAt: z.string(),
+  items: z.array(catalogItemSchema),
+})
+
 export const schemaByChannel = {
   'pty:create': ptyCreate,
   'pty:write': ptyWrite,
@@ -245,4 +270,7 @@ export const schemaByChannel = {
   'mission:injectBriefing': missionInjectBriefingArgs,
   'tasks:list': tasksListArgs,
   'handoffs:list': handoffsListArgs,
+  'skills:uninstall': skillsUninstallArgs,
+  'catalog:search': catalogSearchArgs,
+  'catalog:install': catalogInstallArgs,
 } as const

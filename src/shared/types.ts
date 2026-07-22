@@ -69,7 +69,7 @@ export interface TrustConfig { trustedFolders: string[]; deniedFolders: string[]
 export interface AppConfig {
   schemaVersion: number
   panes: PaneConfig[]
-  settings: { fontFamily: string; fontSize: number; scrollback: number; theme: 'system' | 'light' | 'dark'; taskNotify: boolean; queenPort: number }
+  settings: { fontFamily: string; fontSize: number; scrollback: number; theme: 'system' | 'light' | 'dark'; taskNotify: boolean; queenPort: number; registryUrl?: string }
   globalProfiles: Record<string, ProfileEntry>
   recentProjects: string[]
   currentProject: string | null

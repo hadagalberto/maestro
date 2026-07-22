@@ -5,6 +5,7 @@ import type { GitStatus, GitResult, PrResult } from './git'
 import type { SearchFileResult, SearchOptions, FileContent } from './files'
 import type { Pin } from './pins'
 import type { Mission, MissionMode, MissionStatus, MissionTask, MissionView, MissionRosterEntry } from './missions'
+import type { SkillInfo, SkillCli, CatalogSearchResult } from './skills'
 
 export interface ProjectState {
   currentProject: string | null
@@ -17,7 +18,7 @@ export interface ProjectState {
 }
 
 export interface IpcRequest {
-  'pty:create': { args: { id: string; command: string; args?: string[]; cwd: string; env?: Record<string,string>; cols: number; rows: number; origin?: 'user'|'project'; projectRoot?: string; name?: string; parentId?: string; role?: AgentRole }; result: void }
+  'pty:create': { args: { id: string; command: string; args?: string[]; cwd: string; env?: Record<string,string>; cols: number; rows: number; origin?: 'user'|'project'; projectRoot?: string; name?: string; parentId?: string; role?: AgentRole; profileId?: string }; result: void }
   'pty:write':  { args: { id: string; data: string }; result: void }
   'pty:resize': { args: { id: string; cols: number; rows: number }; result: void }
   'pty:kill':   { args: { id: string; keepScrollback?: boolean }; result: void }
@@ -81,6 +82,12 @@ export interface IpcRequest {
   'tasks:list': { args: { missionId?: string }; result: MissionTask[] }
   // F4 — feed de handoffs no TasksPanel.
   'handoffs:list': { args: { missionId?: string; limit?: number }; result: Handoff[] }
+  // F5 §4.3 — skills instaladas + catálogo (marketplace OSS).
+  'skills:scan': { args: undefined; result: SkillInfo[] }
+  'skills:uninstall': { args: { id: string; cli: SkillCli }; result: SkillInfo[] }
+  'catalog:search': { args: { query: string; cli?: SkillCli }; result: { items: CatalogSearchResult[]; stale: boolean } }
+  'catalog:install': { args: { id: string; cli: SkillCli }; result: { ok: boolean; message?: string; skills: SkillInfo[] } }
+  'catalog:refresh': { args: undefined; result: { ok: boolean; stale: boolean } }
 }
 export type IpcChannel = keyof IpcRequest
 
@@ -108,7 +115,8 @@ export type { SearchFileResult, SearchMatch, SearchOptions, FileContent } from '
 export type { Pin, PinsData } from './pins'
 export type { Mission, MissionMode, MissionStatus, MissionTask, MissionView, MissionsData } from './missions'
 export type { Handoff, HandoffFrom } from './queen'
+export type { SkillInfo, SkillCli, SkillScope, SkillPresence, CatalogItem, CatalogIndex, CatalogSearchResult } from './skills'
 
-// `pins:changed` / `missions:changed` / `handoffs:changed` are raw push channels
-// (main -> renderer, no payload) subscribed via dedicated preload methods
-// (onPinsChanged / onMissionsChanged / onHandoffsChanged).
+// `pins:changed` / `missions:changed` / `handoffs:changed` / `skills:changed` are raw push
+// channels (main -> renderer, no payload) subscribed via dedicated preload methods
+// (onPinsChanged / onMissionsChanged / onHandoffsChanged / onSkillsChanged).
