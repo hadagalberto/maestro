@@ -1,5 +1,20 @@
 import type { ITheme } from '@xterm/xterm'
 
+export const lightTheme: ITheme = {
+  background: '#ffffff', foreground: '#1f2328',
+  cursor: '#0969da', selectionBackground: '#add6ff',
+  black: '#24292f', red: '#cf222e', green: '#116329', yellow: '#4d2d00',
+  blue: '#0969da', magenta: '#8250df', cyan: '#1b7c83', white: '#6e7781',
+  brightBlack: '#57606a', brightRed: '#a40e26', brightGreen: '#1a7f37',
+  brightYellow: '#633c01', brightBlue: '#218bff', brightMagenta: '#a475f9',
+  brightCyan: '#3192aa', brightWhite: '#8c959f',
+}
+
+export function resolveTheme(pref: 'system' | 'light' | 'dark'): ITheme {
+  if (pref === 'system') return window.matchMedia('(prefers-color-scheme: dark)').matches ? darkTheme : lightTheme
+  return pref === 'dark' ? darkTheme : lightTheme
+}
+
 export const darkTheme: ITheme = {
   background: '#0d1117', foreground: '#c9d1d9',
   cursor: '#58a6ff', selectionBackground: '#264f78',

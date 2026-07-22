@@ -1,0 +1,39 @@
+import { render } from 'vitest-browser-react'
+import { expect, test, vi, beforeEach } from 'vitest'
+import { SettingsPanel } from './SettingsPanel'
+import { useSettings } from '../store/settingsStore'
+import { DEFAULT_CONFIG } from '@shared/types'
+
+let invoke: ReturnType<typeof vi.fn>
+
+beforeEach(() => {
+  invoke = vi.fn().mockResolvedValue(undefined)
+  ;(window as unknown as { term: unknown }).term = { invoke }
+  useSettings.setState({ settings: { ...DEFAULT_CONFIG.settings } })
+})
+
+test('mudar fontSize → config:set com patch parcial e store atualizado', async () => {
+  const screen = await render(<SettingsPanel onClose={() => {}} />)
+  await screen.getByLabelText('fontSize').fill('15')
+  await screen.getByRole('button', { name: 'salvar' }).click()
+  const call = invoke.mock.calls.find((c) => c[0] === 'config:set')
+  expect(call).toBeTruthy()
+  expect(call![1].patch.settings.fontSize).toBe(15)
+  expect(useSettings.getState().settings.fontSize).toBe(15)
+})
+
+test('fontSize fora do range é clampado (8–32)', async () => {
+  const screen = await render(<SettingsPanel onClose={() => {}} />)
+  await screen.getByLabelText('fontSize').fill('99')
+  await screen.getByRole('button', { name: 'salvar' }).click()
+  const call = invoke.mock.calls.find((c) => c[0] === 'config:set')
+  expect(call![1].patch.settings.fontSize).toBe(32)
+})
+
+test('trocar o tema envia theme no patch', async () => {
+  const screen = await render(<SettingsPanel onClose={() => {}} />)
+  await screen.getByLabelText('theme').selectOptions('light')
+  await screen.getByRole('button', { name: 'salvar' }).click()
+  const call = invoke.mock.calls.find((c) => c[0] === 'config:set')
+  expect(call![1].patch.settings.theme).toBe('light')
+})

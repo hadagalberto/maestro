@@ -8,7 +8,8 @@ import { WebLinksAddon } from '@xterm/addon-web-links'
 import { WebglAddon } from '@xterm/addon-webgl'
 import '@xterm/xterm/css/xterm.css'
 import type { PaneConfig } from '@shared/types'
-import { darkTheme } from './xtermTheme'
+import { resolveTheme } from './xtermTheme'
+import { useSettings } from '../store/settingsStore'
 import { canEnableWebgl, releaseWebgl } from './webglPool'
 import { registerTerminalReader, unregisterTerminalReader } from '../queen/terminalRegistry'
 import { useGrid } from '../store/gridStore'
@@ -30,9 +31,12 @@ export function TerminalPane({ pane }: { pane: PaneConfig }) {
     const fireTaskDone = () => {
       void window.term.invoke('app:notify', { title: 'Maestro — tarefa concluída', body: pane.name ?? pane.command, paneId: pane.id })
     }
+    // settings do settingsStore (hidratado no boot); scrollback só se aplica a
+    // panes novos — mutar em runtime trunca o buffer.
+    const st = useSettings.getState().settings
     const term = new Terminal({
-      fontFamily: 'JetBrains Mono, monospace', fontSize: 13,
-      scrollback: 5000, allowProposedApi: true, theme: darkTheme,
+      fontFamily: st.fontFamily, fontSize: st.fontSize,
+      scrollback: st.scrollback, allowProposedApi: true, theme: resolveTheme(st.theme),
     })
     const fit = new FitAddon()
     const serialize = new SerializeAddon()
@@ -112,6 +116,21 @@ export function TerminalPane({ pane }: { pane: PaneConfig }) {
     }
     void start()
 
+    // mudanças de settings em runtime: xterm 6 aceita mutação de options; o
+    // fit.fit() na sequência evita cols/rows divergirem do PTY. scrollback fica
+    // de fora (truncaria o buffer — só panes novos).
+    const offSettings = useSettings.subscribe((s, prev) => {
+      if (s.settings === prev.settings) return
+      term.options.fontFamily = s.settings.fontFamily
+      term.options.fontSize = s.settings.fontSize
+      term.options.theme = resolveTheme(s.settings.theme)
+      fit.fit()
+    })
+    // tema "system": re-aplica quando o SO troca de esquema, sem reload
+    const mq = window.matchMedia('(prefers-color-scheme: dark)')
+    const onScheme = () => { if (useSettings.getState().settings.theme === 'system') term.options.theme = resolveTheme('system') }
+    mq.addEventListener('change', onScheme)
+
     // autosave: o unmount-save não roda no quit da janela — o intervalo de 30s
     // é o que garante durabilidade do scrollback (perda máxima aceita: 30s).
     const saveTimer = setInterval(() => {
@@ -131,6 +150,8 @@ export function TerminalPane({ pane }: { pane: PaneConfig }) {
       disposed = true
       if (idleTimer.current) clearTimeout(idleTimer.current)
       clearInterval(saveTimer)
+      offSettings()
+      mq.removeEventListener('change', onScheme)
       ro.disconnect()
       el.removeEventListener('mousedown', focusOnDown)
       void window.term.invoke('scrollback:save', { id: pane.id, data: serialize.serialize() })

@@ -15,11 +15,13 @@ import { FileFinder } from './ui/FileFinder'
 import { SearchPanel } from './ui/SearchPanel'
 import { FileViewer } from './ui/FileViewer'
 import { PinsPanel } from './ui/PinsPanel'
+import { SettingsPanel } from './ui/SettingsPanel'
 import { Grid } from './grid/Grid'
 import { useGrid } from './store/gridStore'
 import { useProject } from './store/projectStore'
 import { useDiscussions } from './store/discussionStore'
 import { usePins } from './store/pinsStore'
+import { useSettings } from './store/settingsStore'
 import { mountQueenBridge } from './queen/queenBridge'
 import { yoloInject } from './cli/yolo'
 import { loadQueenEnv, queenEnv } from './queen/queenInfo'
@@ -47,6 +49,7 @@ export function App() {
   const [showFinder, setShowFinder] = useState(false)
   const [showSearch, setShowSearch] = useState(false)
   const [showPins, setShowPins] = useState(false)
+  const [showSettings, setShowSettings] = useState(false)
   const [taskNotify, setTaskNotify] = useState(true)
   const refreshDiscussions = useDiscussions((s) => s.refresh)
 
@@ -56,6 +59,7 @@ export function App() {
       const cfg: AppConfig = await window.term.invoke('config:get', undefined)
       setLayout(cfg.activeLayout)
       setTaskNotify(cfg.settings.taskNotify ?? true)
+      useSettings.getState().hydrate(cfg.settings)
       cfg.panes.forEach(addPane)
       await useProject.getState().hydrate()
       await loadQueenEnv()
@@ -117,6 +121,7 @@ export function App() {
         <button onClick={() => setShowFinder(true)} className="rounded bg-zinc-800 px-2 py-0.5 text-xs text-zinc-200">Arquivos</button>
         <button onClick={() => setShowSearch(true)} className="rounded bg-zinc-800 px-2 py-0.5 text-xs text-zinc-200">Buscar</button>
         <button onClick={() => setShowPins(true)} className="rounded bg-zinc-800 px-2 py-0.5 text-xs text-zinc-200">Pins</button>
+        <button onClick={() => setShowSettings(true)} className="rounded bg-zinc-800 px-2 py-0.5 text-xs text-zinc-200">⚙ Settings</button>
         <button
           onClick={() => { const v = !taskNotify; setTaskNotify(v); void window.term.invoke('config:set', { patch: { settings: { taskNotify: v } } }) }}
           title="Notificar quando a IA concluir uma tarefa (só com a janela em background)"
@@ -138,6 +143,7 @@ export function App() {
       {showFinder && <FileFinder onClose={() => setShowFinder(false)} />}
       {showSearch && <SearchPanel onClose={() => setShowSearch(false)} />}
       {showPins && <PinsPanel onClose={() => setShowPins(false)} />}
+      {showSettings && <SettingsPanel onClose={() => setShowSettings(false)} />}
       {switchPrompt && (
         <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/50">
           <div className="w-96 rounded border border-zinc-700 bg-zinc-900 p-4 text-sm">
