@@ -47,8 +47,11 @@ test('restore de sessão: pane e scrollback sobrevivem ao restart', async () => 
   await expect(win.locator('.xterm-rows')).toContainText(/PS |\$|>/, { timeout: 20_000 })
   await win.keyboard.type('echo MARCADOR-F1\r')
   await expect(win.locator('.xterm-rows')).toContainText('MARCADOR-F1', { timeout: 20_000 })
-  // aguarda o autosave debounced (5s + piso) persistir o scrollback antes de fechar
-  await win.waitForTimeout(7_000)
+  // aguarda o autosave persistir o scrollback antes de fechar. O piso de 15s entre
+  // writes (§4.8.3) pode empurrar o save do MARCADOR-F1 para ~15s após o primeiro
+  // write disparado pelo banner do shell; 7s era insuficiente e app.close() não roda
+  // cleanups do renderer de forma confiável. 16s cobre o piso com folga.
+  await win.waitForTimeout(16_000)
   await app.close()
 
   // relança com o MESMO user-data-dir → pane recriado + scrollback restaurado
@@ -71,7 +74,8 @@ test('hibernar preserva scrollback; acordar restaura o buffer', async () => {
   await expect(win.locator('.xterm-rows')).toContainText(/PS |\$|>/, { timeout: 20_000 })
   await win.keyboard.type('echo MARCADOR-F1\r')
   await expect(win.locator('.xterm-rows')).toContainText('MARCADOR-F1', { timeout: 20_000 })
-  await win.waitForTimeout(7_000) // deixa o scrollback ser salvo
+  // hibernar desmonta o TerminalPane dentro do app vivo; o save do cleanup roda de
+  // forma confiável, sem depender do autosave — por isso não há waitForTimeout aqui.
 
   // hibernar → placeholder visível, terminal desmontado
   await win.getByTitle('hibernar').first().click()
