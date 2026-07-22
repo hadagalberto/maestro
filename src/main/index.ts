@@ -25,6 +25,7 @@ import { BriefingInjector } from './queen/briefing'
 import { GitService } from './git/gitService'
 import { FileService } from './files/fileService'
 import { PinsStore } from './pins/pinsStore'
+import { MemoryStore } from './memory/memoryStore'
 import { MissionStore } from './missions/missionStore'
 import { WorktreeService } from './git/worktreeService'
 import { discussionEventChannel, type ProjectState } from '@shared/ipc'
@@ -70,9 +71,11 @@ const agentTree = new AgentTree(undefined, queenStore)
 const git = new GitService()
 const files = new FileService()
 const pins = new PinsStore()
+const memory = new MemoryStore()
 const missions = new MissionStore()
 const worktrees = new WorktreeService()
 const emitPinsChanged = () => { if (win && !win.webContents.isDestroyed()) win.webContents.send('pins:changed') }
+const emitMemoryChanged = () => { if (win && !win.webContents.isDestroyed()) win.webContents.send('memory:changed') }
 const emitMissionsChanged = () => { if (win && !win.webContents.isDestroyed()) win.webContents.send('missions:changed') }
 const emitHandoffsChanged = () => { if (win && !win.webContents.isDestroyed()) win.webContents.send('handoffs:changed') }
 const emitSkillsChanged = () => { if (win && !win.webContents.isDestroyed()) win.webContents.send('skills:changed') }
@@ -291,6 +294,8 @@ app.whenReady().then(async () => {
     agentTree,
     pins,
     onPinsChanged: emitPinsChanged,
+    memory,
+    onMemoryChanged: emitMemoryChanged,
     missions,
     worktrees,
     onMissionsChanged: emitMissionsChanged,
@@ -349,6 +354,8 @@ app.whenReady().then(async () => {
     files,
     pins,
     emitPinsChanged,
+    memory,
+    emitMemoryChanged,
     missions,
     worktrees,
     emitMissionsChanged,

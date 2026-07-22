@@ -16,6 +16,7 @@ import type { AgentTree } from './queen/agentTree'
 import type { GitService } from './git/gitService'
 import type { FileService } from './files/fileService'
 import type { PinsStore } from './pins/pinsStore'
+import type { MemoryStore } from './memory/memoryStore'
 import type { MissionStore } from './missions/missionStore'
 import type { WorktreeService } from './git/worktreeService'
 import type { HandoffStore } from './queen/handoffStore'
@@ -38,6 +39,9 @@ export interface RouterDeps {
   files: FileService
   pins: PinsStore
   emitPinsChanged: () => void
+  // --- F6 (memória compartilhada) ---
+  memory: MemoryStore
+  emitMemoryChanged: () => void
   missions: MissionStore
   worktrees: WorktreeService
   emitMissionsChanged: () => void
@@ -165,6 +169,11 @@ export function registerIpc(deps: RouterDeps): void {
   handle('pins:update', (a) => { const r = proot(); if (r) { deps.pins.updatePin(r, a.id, a.text); pinsChanged() } return r ? deps.pins.listPins(r) : [] })
   handle('pins:setDone', (a) => { const r = proot(); if (r) { deps.pins.setPinDone(r, a.id, a.done); pinsChanged() } return r ? deps.pins.listPins(r) : [] })
   handle('pins:delete', (a) => { const r = proot(); if (r) { deps.pins.deletePin(r, a.id); pinsChanged() } return r ? deps.pins.listPins(r) : [] })
+  const memChanged = () => deps.emitMemoryChanged()
+  handle('memory:list',   () => { const r = proot(); return r ? deps.memory.list(r) : [] })
+  handle('memory:write',  (a) => { const r = proot(); if (r) { deps.memory.write(r, { text: a.text, tags: a.tags, author: 'user' }); memChanged() } return r ? deps.memory.list(r) : [] })
+  handle('memory:delete', (a) => { const r = proot(); if (r) { deps.memory.remove(r, a.id); memChanged() } return r ? deps.memory.list(r) : [] })
+
   handle('notes:get', () => { const r = proot(); return r ? deps.pins.getNotes(r) : '' })
   handle('notes:set', (a) => { const r = proot(); if (r) { deps.pins.setNotes(r, a.notes); pinsChanged() } })
   handle('notes:append', (a) => { const r = proot(); if (r) { deps.pins.appendNotes(r, a.chunk); pinsChanged() } })

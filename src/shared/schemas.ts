@@ -142,6 +142,12 @@ export const pinCreateArgs = z.object({ text: z.string().min(1), terminalId: z.s
 export const pinUpdateArgs = z.object({ id: z.string().min(1), text: z.string().min(1) })
 export const pinDoneArgs = z.object({ id: z.string().min(1), done: z.boolean() })
 export const pinIdArgs = z.object({ id: z.string().min(1) })
+// F6 §4.6 — memória compartilhada (OverMemory-like); author fixado em 'user' no ipcRouter.
+export const memoryWriteArgs = z.object({
+  text: z.string().min(1).max(2000),
+  tags: z.array(z.string().min(1).max(32)).max(8).optional(),
+})
+export const memoryDeleteArgs = z.object({ id: z.string().min(1) })
 export const notesSetArgs = z.object({ notes: z.string() })
 export const notesAppendArgs = z.object({ chunk: z.string() })
 export const appNotifyArgs = z.object({ title: z.string(), body: z.string(), paneId: z.string().optional() })
@@ -260,6 +266,8 @@ export const schemaByChannel = {
   'pins:update': pinUpdateArgs,
   'pins:setDone': pinDoneArgs,
   'pins:delete': pinIdArgs,
+  'memory:write': memoryWriteArgs,
+  'memory:delete': memoryDeleteArgs,
   'notes:set': notesSetArgs,
   'notes:append': notesAppendArgs,
   'app:notify': appNotifyArgs,

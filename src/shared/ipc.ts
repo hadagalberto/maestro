@@ -4,6 +4,7 @@ import type { QueenInfo, Handoff } from './queen'
 import type { GitStatus, GitResult, PrResult } from './git'
 import type { SearchFileResult, SearchOptions, FileContent } from './files'
 import type { Pin } from './pins'
+import type { MemoryFact } from './memory'
 import type { Mission, MissionMode, MissionStatus, MissionTask, MissionView, MissionRosterEntry } from './missions'
 import type { SkillInfo, SkillCli, CatalogSearchResult } from './skills'
 
@@ -60,6 +61,9 @@ export interface IpcRequest {
   'pins:update': { args: { id: string; text: string }; result: Pin[] }
   'pins:setDone': { args: { id: string; done: boolean }; result: Pin[] }
   'pins:delete': { args: { id: string }; result: Pin[] }
+  'memory:list':   { args: undefined; result: MemoryFact[] }
+  'memory:write':  { args: { text: string; tags?: string[] }; result: MemoryFact[] }   // author fixado em 'user' no main
+  'memory:delete': { args: { id: string }; result: MemoryFact[] }
   'notes:get': { args: undefined; result: string }
   'notes:set': { args: { notes: string }; result: void }
   'notes:append': { args: { chunk: string }; result: void }
@@ -113,10 +117,12 @@ export type { QueenInfo } from './queen'
 export type { GitStatus, GitFile, GitResult, PrResult } from './git'
 export type { SearchFileResult, SearchMatch, SearchOptions, FileContent } from './files'
 export type { Pin, PinsData } from './pins'
+export type { MemoryFact, MemoryData } from './memory'
 export type { Mission, MissionMode, MissionStatus, MissionTask, MissionView, MissionsData } from './missions'
 export type { Handoff, HandoffFrom } from './queen'
 export type { SkillInfo, SkillCli, SkillScope, SkillPresence, CatalogItem, CatalogIndex, CatalogSearchResult } from './skills'
 
-// `pins:changed` / `missions:changed` / `handoffs:changed` / `skills:changed` are raw push
-// channels (main -> renderer, no payload) subscribed via dedicated preload methods
-// (onPinsChanged / onMissionsChanged / onHandoffsChanged / onSkillsChanged).
+// `pins:changed` / `missions:changed` / `handoffs:changed` / `skills:changed` /
+// `memory:changed` are raw push channels (main -> renderer, no payload) subscribed via
+// dedicated preload methods (onPinsChanged / onMissionsChanged / onHandoffsChanged /
+// onSkillsChanged / onMemoryChanged) — same pattern as `pins:changed`.

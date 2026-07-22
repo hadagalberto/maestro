@@ -51,6 +51,11 @@ const api = {
     ipcRenderer.on('skills:changed', h)
     return () => ipcRenderer.removeListener('skills:changed', h)
   },
+  onMemoryChanged(cb: () => void): () => void {
+    const h = () => cb()
+    ipcRenderer.on('memory:changed', h)
+    return () => ipcRenderer.removeListener('memory:changed', h)
+  },
 }
 
 contextBridge.exposeInMainWorld('term', api)
