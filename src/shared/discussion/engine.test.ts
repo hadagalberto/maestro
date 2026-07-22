@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { runDiscussion } from './engine'
 import { MockAdapter } from './mockAdapter'
 import { assignRoles, buildFlow } from './templates'
-import type { DiscussionEvent, DiscussionInput, RunDeps } from './types'
+import type { DiscussionEvent, DiscussionInput, FlowSpec, RunDeps } from './types'
 
 function fixedDeps(responder: (role: string, n: number) => string, signal = new AbortController().signal): RunDeps {
   let i = 0
@@ -15,6 +15,24 @@ async function collect(input: DiscussionInput, deps: RunDeps) {
   let res = await gen.next()
   while (!res.done) { events.push(res.value); res = await gen.next() }
   return { events, result: res.value }
+}
+
+// Flow mínimo de 1 fase com o transcript embutido no prompt: permite assertar
+// exatamente o que cada speaker enxerga da própria rodada.
+function roundFlow(mode: 'sequential' | 'parallel', maxRound = 1): { input: DiscussionInput } {
+  const flow: FlowSpec = {
+    id: 'f', kind: 'custom', maxRounds: maxRound, windowTurns: 12, phases: [
+      { id: 'p1', label: 'P1', speakers: { kind: 'all' }, mode,
+        template: (ctx) => ({ prompt: `so-far:${ctx.transcript.map((t) => t.text).join('|')}` }),
+        ...(maxRound > 1 ? { repeat: { until: 'maxRounds' as const, max: maxRound } } : {}) },
+    ],
+  }
+  const participants = [
+    { id: 'a1', role: 'first', profileId: 'a' },
+    { id: 'b1', role: 'second', profileId: 'b' },
+  ]
+  const orchestrator = { id: 'orch', role: 'orchestrator', profileId: 'a' }
+  return { input: { topic: 't', flow, participants, orchestrator, autonomous: true } }
 }
 
 function decisionInput(autonomous = true): DiscussionInput {
@@ -55,6 +73,43 @@ describe('runDiscussion', () => {
   it('abort -> status aborted', async () => {
     const ac = new AbortController(); ac.abort()
     const { result } = await collect(decisionInput(), fixedDeps(() => 'x', ac.signal))
+    expect(result.status).toBe('aborted')
+  })
+
+  it('sequential: speaker N vê os turnos 1..N-1 da MESMA rodada', async () => {
+    const { input } = roundFlow('sequential')
+    const prompts: Record<string, string> = {}
+    const deps: RunDeps = {
+      adapter: new MockAdapter((req) => { prompts[req.role] = req.prompt; return `resp:${req.role}` }),
+      now: () => 1, ids: (() => { let i = 0; return () => `id${i++}` })(), signal: new AbortController().signal,
+    }
+    await collect(input, deps)
+    expect(prompts['first']).toBe('so-far:')
+    expect(prompts['second']).toBe('so-far:resp:first')   // rebuttal real
+  })
+
+  it('parallel: speakers NÃO veem turnos da mesma rodada (regressão)', async () => {
+    const { input } = roundFlow('parallel')
+    const prompts: Record<string, string> = {}
+    const deps: RunDeps = {
+      adapter: new MockAdapter((req) => { prompts[req.role] = req.prompt; return `resp:${req.role}` }),
+      now: () => 1, ids: (() => { let i = 0; return () => `id${i++}` })(), signal: new AbortController().signal,
+    }
+    await collect(input, deps)
+    expect(prompts['first']).toBe('so-far:')
+    expect(prompts['second']).toBe('so-far:')
+  })
+
+  it('abort no meio do sequential preserva os turnos já emitidos', async () => {
+    const { input } = roundFlow('sequential', 2)
+    const ac = new AbortController()
+    const deps: RunDeps = {
+      adapter: new MockAdapter((req) => { if (req.role === 'first') ac.abort(); return `resp:${req.role}` }),
+      now: () => 1, ids: (() => { let i = 0; return () => `id${i++}` })(), signal: ac.signal,
+    }
+    const { events, result } = await collect(input, deps)
+    const ends = events.filter((e) => e.type === 'turn-end') as Extract<DiscussionEvent, { type: 'turn-end' }>[]
+    expect(ends.map((e) => e.turn.text)).toEqual(['resp:first'])
     expect(result.status).toBe('aborted')
   })
 

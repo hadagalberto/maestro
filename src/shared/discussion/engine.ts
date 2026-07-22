@@ -79,10 +79,18 @@ export async function* runDiscussion(input: DiscussionInput, deps: RunDeps): Asy
         const r = await capture(adapter, req)
         p.turn.text = r.text; p.turn.error = r.error; p.turn.createdAt = now()
       }
-      if (phase.mode === 'parallel') await Promise.all(pending.map(runOne))
-      else for (const p of pending) { if (signal.aborted) break; await runOne(p) }
-
-      for (const p of pending) { transcript.push(p.turn); yield { type: 'turn-end', turn: p.turn } }
+      if (phase.mode === 'parallel') {
+        await Promise.all(pending.map(runOne))
+        for (const p of pending) { transcript.push(p.turn); yield { type: 'turn-end', turn: p.turn } }
+      } else {
+        // push incremental: o speaker N vê os turnos 1..N-1 DA MESMA rodada
+        // (buildContext lê o transcript) — rebuttal real no modo sequential.
+        for (const p of pending) {
+          if (signal.aborted) break
+          await runOne(p)
+          transcript.push(p.turn); yield { type: 'turn-end', turn: p.turn }
+        }
+      }
       yield { type: 'round-boundary', round }
 
       if (phase.repeat?.until === 'converged') {
