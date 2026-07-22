@@ -46,6 +46,11 @@ const api = {
     ipcRenderer.on('handoffs:changed', h)
     return () => ipcRenderer.removeListener('handoffs:changed', h)
   },
+  onSkillsChanged(cb: () => void): () => void {
+    const h = () => cb()
+    ipcRenderer.on('skills:changed', h)
+    return () => ipcRenderer.removeListener('skills:changed', h)
+  },
 }
 
 contextBridge.exposeInMainWorld('term', api)

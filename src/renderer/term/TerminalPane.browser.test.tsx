@@ -50,6 +50,20 @@ test('pty:create repassa role do pane (spawn inicial)', async () => {
   })
 })
 
+// F5 §4.16 — profileId flui pro main resolver role/skills no skillsAugment
+test('pty:create repassa profileId do pane (spawn inicial)', async () => {
+  await render(
+    <TerminalPane
+      pane={{ id: 'p-exec', name: 'Exec', command: 'claude', cwd: '/tmp', profileId: 'executor-1' }}
+    />,
+  )
+  await vi.waitFor(() => {
+    const create = invoke.mock.calls.find((c) => c[0] === 'pty:create')
+    expect(create).toBeTruthy()
+    expect(create![1]).toMatchObject({ id: 'p-exec', profileId: 'executor-1' })
+  })
+})
+
 test('pty:create omite role quando pane não tem (retrocompat)', async () => {
   await render(<TerminalPane pane={{ id: 'p-plain', name: 'Shell', command: 'bash', cwd: '/tmp' }} />)
   await vi.waitFor(() => {
