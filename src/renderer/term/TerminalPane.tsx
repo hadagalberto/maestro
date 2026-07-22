@@ -112,6 +112,12 @@ export function TerminalPane({ pane }: { pane: PaneConfig }) {
     }
     void start()
 
+    // autosave: o unmount-save não roda no quit da janela — o intervalo de 30s
+    // é o que garante durabilidade do scrollback (perda máxima aceita: 30s).
+    const saveTimer = setInterval(() => {
+      void window.term.invoke('scrollback:save', { id: pane.id, data: serialize.serialize() })
+    }, 30_000)
+
     const ro = new ResizeObserver(() => {
       fit.fit()
       void window.term.invoke('pty:resize', { id: pane.id, cols: term.cols, rows: term.rows })
@@ -124,6 +130,7 @@ export function TerminalPane({ pane }: { pane: PaneConfig }) {
     return () => {
       disposed = true
       if (idleTimer.current) clearTimeout(idleTimer.current)
+      clearInterval(saveTimer)
       ro.disconnect()
       el.removeEventListener('mousedown', focusOnDown)
       void window.term.invoke('scrollback:save', { id: pane.id, data: serialize.serialize() })

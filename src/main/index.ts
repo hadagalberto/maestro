@@ -2,6 +2,7 @@ import { app, BrowserWindow, Menu, session, Notification } from 'electron'
 import { join } from 'node:path'
 import { writeFileSync, rmSync } from 'node:fs'
 import { ConfigStore } from './configStore'
+import { ScrollbackStore } from './scrollbackStore'
 import { PtyHostBridge } from './ptyHostBridge'
 import { ProjectManager } from './projectManager'
 import { registerIpc, makeSenderGuard } from './ipcRouter'
@@ -26,7 +27,7 @@ import { projectPathFromArgs, userArgs } from './cliArgs'
 import { applyMcp } from './mcp/inject'
 
 const DEV_URL = process.env['ELECTRON_RENDERER_URL'] ?? 'http://localhost:5173'
-const scrollbackMem = new Map<string, string>()
+const scrollbackStore = new ScrollbackStore(join(app.getPath('userData'), 'scrollback'))
 
 let win: BrowserWindow | null = null
 const config = new ConfigStore()
@@ -141,6 +142,7 @@ app.whenReady().then(async () => {
     } }),
   )
   ptyHost.start()
+  scrollbackStore.prune(config.get().panes.map((p) => p.id))
   queen = await startQueen({
     discussionRunner: discussion,
     discussionStore,
@@ -169,7 +171,7 @@ app.whenReady().then(async () => {
   registerIpc({
     config, ptyHost, project, discussion, discussionStore, agentTree,
     isTrustedSender: makeSenderGuard(DEV_URL, app.isPackaged),
-    scrollback: { save: (id, data) => scrollbackMem.set(id, data), load: (id) => scrollbackMem.get(id) ?? null },
+    scrollback: scrollbackStore,
     queenInfo,
     bridge,
     git,

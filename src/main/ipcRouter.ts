@@ -22,7 +22,7 @@ export interface RouterDeps {
   discussionStore: DiscussionStore
   agentTree: AgentTree
   isTrustedSender: (e: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent) => boolean
-  scrollback: { save: (id: string, data: string) => void; load: (id: string) => string | null }
+  scrollback: { save: (id: string, data: string) => void; load: (id: string) => string | null; delete?: (id: string) => void }
   queenInfo: () => QueenInfo
   bridge: { handleResponse: (r: QueenResponse) => void }
   git: GitService
@@ -64,7 +64,7 @@ export function registerIpc(deps: RouterDeps): void {
   })
   handle('pty:write', (a) => { deps.ptyHost.write(a.id, a.data) })
   handle('pty:resize', (a) => { deps.ptyHost.resize(a.id, a.cols, a.rows) })
-  handle('pty:kill', (a) => { deps.ptyHost.kill(a.id); deps.agentTree.close(a.id) })
+  handle('pty:kill', (a) => { deps.ptyHost.kill(a.id); deps.agentTree.close(a.id); deps.scrollback.delete?.(a.id) })
   handle('config:get', () => deps.config.get())
   handle('config:set', (a) => { deps.config.set(a.patch) })
   handle('scrollback:save', (a) => { deps.scrollback.save(a.id, a.data) })
