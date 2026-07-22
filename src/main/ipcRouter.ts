@@ -21,6 +21,7 @@ import type { WorktreeService } from './git/worktreeService'
 import type { HandoffStore } from './queen/handoffStore'
 import type { WakeWriter } from './queen/wake'
 import type { BriefingInjector } from './queen/briefing'
+import type { SkillInfo, SkillCli, CatalogSearchResult } from '@shared/skills'
 
 export interface RouterDeps {
   config: ConfigStore
@@ -50,6 +51,17 @@ export interface RouterDeps {
   notifyTask: (title: string, body: string) => void                  // OS notification (gated in main)
   // terminalId: repassado a applyMcp p/ anexar ?tid= nas URLs de codex/opencode (F3 §4.9/4.10)
   mcpAugment: (command: string, cwd: string, terminalId: string) => { args: string[]; env: Record<string, string> }
+  // --- F5 (skills + catálogo) ---
+  skills: { scan: () => SkillInfo[]; uninstall: (id: string, cli: SkillCli) => SkillInfo[] }
+  catalog: {
+    search: (q: string, cli?: SkillCli) => Promise<{ items: CatalogSearchResult[]; stale: boolean }>
+    install: (id: string, cli: SkillCli) => Promise<{ ok: boolean; message?: string; skills: SkillInfo[] }>
+    refresh: () => Promise<{ ok: boolean; stale: boolean }>
+  }
+  // profileId (F5 §4.2): resolve role/skills do agente no main para o enforcement mecânico;
+  // paneId = a.id do pty:create (allowedSkills de missão, F2/F4).
+  skillsAugment: (command: string, profileId: string | undefined, paneId: string) => { args: string[]; env: Record<string, string> }
+  emitSkillsChanged: () => void
 }
 
 type Handler<C extends IpcChannel> = (args: IpcRequest[C]['args'], e: IpcMainInvokeEvent) => IpcRequest[C]['result'] | Promise<IpcRequest[C]['result']>
@@ -73,8 +85,9 @@ export function registerIpc(deps: RouterDeps): void {
       }
     }
     const aug = deps.mcpAugment(a.command, a.cwd, a.id)
-    const spawn = aug.args.length || Object.keys(aug.env).length
-      ? { ...a, args: [...(a.args ?? []), ...aug.args], env: { ...a.env, ...aug.env } }
+    const sk = deps.skillsAugment(a.command, a.profileId, a.id)
+    const spawn = aug.args.length || Object.keys(aug.env).length || sk.args.length || Object.keys(sk.env).length
+      ? { ...a, args: [...(a.args ?? []), ...aug.args, ...sk.args], env: { ...a.env, ...aug.env, ...sk.env } }
       : a
     deps.ptyHost.spawn(spawn)
     deps.agentTree.open({ id: a.id, name: a.name ?? a.command, command: a.command, parentId: a.parentId, role: a.role })
@@ -257,6 +270,21 @@ export function registerIpc(deps: RouterDeps): void {
     const r = root()
     return deps.handoffs.list({ projectRoot: r ?? undefined, missionId: a.missionId, limit: a.limit })
   })
+
+  // F5 §4.12 — skills instaladas + catálogo (marketplace OSS).
+  handle('skills:scan', () => deps.skills.scan())
+  handle('skills:uninstall', (a) => {
+    const list = deps.skills.uninstall(a.id, a.cli)
+    deps.emitSkillsChanged()
+    return list
+  })
+  handle('catalog:search', (a) => deps.catalog.search(a.query, a.cli))
+  handle('catalog:install', async (a) => {
+    const r = await deps.catalog.install(a.id, a.cli)
+    if (r.ok) deps.emitSkillsChanged()
+    return r
+  })
+  handle('catalog:refresh', () => deps.catalog.refresh())
 }
 
 export function makeSenderGuard(devUrl: string, isPackaged: boolean) {

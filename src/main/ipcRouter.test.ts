@@ -43,6 +43,9 @@ function makeDeps(opts?: {
   root?: string | null
   worktrees?: Partial<WtMocks>
   mcpAugment?: ReturnType<typeof vi.fn>
+  skillsAugment?: ReturnType<typeof vi.fn>
+  skills?: { scan?: ReturnType<typeof vi.fn>; uninstall?: ReturnType<typeof vi.fn> }
+  catalog?: { search?: ReturnType<typeof vi.fn>; install?: ReturnType<typeof vi.fn>; refresh?: ReturnType<typeof vi.fn> }
 }): {
   deps: RouterDeps
   kill: ReturnType<typeof vi.fn>
@@ -52,6 +55,8 @@ function makeDeps(opts?: {
   del: ReturnType<typeof vi.fn>
   emitMissionsChanged: ReturnType<typeof vi.fn>
   mcpAugment: ReturnType<typeof vi.fn>
+  skillsAugment: ReturnType<typeof vi.fn>
+  emitSkillsChanged: ReturnType<typeof vi.fn>
   missions: MissionStore
   worktrees: WtMocks
 } {
@@ -61,7 +66,9 @@ function makeDeps(opts?: {
   const close = vi.fn()
   const del = vi.fn()
   const emitMissionsChanged = vi.fn()
+  const emitSkillsChanged = vi.fn()
   const mcpAugment = opts?.mcpAugment ?? vi.fn(() => ({ args: [], env: {} }))
+  const skillsAugment = opts?.skillsAugment ?? vi.fn(() => ({ args: [], env: {} }))
   const missions = new MissionStore()
   const worktrees: WtMocks = {
     add: vi.fn(async () => ({ ok: true as const, path: '/wt/path', branch: 'maestro/x-abcd' })),
@@ -98,8 +105,19 @@ function makeDeps(opts?: {
     suggestProfile: () => null,
     notifyTask: vi.fn(),
     mcpAugment,
+    skillsAugment,
+    emitSkillsChanged,
+    skills: {
+      scan: opts?.skills?.scan ?? vi.fn(() => []),
+      uninstall: opts?.skills?.uninstall ?? vi.fn(() => []),
+    },
+    catalog: {
+      search: opts?.catalog?.search ?? vi.fn(async () => ({ items: [], stale: false })),
+      install: opts?.catalog?.install ?? vi.fn(async () => ({ ok: true, skills: [] })),
+      refresh: opts?.catalog?.refresh ?? vi.fn(async () => ({ ok: true, stale: false })),
+    },
   } as unknown as RouterDeps
-  return { deps, kill, spawn, open, close, del, emitMissionsChanged, mcpAugment, missions, worktrees }
+  return { deps, kill, spawn, open, close, del, emitMissionsChanged, mcpAugment, skillsAugment, emitSkillsChanged, missions, worktrees }
 }
 
 beforeEach(() => {
@@ -169,6 +187,85 @@ describe('ipcRouter pty:create (F3 §4.10)', () => {
       args: ['--print', '--mcp-config', '/cfg.json'],
       env: { FOO: '1', MAESTRO_MCP_URL: 'http://127.0.0.1/mcp?tid=pane-1' },
     }))
+  })
+
+  it('skillsAugment recebe (command, profileId, paneId=a.id)', async () => {
+    const { deps, skillsAugment } = makeDeps()
+    registerIpc(deps)
+    await invoke('pty:create', { ...ptyCreateBase, profileId: 'executor-1' })
+    expect(skillsAugment).toHaveBeenCalledWith('claude', 'executor-1', 'pane-1')
+  })
+
+  it('skillsAugment com args/env mescla no spawn junto do mcpAugment', async () => {
+    const skillsAugment = vi.fn(() => ({
+      args: ['--settings', '/userdata/skills/skill-gate-settings.json'],
+      env: { MAESTRO_ALLOWED_SKILLS: 'a,b' },
+    }))
+    const { deps, spawn } = makeDeps({ skillsAugment })
+    registerIpc(deps)
+    await invoke('pty:create', { ...ptyCreateBase, args: ['--print'], env: { FOO: '1' } })
+    expect(spawn).toHaveBeenCalledWith(expect.objectContaining({
+      args: ['--print', '--settings', '/userdata/skills/skill-gate-settings.json'],
+      env: { FOO: '1', MAESTRO_ALLOWED_SKILLS: 'a,b' },
+    }))
+  })
+})
+
+describe('ipcRouter skills:* / catalog:* (F5 §4.12)', () => {
+  it('skills:scan delega ao dep', async () => {
+    const scan = vi.fn(() => [{ id: 'x' }])
+    const { deps } = makeDeps({ skills: { scan } })
+    registerIpc(deps)
+    const r = await invoke('skills:scan')
+    expect(r).toEqual([{ id: 'x' }])
+    expect(scan).toHaveBeenCalled()
+  })
+
+  it('skills:uninstall delega e emite skills:changed', async () => {
+    const uninstall = vi.fn(() => [{ id: 'y' }])
+    const { deps, emitSkillsChanged } = makeDeps({ skills: { uninstall } })
+    registerIpc(deps)
+    const r = await invoke('skills:uninstall', { id: 'x', cli: 'claude' })
+    expect(uninstall).toHaveBeenCalledWith('x', 'claude')
+    expect(r).toEqual([{ id: 'y' }])
+    expect(emitSkillsChanged).toHaveBeenCalled()
+  })
+
+  it('catalog:search delega ao dep com query/cli', async () => {
+    const search = vi.fn(async () => ({ items: [{ id: 'z' }], stale: true }))
+    const { deps } = makeDeps({ catalog: { search } })
+    registerIpc(deps)
+    const r = await invoke('catalog:search', { query: 'foo', cli: 'codex' })
+    expect(search).toHaveBeenCalledWith('foo', 'codex')
+    expect(r).toEqual({ items: [{ id: 'z' }], stale: true })
+  })
+
+  it('catalog:install ok → emite skills:changed', async () => {
+    const install = vi.fn(async () => ({ ok: true, skills: [{ id: 'w' }] }))
+    const { deps, emitSkillsChanged } = makeDeps({ catalog: { install } })
+    registerIpc(deps)
+    const r = await invoke('catalog:install', { id: 'w', cli: 'claude' })
+    expect(install).toHaveBeenCalledWith('w', 'claude')
+    expect(r).toEqual({ ok: true, skills: [{ id: 'w' }] })
+    expect(emitSkillsChanged).toHaveBeenCalled()
+  })
+
+  it('catalog:install falho → não emite skills:changed', async () => {
+    const install = vi.fn(async () => ({ ok: false, message: 'erro', skills: [] }))
+    const { deps, emitSkillsChanged } = makeDeps({ catalog: { install } })
+    registerIpc(deps)
+    const r = await invoke('catalog:install', { id: 'w', cli: 'claude' })
+    expect(r).toEqual({ ok: false, message: 'erro', skills: [] })
+    expect(emitSkillsChanged).not.toHaveBeenCalled()
+  })
+
+  it('catalog:refresh delega ao dep', async () => {
+    const refresh = vi.fn(async () => ({ ok: true, stale: false }))
+    const { deps } = makeDeps({ catalog: { refresh } })
+    registerIpc(deps)
+    const r = await invoke('catalog:refresh')
+    expect(refresh).toHaveBeenCalled()
+    expect(r).toEqual({ ok: true, stale: false })
   })
 })
 
