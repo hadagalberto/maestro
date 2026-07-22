@@ -29,7 +29,7 @@ test('app abre e spawna um terminal', async () => {
   await app.close()
 })
 
-test('3 panes em layout two → grid auto-escala para three', async () => {
+test('3 panes ficam todos visíveis no grid dinâmico', async () => {
   const userDataDir = mkdtempSync(join(tmpdir(), 'hiveterm-e2e-'))
   const app = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`] })
   await app.evaluate(async ({ dialog }) => {
@@ -41,10 +41,8 @@ test('3 panes em layout two → grid auto-escala para three', async () => {
     await win.getByRole('button', { name: '+ terminal' }).click()
     await win.getByRole('button', { name: /shell/ }).first().click()
   }
-  await expect(win.locator('.xterm-screen')).toHaveCount(3)
-  // ThreePane renderiza exatamente 2 separadores (TwoPane teria 1): o guard
-  // escalou o layout sozinho — nenhum PTY roda invisível.
-  await expect(win.locator('[role="separator"]')).toHaveCount(2)
+  // grid dinâmico: os 3 panes ficam visíveis (nenhum PTY roda invisível)
+  await expect(win.locator('.xterm-screen:visible')).toHaveCount(3)
 
   await app.close()
 })

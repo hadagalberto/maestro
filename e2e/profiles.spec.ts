@@ -15,7 +15,7 @@ test('abre projeto, modo restrito, confia, perfil shell roda', async () => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] })
   }, proj)
   const win = await app.firstWindow()
-  await win.waitForSelector('text=Layout', { timeout: 20000 })
+  await win.waitForSelector('text=Queen', { timeout: 20000 })
 
   // abre projeto
   await win.getByRole('button', { name: 'Abrir projeto ▾' }).click()
@@ -45,7 +45,7 @@ test('painel perfis globais abre e adiciona (sem crash de render-loop)', async (
   const errors: string[] = []
   const win = await app.firstWindow()
   win.on('pageerror', (e) => errors.push(e.message))
-  await win.waitForSelector('text=Layout', { timeout: 20000 })
+  await win.waitForSelector('text=Queen', { timeout: 20000 })
 
   await win.getByRole('button', { name: 'perfis globais' }).click()
   await expect(win.getByPlaceholder('id')).toBeVisible({ timeout: 10000 })

@@ -15,7 +15,7 @@ test('adiciona um pin e ele aparece', async () => {
   const app = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`] })
   await app.evaluate(async ({ dialog }, dir) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] }) }, proj)
   const win = await app.firstWindow()
-  await win.waitForSelector('text=Layout', { timeout: 20000 })
+  await win.waitForSelector('text=Queen', { timeout: 20000 })
   await win.getByRole('button', { name: 'Abrir projeto ▾' }).click()
   await win.getByRole('button', { name: 'Abrir pasta…' }).click()
   await win.getByRole('button', { name: 'Pins', exact: true }).click()

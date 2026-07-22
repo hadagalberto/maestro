@@ -15,7 +15,7 @@ test('trocar de projeto com terminal aberto → pergunta e fecha os antigos', as
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [n++ === 0 ? a : b] })
   }, [projA, projB])
   const win = await app.firstWindow()
-  await win.waitForSelector('text=Layout', { timeout: 20000 })
+  await win.waitForSelector('text=Queen', { timeout: 20000 })
 
   // abre projeto A
   await win.getByRole('button', { name: /▾/ }).click()

@@ -7,7 +7,7 @@ test('Queen server sobe e o painel mostra rodando', async () => {
   const userDataDir = mkdtempSync(join(tmpdir(), 'maestro-e2e-'))
   const app = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`] })
   const win = await app.firstWindow()
-  await win.waitForSelector('text=Layout', { timeout: 20000 })
+  await win.waitForSelector('text=Queen', { timeout: 20000 })
   await win.getByRole('button', { name: 'Queen' }).click()
   await expect(win.getByText(/rodando na porta/)).toBeVisible({ timeout: 10000 })
   // o painel mostra a URL de loopback do servidor MCP embutido (http://127.0.0.1:<port>/mcp).
