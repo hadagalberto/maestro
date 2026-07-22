@@ -22,14 +22,13 @@ import { useGrid } from './store/gridStore'
 import { useProject } from './store/projectStore'
 import { useDiscussions } from './store/discussionStore'
 import { usePins } from './store/pinsStore'
+import { useMissions } from './store/missionStore'
 import { useSettings } from './store/settingsStore'
 import { mountQueenBridge } from './queen/queenBridge'
-import { yoloInject } from './cli/yolo'
-import { loadQueenEnv, queenEnv } from './queen/queenInfo'
+import { loadQueenEnv } from './queen/queenInfo'
+import { paneFromProfile, resolveActiveMission } from './missions/paneFromProfile'
 import type { AppConfig, PaneConfig } from '@shared/types'
 import type { Profile, ProjectState } from '@shared/ipc'
-
-function uuid(): string { return crypto.randomUUID() }
 
 export function App() {
   const panes = useGrid((s) => s.panes)
@@ -62,18 +61,23 @@ export function App() {
       cfg.panes.forEach(addPane)
       await useProject.getState().hydrate()
       await loadQueenEnv()
+      void useMissions.getState().refresh()
       hydrated.current = true
     })()
     const offProject = window.term.on('project:changed', (s: ProjectState) => useProject.getState().apply(s))
     const offQueen = mountQueenBridge()
     const offPins = window.term.onPinsChanged(() => void usePins.getState().refresh())
-    return () => { offProject(); offQueen(); offPins() }
+    const offMissions = window.term.onMissionsChanged(() => void useMissions.getState().refresh())
+    return () => { offProject(); offQueen(); offPins(); offMissions() }
   }, [addPane])
 
   useEffect(() => {
     autoStarted.current = new Set()
     const prev = prevProject.current
     prevProject.current = project.currentProject
+    // troca de projeto: limpa seleção de missão e re-hidrata missões do root novo
+    useMissions.getState().setActive(null)
+    void useMissions.getState().refresh()
     // trocou de projeto com terminais abertos → pergunta o que fazer com os antigos
     // (snapshot ANTES do autoStart do novo projeto, que roda no effect declarado abaixo)
     if (prev && project.currentProject && prev !== project.currentProject) {
@@ -100,14 +104,26 @@ export function App() {
   }, [])
   useEffect(() => { if (!hydrated.current) return; void window.term.invoke('config:set', { patch: { panes } }) }, [panes])
 
-  function paneFromProfile(p: Profile, parentId?: string): PaneConfig {
-    const id = uuid()
-    const isProject = p.source === 'project'
-    const yi = yoloInject(p.command, p.yolo)
+  /** Pane a partir do perfil + missão ativa (quando houver). */
+  function buildPane(p: Profile, parentId?: string, withMission = true): PaneConfig {
     const root = useProject.getState().currentProject
-    return { id, name: p.name, command: p.command, args: [...p.args, ...yi.args], cwd: p.cwd ?? root ?? '.', env: { ...queenEnv(), MAESTRO_TERMINAL_ID: id, ...yi.env, ...(p.env ?? {}) }, color: p.color, profileId: p.id, origin: isProject ? 'project' : 'user', projectRoot: root ?? undefined, parentId, autoRestart: p.autoRestart }
+    const mission = withMission
+      ? resolveActiveMission(
+          useMissions.getState().activeMissionId,
+          useMissions.getState().missions,
+        )
+      : null
+    return paneFromProfile(p, { parentId, projectRoot: root, mission })
   }
-  function pickProfile(p: Profile) { addPane(paneFromProfile(p)) }
+
+  function pickProfile(p: Profile) {
+    const pane = buildPane(p)
+    addPane(pane)
+    // attach promove draft→running no main e emite missions:changed
+    if (pane.missionId) {
+      void window.term.invoke('mission:attachPane', { missionId: pane.missionId, paneId: pane.id })
+    }
+  }
   // ref estável para o handler global de teclado ([] deps) sem closure stale
   const pickProfileRef = useRef(pickProfile)
   useEffect(() => { pickProfileRef.current = pickProfile })
@@ -115,7 +131,11 @@ export function App() {
   useEffect(() => {
     if (!project.trusted || !project.currentProject) return
     for (const p of project.profiles) {
-      if (p.source === 'project' && p.autoStart && !autoStarted.current.has(p.id)) { autoStarted.current.add(p.id); addPane(paneFromProfile(p)) }
+      // autoStart NÃO entra em missão (nasce antes de qualquer seleção)
+      if (p.source === 'project' && p.autoStart && !autoStarted.current.has(p.id)) {
+        autoStarted.current.add(p.id)
+        addPane(buildPane(p, undefined, false))
+      }
     }
   }, [project.trusted, project.currentProject, project.profiles])
 
