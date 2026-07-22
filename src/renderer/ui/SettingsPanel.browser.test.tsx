@@ -55,3 +55,17 @@ test('limpar registryUrl envia string vazia (volta ao default no main)', async (
   const call = invoke.mock.calls.find((c) => c[0] === 'config:set')
   expect(call![1].patch.settings.registryUrl).toBe('')
 })
+
+test('desmarcar telemetria envia telemetry: false no patch', async () => {
+  const screen = await render(<SettingsPanel onClose={() => {}} />)
+  await screen.getByLabelText('telemetry').click()
+  await screen.getByRole('button', { name: 'salvar' }).click()
+  const call = invoke.mock.calls.find((c) => c[0] === 'config:set')
+  expect(call![1].patch.settings.telemetry).toBe(false)
+})
+
+test('telemetria vem marcada por padrão quando settings.telemetry é undefined', async () => {
+  useSettings.setState({ settings: { ...DEFAULT_CONFIG.settings, telemetry: undefined } })
+  const screen = await render(<SettingsPanel onClose={() => {}} />)
+  await expect.element(screen.getByLabelText('telemetry')).toBeChecked()
+})

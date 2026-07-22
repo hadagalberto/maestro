@@ -12,6 +12,8 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
   const [theme, setTheme] = useState(settings.theme)
   const [queenPort, setQueenPort] = useState(String(settings.queenPort))
   const [registryUrl, setRegistryUrl] = useState(settings.registryUrl ?? '')
+  // F7 §4.13: configs antigos (schemaVersion anterior) não têm a chave — default ligado.
+  const [telemetry, setTelemetry] = useState(settings.telemetry ?? true)
 
   async function save() {
     await patch({
@@ -21,6 +23,7 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
       theme,
       queenPort: clamp(Number(queenPort) || settings.queenPort, 0, 65535),
       registryUrl: registryUrl.trim(),
+      telemetry,
     })
     onClose()
   }
@@ -68,6 +71,16 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
             className={inp}
           />
           <span className="text-[10px] text-zinc-500">vazio = padrão</span>
+        </div>
+        <div className={row}>
+          <span className={lbl}>Telemetria</span>
+          <input
+            aria-label="telemetry"
+            type="checkbox"
+            checked={telemetry}
+            onChange={(e) => setTelemetry(e.target.checked)}
+          />
+          <span className="text-[10px] text-zinc-500">custo/tokens por pane</span>
         </div>
         <div className="mt-3 flex justify-end gap-2">
           <button onClick={onClose} className="rounded bg-zinc-800 px-2 py-0.5 text-xs text-zinc-300">cancelar</button>
