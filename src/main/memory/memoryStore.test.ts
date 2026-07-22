@@ -110,6 +110,15 @@ describe('MemoryStore', () => {
     expect(r.map((f) => f.text)).toEqual(['deploy via Coolify'])
   })
 
+  it('query só com stopwords/tokens curtos: sem tokens úteis → trata como ausente (não retorna [])', () => {
+    const s = new MemoryStore()
+    s.write('/a', { text: 'o deploy é feito via Coolify', author: 'a' })
+    s.write('/a', { text: 'a API X exige o header Y', author: 'a' })
+    const r = s.search('/a', { query: 'the e da' })
+    expect(r).toHaveLength(2) // sem filtro de texto — equivalente a list(root) respeitando limit
+    expect(r).not.toEqual([])
+  })
+
   it('search sem filtros → list(root); limit default 20, máx 50', () => {
     const s = new MemoryStore()
     for (let i = 0; i < 30; i++) s.write('/a', { text: `fato ${i}`, author: 'a' })

@@ -68,6 +68,7 @@ export class MemoryStore {
     const query = q.query?.trim()
     if (query) {
       const qTokens = [...new Set(tokenize(query))]
+      // query sem tokens úteis (só stopwords/tokens curtos) = sem filtro de texto (trata como ausente)
       if (qTokens.length) {
         const scored = facts
           .map((f) => {
