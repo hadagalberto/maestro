@@ -1,4 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
+import { mkdtempSync, rmSync, existsSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 const { mockStore, data } = vi.hoisted(() => {
   const data: Record<string, unknown> = {}
@@ -20,8 +23,12 @@ import { SquadRuntime } from './squadRuntime'
 import { WakeWriter } from './wake'
 import { BriefingInjector } from './briefing'
 import { paneToken } from '@shared/queen'
+import { RegistryClient } from '../catalog/registryClient'
+import { CatalogStore } from '../catalog/catalogStore'
+import { installSkill } from '../skills/installer'
+import type { CatalogIndex } from '@shared/skills'
 
-function deps(notify = vi.fn()) {
+function deps(notify = vi.fn()): Parameters<typeof startQueen>[0] {
   const agentTree = new AgentTree(() => 1)
   return {
     discussionRunner: { start: vi.fn().mockResolvedValue({ id: 'd1' }) },
@@ -197,5 +204,73 @@ describe('Queen integration (real MCP client)', () => {
 
       await w.transport.close()
     } finally { await h.close() }
+  })
+
+  // --- F5 §7: catalog_search/catalog_install contra um RegistryClient real (fetch fake) ---
+
+  const catalogIndex: CatalogIndex = {
+    version: 1,
+    updatedAt: '2026-01-01',
+    items: [{
+      id: 'git-worktrees', name: 'Git Worktrees', description: 'helpers de worktree', version: '1.0.0',
+      tags: ['git'], clis: ['claude'], dir: 'skills/git-worktrees', files: ['SKILL.md'],
+    }],
+  }
+
+  function fakeRegistry() {
+    const cache = new CatalogStore()
+    const fetchText = vi.fn().mockResolvedValue(JSON.stringify(catalogIndex))
+    const fetchBin = vi.fn().mockResolvedValue(Buffer.from('---\nname: git-worktrees\n---\nbody\n'))
+    return new RegistryClient(() => 'https://reg.example', { fetchText, fetchBin, now: () => Date.now(), cache })
+  }
+
+  it('catalog_search via cliente MCP real devolve os itens do RegistryClient (fetch fake)', async () => {
+    const d = deps()
+    const rc = fakeRegistry()
+    d.catalog = {
+      search: async (query, cli) => (await rc.search(query, cli)).map((it) => ({ ...it, installed: [] })),
+      install: vi.fn(),
+    }
+    const h = await startQueen(d, new QueenAuth('tok'))
+    try {
+      const { client, transport } = await connect(h.url, 'tok')
+      const r = await client.callTool({ name: 'catalog_search', arguments: { query: 'worktree' } })
+      const body = JSON.parse((r.content as { text: string }[])[0].text)
+      expect(body).toHaveLength(1)
+      expect(body[0].id).toBe('git-worktrees')
+      await transport.close()
+    } finally { await h.close() }
+  })
+
+  it('catalog_install via cliente MCP real grava a skill num dir temporário', async () => {
+    const targetDir = mkdtempSync(join(tmpdir(), 'maestro-catalog-e2e-'))
+    try {
+      const d = deps()
+      const rc = fakeRegistry()
+      d.currentProject = () => '/proj'
+      d.isTrusted = () => true
+      d.catalog = {
+        search: vi.fn(),
+        install: async (id) => {
+          const { index } = await rc.index()
+          const item = index.items.find((it) => it.id === id)
+          if (!item) throw new Error('não encontrada')
+          const files = await rc.fetchItemFiles(item)
+          return installSkill({ id: item.id, files, targetDir })
+        },
+      }
+      const h = await startQueen(d, new QueenAuth('tok'))
+      try {
+        const { client, transport } = await connect(h.url, 'tok')
+        const r = await client.callTool({ name: 'catalog_install', arguments: { id: 'git-worktrees' } })
+        expect(r.isError).toBeFalsy()
+        const body = JSON.parse((r.content as { text: string }[])[0].text)
+        expect(body.path).toBe(join(targetDir, 'git-worktrees'))
+        expect(existsSync(join(targetDir, 'git-worktrees', 'SKILL.md'))).toBe(true)
+        await transport.close()
+      } finally { await h.close() }
+    } finally {
+      rmSync(targetDir, { recursive: true, force: true })
+    }
   })
 })
