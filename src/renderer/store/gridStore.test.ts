@@ -21,6 +21,16 @@ describe('gridStore', () => {
     expect(st.panes[0].name).toBe('renomeado')
     expect(st.activePaneId).toBe('t1')
   })
+  it('setResumeId grava e é idempotente (não recria array se igual)', () => {
+    useGrid.getState().addPane(pane('t1'))
+    useGrid.getState().setResumeId('t1', 'sess-1')
+    expect(useGrid.getState().panes[0].resumeId).toBe('sess-1')
+    const ref = useGrid.getState().panes
+    useGrid.getState().setResumeId('t1', 'sess-1') // igual → sem mudança
+    expect(useGrid.getState().panes).toBe(ref)
+    useGrid.getState().setResumeId('nao-existe', 'x') // no-op
+    expect(useGrid.getState().panes).toBe(ref)
+  })
   it('remove pane', () => {
     useGrid.getState().addPane(pane('t1'))
     useGrid.getState().removePane('t1')

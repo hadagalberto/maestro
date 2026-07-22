@@ -23,6 +23,7 @@ export interface PaneConfig {
   hibernated?: boolean   // persiste; pane hibernado não respawna sozinho no boot
   missionId?: string     // missão F2; persiste em AppConfig.panes → restore no boot
   role?: AgentRole       // F3; persiste p/ restore recriar o pane com o mesmo role
+  resumeId?: string      // id da sessão do CLI (claude) p/ retomar a conversa no restore (--resume)
 }
 
 // Shape stored in maestro.yml profiles and in globalProfiles. name defaults to the map key.

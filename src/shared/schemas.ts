@@ -41,6 +41,7 @@ const paneConfigSchema = z.object({
   hibernated: z.boolean().optional(),
   missionId: z.string().optional(),
   role: agentRoleSchema.optional(), // F3: persiste p/ restore recriar o pane com o mesmo role
+  resumeId: z.string().optional(),  // id de sessão do CLI p/ retomar no restore
 })
 const settingsPatchSchema = z.object({
   fontFamily: z.string(),

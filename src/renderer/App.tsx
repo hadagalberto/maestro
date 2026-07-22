@@ -29,6 +29,7 @@ import { useMemory } from './store/memoryStore'
 import { useMissions } from './store/missionStore'
 import { useSettings } from './store/settingsStore'
 import { useTelemetry } from './store/telemetryStore'
+import { resumeIdFromSessionFile } from './cli/resume'
 import { mountQueenBridge } from './queen/queenBridge'
 import { loadQueenEnv } from './queen/queenInfo'
 import { paneFromProfile, resolveActiveMission } from './missions/paneFromProfile'
@@ -80,7 +81,15 @@ export function App() {
     const offPins = window.term.onPinsChanged(() => void usePins.getState().refresh())
     const offMemory = window.term.onMemoryChanged(() => void useMemory.getState().refresh())
     const offMissions = window.term.onMissionsChanged(() => void useMissions.getState().refresh())
-    const offTelemetry = window.term.onTelemetryChanged((s) => useTelemetry.getState().apply(s))
+    const offTelemetry = window.term.onTelemetryChanged((s) => {
+      useTelemetry.getState().apply(s)
+      // captura o id de sessão do claude bindado pela telemetria → persiste no pane
+      // p/ o restore retomar a conversa (--resume). Idempotente no store.
+      for (const t of Object.values(s)) {
+        const id = resumeIdFromSessionFile(t.source, t.sessionFile)
+        if (id) useGrid.getState().setResumeId(t.paneId, id)
+      }
+    })
     return () => { offProject(); offQueen(); offPins(); offMemory(); offMissions(); offTelemetry() }
   }, [addPane])
 

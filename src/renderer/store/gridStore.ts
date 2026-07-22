@@ -17,6 +17,7 @@ interface GridState {
   movePane: (fromId: string, toId: string) => void
   toggleMaximize: (id: string) => void
   setHibernated: (id: string, hib: boolean) => void
+  setResumeId: (id: string, resumeId: string) => void
 }
 
 export const useGrid = create<GridState>((set, get) => ({
@@ -33,6 +34,12 @@ export const useGrid = create<GridState>((set, get) => ({
       : [...s.panes, p],
     activePaneId: p.id,
   })),
+  // idempotente: só reescreve (e dispara persistência) quando o id muda de fato
+  setResumeId: (id, resumeId) => set((s) => {
+    const p = s.panes.find((x) => x.id === id)
+    if (!p || p.resumeId === resumeId) return {}
+    return { panes: s.panes.map((x) => (x.id === id ? { ...x, resumeId } : x)) }
+  }),
   removePane: (id) => set((s) => {
     const status = { ...s.status }; delete status[id]
     return {
