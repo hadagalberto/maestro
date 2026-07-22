@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useProject } from '../store/projectStore'
+import { ModelPicker } from './ModelPicker'
 import type { AgentRole, EffortLevel, Profile, ProfileEntry } from '@shared/types'
 
 // Edita o MAPA CRU de perfis globais (profiles:getGlobal), nunca o Profile resolvido
@@ -422,10 +423,14 @@ export function AgentCatalog({ onClose }: { onClose: () => void }) {
                   ))}
                 </select>
               </label>
-              <label className="flex flex-col gap-0.5">
+              {/* div, não <label>: um <label> envolvendo os DOIS controles do ModelPicker
+                  (select + input) dá o texto "model" como accessible name de ambos —
+                  getByLabelText('model') passaria a casar com 2 elementos. O input interno
+                  já leva aria-label="model" próprio. */}
+              <div className="flex flex-col gap-0.5">
                 <span className={lbl}>model</span>
-                <input aria-label="model" value={form.model} onChange={(e) => set('model', e.target.value)} className={inp} />
-              </label>
+                <ModelPicker command={form.command} value={form.model} onChange={(v) => set('model', v)} />
+              </div>
               <label className="flex flex-col gap-0.5">
                 <span className={lbl}>effort</span>
                 <select
