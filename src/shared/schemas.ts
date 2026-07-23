@@ -276,6 +276,9 @@ export const skillsUninstallArgs = z.object({ id: z.string().min(1), cli: skillC
 export const catalogSearchArgs = z.object({ query: z.string(), cli: skillCliSchema.optional() })
 export const catalogInstallArgs = z.object({ id: z.string().min(1), cli: skillCliSchema })
 
+// core (marketplace unificado): item pode ser skill/agent/hook. Ausente no JSON de
+// origem → 'skill' (retrocompat total com index.json da F5, que não tinha este campo).
+export const catalogItemTypeSchema = z.enum(['skill', 'agent', 'hook'])
 export const catalogItemSchema = z.object({
   id: z.string().min(1).regex(/^[a-z0-9][a-z0-9-]*$/),
   name: z.string().min(1),
@@ -286,6 +289,7 @@ export const catalogItemSchema = z.object({
   dir: z.string().min(1),
   files: z.array(z.string().min(1)).min(1).max(20),
   sha256: z.record(z.string(), z.string()).optional(),
+  type: catalogItemTypeSchema.default('skill'),
 })
 export const catalogIndexSchema = z.object({
   version: z.literal(1),

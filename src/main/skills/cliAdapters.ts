@@ -17,6 +17,10 @@ export interface CliSkillAdapter {
   dirs: SkillDirSpec[]
   installDir: (home: string) => string
   enforcement: 'hook' | 'deploy-only'
+  // core (marketplace unificado) — dir de definições de agente (1 arquivo .md por agente,
+  // ex.: claude: ~/.claude/agents/<id>.md). null = CLI sem convenção conhecida (installByType
+  // recusa com mensagem amigável em vez de escrever num lugar especulativo).
+  agentsDir: (home: string) => string | null
 }
 
 const ADAPTERS: Record<SkillCli, CliSkillAdapter> = {
@@ -29,6 +33,7 @@ const ADAPTERS: Record<SkillCli, CliSkillAdapter> = {
     ],
     installDir: (home) => join(home, '.claude', 'skills'),
     enforcement: SKILL_ENFORCEMENT.claude,
+    agentsDir: (home) => join(home, '.claude', 'agents'),
   },
   codex: {
     cli: 'codex',
@@ -37,6 +42,8 @@ const ADAPTERS: Record<SkillCli, CliSkillAdapter> = {
     ],
     installDir: (home) => join(home, '.codex', 'skills'),
     enforcement: SKILL_ENFORCEMENT.codex,
+    // codex não documenta uma convenção de "subagentes" equivalente hoje — null até existir.
+    agentsDir: () => null,
   },
   gemini: {
     cli: 'gemini',
@@ -46,6 +53,7 @@ const ADAPTERS: Record<SkillCli, CliSkillAdapter> = {
     ],
     installDir: (home) => join(home, '.gemini', 'skills'),
     enforcement: SKILL_ENFORCEMENT.gemini,
+    agentsDir: () => null,
   },
 }
 

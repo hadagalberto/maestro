@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { dirname, join } from 'node:path'
 import { hasMaestroMarker } from './scanner'
 
-const MARKER = '<!-- managed-by: maestro -->'
+export const MARKER = '<!-- managed-by: maestro -->'
 
 /**
  * null se o caminho relativo for perigoso: começa com '/' ou '\', contém segmento '..',
@@ -21,7 +21,9 @@ export function safeRel(rel: string): string | null {
   return rel
 }
 
-function injectMarker(content: Buffer): Buffer {
+/** Injeta o marker managed-by no conteúdo (idempotente — não duplica se já presente).
+ *  Exportado para reuso por installByType.ts (agent.md usa o mesmo marker do SKILL.md). */
+export function injectMarker(content: Buffer): Buffer {
   const text = content.toString('utf8')
   if (hasMaestroMarker(text)) return content
   const sep = text.endsWith('\n') ? '' : '\n'

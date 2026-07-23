@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { ptyCreate, shellOpen, configSet } from './schemas'
+import { ptyCreate, shellOpen, configSet, catalogItemSchema } from './schemas'
 
 describe('schemas', () => {
   it('aceita payload pty:create válido', () => {
@@ -46,5 +46,24 @@ describe('schemas', () => {
   })
   it('config:set com settings vazio (todos os campos opcionais) ainda é válido', () => {
     expect(configSet.safeParse({ patch: { settings: {} } }).success).toBe(true)
+  })
+
+  // core (marketplace unificado): item de catálogo pode ser skill/agent/hook; ausente no
+  // JSON de origem (index.json da F5, sem o campo) → default 'skill' (retrocompat total).
+  const baseCatalogItem = {
+    id: 'x', name: 'X', description: '', version: '1.0.0', tags: [], clis: ['claude'],
+    dir: 'skills/x', files: ['SKILL.md'],
+  }
+  it('catalogItemSchema: item sem type (index antigo) → default skill', () => {
+    const r = catalogItemSchema.safeParse(baseCatalogItem)
+    expect(r.success).toBe(true)
+    if (r.success) expect(r.data.type).toBe('skill')
+  })
+  it('catalogItemSchema: aceita type agent/hook explícito', () => {
+    expect(catalogItemSchema.safeParse({ ...baseCatalogItem, type: 'agent' }).success).toBe(true)
+    expect(catalogItemSchema.safeParse({ ...baseCatalogItem, type: 'hook' }).success).toBe(true)
+  })
+  it('catalogItemSchema: rejeita type desconhecido', () => {
+    expect(catalogItemSchema.safeParse({ ...baseCatalogItem, type: 'plugin' }).success).toBe(false)
   })
 })

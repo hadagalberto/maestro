@@ -20,6 +20,11 @@ export interface SkillInfo {
   warnings?: string[]           // ex.: 'frontmatter inválido'
 }
 
+// F-core (marketplace unificado) — item do catálogo pode ser uma skill, um agente ou um
+// hook. Ausente no index.json (registries antigos) → 'skill' (retrocompat total, ver
+// catalogItemSchema em shared/schemas.ts).
+export type CatalogItemType = 'skill' | 'agent' | 'hook'
+
 export interface CatalogItem {
   id: string
   name: string
@@ -28,8 +33,17 @@ export interface CatalogItem {
   tags: string[]
   clis: SkillCli[]              // compatibilidade declarada
   dir: string                   // ex.: 'skills/git-worktrees'
-  files: string[]               // relativos a dir; SKILL.md obrigatório
+  files: string[]               // relativos a dir; SKILL.md/agent.md/hook.json conforme type
   sha256?: Record<string, string>
+  // opcional na interface (retrocompat com literais/testes existentes sem o campo); o
+  // schema (catalogItemSchema) aplica default 'skill' ao parsear — helper catalogItemType()
+  // abaixo é a forma canônica de ler o tipo efetivo de um item.
+  type?: CatalogItemType
+}
+
+/** Tipo efetivo do item — 'skill' quando ausente (retrocompat com index.json pré-existente). */
+export function catalogItemType(item: Pick<CatalogItem, 'type'>): CatalogItemType {
+  return item.type ?? 'skill'
 }
 
 export interface CatalogIndex {
