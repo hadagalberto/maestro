@@ -48,6 +48,43 @@ export function uninstallCatalogItem(input: { type: CatalogItemType | undefined;
   }
 }
 
+// Presença "instalado" por tipo, por CLI — usado pelo catalog_search/Marketplace para o
+// badge INSTALADO. skill NÃO é resolvido aqui (o SkillScanner já cobre, via index.ts);
+// agent = arquivo <id>.md com marker do Maestro no agentsDir; hook = grupo com _maestroId
+// no settings.json. Só checa os CLIs declarados como compatíveis pelo item.
+export function installedClisForCatalogItem(item: CatalogItem, home: string): SkillCli[] {
+  const type = catalogItemType(item)
+  if (type === 'skill') return [] // resolvido pelo scanner em index.ts
+  const out: SkillCli[] = []
+  for (const cli of item.clis) {
+    if (type === 'agent') {
+      const dir = adapterFor(cli).agentsDir(home)
+      if (!dir) continue
+      const dest = join(dir, `${item.id}.md`)
+      if (!existsSync(dest)) continue
+      try { if (hasMaestroMarker(readFileSync(dest, 'utf8'))) out.push(cli) } catch { /* ilegível → ausente */ }
+    } else {
+      // hook
+      if (cli !== 'claude') continue
+      const settingsPath = join(home, '.claude', 'settings.json')
+      if (!existsSync(settingsPath)) continue
+      if (hookInstalled(item.id, settingsPath)) out.push(cli)
+    }
+  }
+  return out
+}
+
+/** true se algum grupo de hook no settings.json carrega o marker _maestroId === itemId. */
+function hookInstalled(itemId: string, settingsPath: string): boolean {
+  const settings = readSettingsObj(settingsPath)
+  const hooks = isObj(settings.hooks) ? (settings.hooks as Record<string, unknown>) : {}
+  for (const event of Object.keys(hooks)) {
+    const list = Array.isArray(hooks[event]) ? (hooks[event] as unknown[]) : []
+    if (list.some((g) => isObj(g) && g[MAESTRO_HOOK_TAG] === itemId)) return true
+  }
+  return false
+}
+
 // ============================== skill (inalterado) ==============================
 
 function installSkillItem({ item, files, cli, home }: InstallCatalogItemInput): InstallCatalogItemResult {

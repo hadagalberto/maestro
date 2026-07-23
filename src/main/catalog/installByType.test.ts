@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mkdtempSync, rmSync, existsSync, readFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { installCatalogItem, uninstallCatalogItem } from './installByType'
+import { installCatalogItem, uninstallCatalogItem, installedClisForCatalogItem } from './installByType'
 import type { CatalogItem } from '@shared/skills'
 
 let home: string
@@ -23,6 +23,34 @@ describe('installCatalogItem — skill (inalterado)', () => {
     })
     expect(r.path).toBe(join(home, '.claude', 'skills', 'my-skill'))
     expect(existsSync(join(r.path, 'SKILL.md'))).toBe(true)
+  })
+})
+
+describe('installedClisForCatalogItem — presença por tipo', () => {
+  const agentItem = baseItem({ id: 'ag1', type: 'agent', dir: 'agents/ag1', files: ['a.md'] })
+  const hookItem = baseItem({ id: 'hk1', type: 'hook', dir: 'hooks/hk1', files: ['hook.json'] })
+  const agentFiles = [{ rel: 'a.md', content: Buffer.from('---\nname: ag1\n---\nx\n') }]
+  const hookFiles = [{ rel: 'hook.json', content: Buffer.from(JSON.stringify({ event: 'Stop', hooks: [{ type: 'command', command: 'echo hi' }] })) }]
+
+  it('skill sempre [] aqui (resolvido pelo scanner)', () => {
+    expect(installedClisForCatalogItem(baseItem({ id: 's', type: 'skill' }), home)).toEqual([])
+  })
+  it('agent: [] antes, [claude] depois de instalar', () => {
+    expect(installedClisForCatalogItem(agentItem, home)).toEqual([])
+    installCatalogItem({ item: agentItem, files: agentFiles, cli: 'claude', home })
+    expect(installedClisForCatalogItem(agentItem, home)).toEqual(['claude'])
+  })
+  it('agent instalado à mão SEM marker → não conta como instalado', () => {
+    mkdirSync(join(home, '.claude', 'agents'), { recursive: true })
+    writeFileSync(join(home, '.claude', 'agents', 'ag1.md'), 'sem marker\n')
+    expect(installedClisForCatalogItem(agentItem, home)).toEqual([])
+  })
+  it('hook: [] antes, [claude] depois; volta a [] após uninstall', () => {
+    expect(installedClisForCatalogItem(hookItem, home)).toEqual([])
+    installCatalogItem({ item: hookItem, files: hookFiles, cli: 'claude', home })
+    expect(installedClisForCatalogItem(hookItem, home)).toEqual(['claude'])
+    uninstallCatalogItem({ type: 'hook', id: 'hk1', cli: 'claude', home })
+    expect(installedClisForCatalogItem(hookItem, home)).toEqual([])
   })
 })
 

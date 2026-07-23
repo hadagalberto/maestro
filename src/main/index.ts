@@ -40,7 +40,7 @@ import { seedRoleSkills, ensureRoleSkill } from './skills/roleSeeder'
 import { cliFromCommand } from './skills/cliAdapters'
 import { RegistryClient, DEFAULT_REGISTRY_URL } from './catalog/registryClient'
 import { CatalogStore } from './catalog/catalogStore'
-import { installCatalogItem } from './catalog/installByType'
+import { installCatalogItem, installedClisForCatalogItem } from './catalog/installByType'
 import type { SkillCli, SkillInfo, CatalogSearchResult, CatalogIndex } from '@shared/skills'
 import { catalogIndexSchema } from '@shared/schemas'
 import { TelemetryService } from './telemetry/telemetryService'
@@ -196,7 +196,13 @@ async function catalogSearch(query: string, cli?: SkillCli): Promise<{ items: Ca
       return it.id.toLowerCase().includes(q) || it.name.toLowerCase().includes(q) ||
         it.description.toLowerCase().includes(q) || it.tags.some((t) => t.toLowerCase().includes(q))
     })
-    .map((it) => ({ ...it, installed: installedClisFor(scanned, it.id) }))
+    .map((it) => ({
+      ...it,
+      // skill → scanner (SKILL.md); agent/hook → checagem por tipo (arquivo com marker / _maestroId no settings.json)
+      installed: (it.type ?? 'skill') === 'skill'
+        ? installedClisFor(scanned, it.id)
+        : installedClisForCatalogItem(it, homedir()),
+    }))
   return { items, stale }
 }
 
