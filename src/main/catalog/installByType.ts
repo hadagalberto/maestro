@@ -3,6 +3,11 @@
 // CLI (mesmo staging→rename atômico + marker managed-by:maestro do installer). hook: merge
 // no settings.json do CLI (hooks{event->[...]}), com backup (.maestro-bak) + marker por
 // entrada (_maestroId) para permitir undo/uninstall sem apagar hooks pré-existentes do usuário.
+// F8 (MCP install) — mcp: mesmo molde do hook (backup .maestro-bak + marker `_maestroId` por
+// servidor, undo idempotente), mas o alvo é o config MCP do CLI: claude/gemini fazem merge
+// num mapa `mcpServers` em JSON; codex faz merge textual num bloco TOML `[mcp_servers.<id>]`
+// (sem lib TOML no repo — regex/tolerante, mesmo espírito de
+// catalog/inventory.ts:parseCodexMcpServerNames). Ver seção "mcp" no fim do arquivo.
 
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync, copyFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -28,9 +33,7 @@ export function installCatalogItem(input: InstallCatalogItemInput): InstallCatal
     case 'skill': return installSkillItem(input)
     case 'agent': return installAgentItem(input)
     case 'hook': return installHookItem(input)
-    // F8 — schema aceita 'mcp' (§ CatalogItemType em shared/skills.ts) mas o instalador
-    // (merge no config MCP do CLI, F-C do design doc) ainda não existe nesta fase.
-    case 'mcp': throw new Error(`item "${input.item.id}": instalação de tipo "mcp" ainda não é suportada por este app`)
+    case 'mcp': return installMcpItem(input)
   }
 }
 
@@ -49,7 +52,7 @@ export function uninstallCatalogItem(input: { type: CatalogItemType | undefined;
       uninstallHookItem(input.id, input.home)
       return
     case 'mcp':
-      // sem instalador (ver installCatalogItem) → nada a desinstalar.
+      uninstallMcpItem(input.id, input.cli, input.home)
       return
   }
 }
@@ -57,11 +60,12 @@ export function uninstallCatalogItem(input: { type: CatalogItemType | undefined;
 // Presença "instalado" por tipo, por CLI — usado pelo catalog_search/Marketplace para o
 // badge INSTALADO. skill NÃO é resolvido aqui (o SkillScanner já cobre, via index.ts);
 // agent = arquivo <id>.md com marker do Maestro no agentsDir; hook = grupo com _maestroId
-// no settings.json. mcp ainda não tem instalador (ver installCatalogItem acima) — nunca
-// aparece como instalado. Só checa os CLIs declarados como compatíveis pelo item.
+// no settings.json; mcp = servidor com marker _maestroId no config MCP do CLI (JSON para
+// claude/gemini, bloco TOML marcado por comentário para codex). Só checa os CLIs declarados
+// como compatíveis pelo item.
 export function installedClisForCatalogItem(item: CatalogItem, home: string): SkillCli[] {
   const type = catalogItemType(item)
-  if (type === 'skill' || type === 'mcp') return [] // skill: scanner (index.ts); mcp: sem instalador ainda
+  if (type === 'skill') return [] // resolvido pelo scanner (index.ts)
   const out: SkillCli[] = []
   for (const cli of item.clis) {
     if (type === 'agent') {
@@ -70,12 +74,14 @@ export function installedClisForCatalogItem(item: CatalogItem, home: string): Sk
       const dest = join(dir, `${item.id}.md`)
       if (!existsSync(dest)) continue
       try { if (hasMaestroMarker(readFileSync(dest, 'utf8'))) out.push(cli) } catch { /* ilegível → ausente */ }
-    } else {
-      // hook
+    } else if (type === 'hook') {
       if (cli !== 'claude') continue
       const settingsPath = join(home, '.claude', 'settings.json')
       if (!existsSync(settingsPath)) continue
       if (hookInstalled(item.id, settingsPath)) out.push(cli)
+    } else {
+      // mcp
+      if (mcpInstalledFor(item.id, cli, home)) out.push(cli)
     }
   }
   return out
@@ -281,4 +287,221 @@ function installHookItem({ item, files, cli, home }: InstallCatalogItemInput): I
 function uninstallHookItem(id: string, home: string): void {
   const settingsPath = join(home, '.claude', 'settings.json')
   removeHookFromSettings(id, settingsPath)
+}
+
+// ============================== mcp ==============================
+// merge no config MCP do CLI (mesmo espírito do hook: backup .maestro-bak + marker
+// `_maestroId` por servidor, undo idempotente restaurando o backup quando a última entrada
+// gerenciada é removida). Formato do item: um único arquivo <algo>.json na raiz do item —
+// { transport: 'stdio', command, args?, env? } ou { transport: 'http', url, headers? }.
+// AVISO DE SEGURANÇA: instalar um mcp registra um processo (stdio) ou endpoint (http) que o
+// CLI passa a executar/chamar a cada sessão — a UI (MarketplacePanel) exibe um aviso antes
+// de confirmar a instalação; aqui só cuidamos do merge em si.
+//
+// claude  → ~/.claude.json, mapa `mcpServers` (chave = item.id). stdio: {command,args?,env?}.
+//           http: {type:'http', url, headers?} (formato do Claude Code p/ Streamable HTTP).
+// gemini  → ~/.gemini/settings.json, mapa `mcpServers`. stdio igual ao claude. http usa
+//           `httpUrl` (mesma convenção já usada por mergeGemini em src/main/mcp/inject.ts).
+// codex   → ~/.codex/config.toml, tabela `[mcp_servers.<id>]` (só stdio — o formato de
+//           servidor remoto do codex não é documentado/confirmado para itens de terceiro;
+//           http recusa com mensagem amigável, mesmo espírito do agentsDir()=null).
+
+export const mcpDefSchema = z.discriminatedUnion('transport', [
+  z.object({
+    transport: z.literal('stdio'),
+    command: z.string().min(1),
+    args: z.array(z.string()).optional(),
+    env: z.record(z.string(), z.string()).optional(),
+  }),
+  z.object({
+    transport: z.literal('http'),
+    url: z.string().min(1),
+    headers: z.record(z.string(), z.string()).optional(),
+  }),
+])
+export type McpDef = z.infer<typeof mcpDefSchema>
+
+function pickMcpDefFile(item: CatalogItem, files: { rel: string; content: Buffer }[]): McpDef {
+  const jsonFile = files.find((f) => safeRel(f.rel) != null && f.rel.toLowerCase().endsWith('.json'))
+  if (!jsonFile) throw new Error(`item de mcp "${item.id}" não tem um arquivo .json de definição`)
+  let raw: unknown
+  try {
+    raw = JSON.parse(jsonFile.content.toString('utf8'))
+  } catch {
+    throw new Error(`item de mcp "${item.id}": JSON de definição inválido`)
+  }
+  const parsed = mcpDefSchema.safeParse(raw)
+  if (!parsed.success) throw new Error(`item de mcp "${item.id}": definição inválida — ${parsed.error.issues[0]?.message ?? 'formato inesperado'}`)
+  return parsed.data
+}
+
+function claudeMcpConfigPath(home: string): string { return join(home, '.claude.json') }
+function geminiMcpConfigPath(home: string): string { return join(home, '.gemini', 'settings.json') }
+function codexMcpConfigPath(home: string): string { return join(home, '.codex', 'config.toml') }
+
+function jsonMcpServerEntry(def: McpDef, itemId: string, cli: 'claude' | 'gemini'): Record<string, unknown> {
+  if (def.transport === 'stdio') {
+    return {
+      command: def.command,
+      ...(def.args && def.args.length > 0 ? { args: def.args } : {}),
+      ...(def.env && Object.keys(def.env).length > 0 ? { env: def.env } : {}),
+      [MAESTRO_HOOK_TAG]: itemId,
+    }
+  }
+  const headers = def.headers && Object.keys(def.headers).length > 0 ? { headers: def.headers } : {}
+  return cli === 'gemini'
+    ? { httpUrl: def.url, ...headers, [MAESTRO_HOOK_TAG]: itemId }
+    : { type: 'http', url: def.url, ...headers, [MAESTRO_HOOK_TAG]: itemId }
+}
+
+/** Merge idempotente num mapa `mcpServers` em JSON (claude ~/.claude.json, gemini
+ *  ~/.gemini/settings.json). Recusa sobrescrever uma entrada pré-existente com o mesmo nome
+ *  que não foi criada pelo Maestro (mesmo espírito da recusa do installAgentItem). */
+export function mergeMcpIntoJson(itemId: string, def: McpDef, settingsPath: string, cli: 'claude' | 'gemini'): void {
+  const settings = readSettingsObj(settingsPath)
+  const servers = isObj(settings.mcpServers) ? { ...(settings.mcpServers as Record<string, unknown>) } : {}
+  const existing = servers[itemId]
+  if (isObj(existing) && existing[MAESTRO_HOOK_TAG] !== itemId) {
+    throw new Error(`servidor mcp "${itemId}" já existe na configuração e não foi instalado pelo Maestro — remova manualmente para substituir`)
+  }
+  ensureBackup(settingsPath)
+  servers[itemId] = jsonMcpServerEntry(def, itemId, cli)
+  settings.mcpServers = servers
+  writeSettingsObj(settingsPath, settings)
+}
+
+/** Remove só o servidor marcado com itemId; se for a última entrada gerenciada pelo Maestro
+ *  neste arquivo, restaura o backup (undo completo) em vez de reescrever. */
+export function removeMcpFromJson(itemId: string, settingsPath: string): void {
+  if (!existsSync(settingsPath)) return
+  const settings = readSettingsObj(settingsPath)
+  const servers = isObj(settings.mcpServers) ? { ...(settings.mcpServers as Record<string, unknown>) } : {}
+  const entry = servers[itemId]
+  if (isObj(entry) && entry[MAESTRO_HOOK_TAG] === itemId) delete servers[itemId]
+
+  let remaining = 0
+  for (const v of Object.values(servers)) if (isObj(v) && MAESTRO_HOOK_TAG in v) remaining++
+  if (remaining === 0) {
+    restoreFromBackup(settingsPath)
+    return
+  }
+  if (Object.keys(servers).length > 0) settings.mcpServers = servers
+  else delete settings.mcpServers
+  writeSettingsObj(settingsPath, settings)
+}
+
+// --- codex (TOML textual — sem lib TOML no repo) ---
+
+function tomlString(s: string): string { return JSON.stringify(s) } // basic string do TOML aceita o escaping do JSON p/ texto comum
+function tomlArray(items: string[]): string { return `[${items.map(tomlString).join(', ')}]` }
+function tomlKey(k: string): string { return /^[A-Za-z0-9_-]+$/.test(k) ? k : tomlString(k) }
+function tomlInlineTable(obj: Record<string, string>): string {
+  return `{ ${Object.entries(obj).map(([k, v]) => `${tomlKey(k)} = ${tomlString(v)}`).join(', ')} }`
+}
+
+const codexMcpHeaderRe = (itemId: string): RegExp => new RegExp(`^\\[mcp_servers\\.${itemId}\\]`)
+const codexMcpMarkerRe = (itemId: string): RegExp => new RegExp(`^\\[mcp_servers\\.${itemId}\\]\\s*#\\s*_maestroId=${itemId}\\s*$`)
+const CODEX_MCP_ANY_MARKER_RE = /#\s*_maestroId=[a-z0-9][a-z0-9-]*\s*$/
+
+function codexMcpBlock(itemId: string, def: Extract<McpDef, { transport: 'stdio' }>): string {
+  const lines = [`[mcp_servers.${itemId}] # _maestroId=${itemId}`, `command = ${tomlString(def.command)}`]
+  if (def.args && def.args.length > 0) lines.push(`args = ${tomlArray(def.args)}`)
+  if (def.env && Object.keys(def.env).length > 0) lines.push(`env = ${tomlInlineTable(def.env)}`)
+  return `${lines.join('\n')}\n`
+}
+
+/** Remove a tabela `[mcp_servers.<itemId>]` (linha de cabeçalho até a próxima linha de
+ *  tabela top-level `[...]` ou o fim do arquivo) — texto puro/tolerante, mesmo espírito de
+ *  tomlTableBody em catalog/inventory.ts. Ausente → devolve o texto inalterado. */
+function stripCodexMcpBlock(raw: string, itemId: string): string {
+  const lines = raw.split(/\r?\n/)
+  const headerRe = codexMcpHeaderRe(itemId)
+  const start = lines.findIndex((l) => headerRe.test(l.trim()))
+  if (start === -1) return raw
+  let end = start + 1
+  while (end < lines.length && !/^\s*\[/.test(lines[end])) end++
+  lines.splice(start, end - start)
+  return lines.join('\n')
+}
+
+/** true se algum servidor no arquivo (qualquer id) ainda carrega o marker do Maestro. */
+function codexHasAnyManaged(raw: string): boolean {
+  return raw.split(/\r?\n/).some((l) => CODEX_MCP_ANY_MARKER_RE.test(l.trim()))
+}
+
+export function mergeMcpIntoCodexToml(itemId: string, def: Extract<McpDef, { transport: 'stdio' }>, tomlPath: string): void {
+  const existingRaw = existsSync(tomlPath) ? readFileSync(tomlPath, 'utf8') : ''
+  const hasUnmanagedSameName = existingRaw
+    .split(/\r?\n/)
+    .some((l) => codexMcpHeaderRe(itemId).test(l.trim()) && !codexMcpMarkerRe(itemId).test(l.trim()))
+  if (hasUnmanagedSameName) {
+    throw new Error(`servidor mcp "${itemId}" já existe em ${tomlPath} e não foi instalado pelo Maestro — remova manualmente para substituir`)
+  }
+  ensureBackup(tomlPath)
+  const withoutOld = stripCodexMcpBlock(existingRaw, itemId).replace(/\n*$/, '')
+  const next = withoutOld.length > 0 ? `${withoutOld}\n\n${codexMcpBlock(itemId, def)}` : codexMcpBlock(itemId, def)
+  mkdirSync(dirname(tomlPath), { recursive: true })
+  writeFileSync(tomlPath, next)
+}
+
+export function removeMcpFromCodexToml(itemId: string, tomlPath: string): void {
+  if (!existsSync(tomlPath)) return
+  const raw = readFileSync(tomlPath, 'utf8')
+  const next = stripCodexMcpBlock(raw, itemId)
+  if (!codexHasAnyManaged(next)) {
+    restoreFromBackup(tomlPath)
+    return
+  }
+  writeFileSync(tomlPath, next)
+}
+
+// --- dispatcher por CLI ---
+
+function installMcpItem({ item, files, cli, home }: InstallCatalogItemInput): InstallCatalogItemResult {
+  const def = pickMcpDefFile(item, files)
+  if (cli === 'claude') {
+    const path = claudeMcpConfigPath(home)
+    mergeMcpIntoJson(item.id, def, path, 'claude')
+    return { path }
+  }
+  if (cli === 'gemini') {
+    const path = geminiMcpConfigPath(home)
+    mergeMcpIntoJson(item.id, def, path, 'gemini')
+    return { path }
+  }
+  // codex
+  if (def.transport === 'http') {
+    throw new Error(`instalação de servidor mcp remoto (http) ainda não é suportada para "codex" — formato de mcp_servers remoto não confirmado`)
+  }
+  const path = codexMcpConfigPath(home)
+  mergeMcpIntoCodexToml(item.id, def, path)
+  return { path }
+}
+
+function uninstallMcpItem(id: string, cli: SkillCli, home: string): void {
+  if (cli === 'claude') { removeMcpFromJson(id, claudeMcpConfigPath(home)); return }
+  if (cli === 'gemini') { removeMcpFromJson(id, geminiMcpConfigPath(home)); return }
+  removeMcpFromCodexToml(id, codexMcpConfigPath(home)) // codex
+}
+
+function jsonMcpHasMarker(path: string, itemId: string): boolean {
+  if (!existsSync(path)) return false
+  const settings = readSettingsObj(path)
+  const servers = isObj(settings.mcpServers) ? (settings.mcpServers as Record<string, unknown>) : {}
+  const entry = servers[itemId]
+  return isObj(entry) && entry[MAESTRO_HOOK_TAG] === itemId
+}
+
+function codexMcpHasMarker(path: string, itemId: string): boolean {
+  if (!existsSync(path)) return false
+  let raw: string
+  try { raw = readFileSync(path, 'utf8') } catch { return false }
+  const markerRe = codexMcpMarkerRe(itemId)
+  return raw.split(/\r?\n/).some((l) => markerRe.test(l.trim()))
+}
+
+function mcpInstalledFor(itemId: string, cli: SkillCli, home: string): boolean {
+  if (cli === 'claude') return jsonMcpHasMarker(claudeMcpConfigPath(home), itemId)
+  if (cli === 'gemini') return jsonMcpHasMarker(geminiMcpConfigPath(home), itemId)
+  return codexMcpHasMarker(codexMcpConfigPath(home), itemId) // codex
 }

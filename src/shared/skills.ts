@@ -20,12 +20,11 @@ export interface SkillInfo {
   warnings?: string[]           // ex.: 'frontmatter inválido'
 }
 
-// F-core (marketplace unificado) — item do catálogo pode ser uma skill, um agente ou um
-// hook. Ausente no index.json (registries antigos) → 'skill' (retrocompat total, ver
-// catalogItemSchema em shared/schemas.ts).
-// F8 (App schema+multi) — 'mcp' é aceito pelo schema como tipo futuro (§7 do design doc,
-// instalação ainda NÃO implementada nesta fase — installByType.installCatalogItem lança
-// para 'mcp'); publicar itens desse tipo no índice remoto só depois que o instalador chegar.
+// F-core (marketplace unificado) — item do catálogo pode ser uma skill, um agente, um
+// hook ou (F8, MCP install) um servidor mcp. Ausente no index.json (registries antigos) →
+// 'skill' (retrocompat total, ver catalogItemSchema em shared/schemas.ts).
+// F8 (MCP install) — 'mcp' agora tem instalador (installByType.installCatalogItem →
+// merge no config MCP do CLI: claude/gemini via JSON, codex via TOML só p/ stdio).
 export type CatalogItemType = 'skill' | 'agent' | 'hook' | 'mcp'
 
 export interface CatalogItem {

@@ -205,3 +205,203 @@ describe('installCatalogItem — hook', () => {
       .toThrow(/definição inválida/)
   })
 })
+
+describe('installCatalogItem — mcp', () => {
+  const stdioItem = baseItem({ id: 'my-mcp', type: 'mcp', dir: 'mcp/my-mcp', files: ['mcp.json'], clis: ['claude', 'codex', 'gemini'] })
+  const stdioFiles = [{
+    rel: 'mcp.json',
+    content: Buffer.from(JSON.stringify({ transport: 'stdio', command: 'npx', args: ['-y', 'some-mcp-server'], env: { FOO: 'bar' } })),
+  }]
+  const httpItem = baseItem({ id: 'remote-mcp', type: 'mcp', dir: 'mcp/remote-mcp', files: ['mcp.json'], clis: ['claude', 'codex', 'gemini'] })
+  const httpFiles = [{
+    rel: 'mcp.json',
+    content: Buffer.from(JSON.stringify({ transport: 'http', url: 'https://example.com/mcp', headers: { Authorization: 'Bearer x' } })),
+  }]
+
+  describe('claude', () => {
+    const claudeJsonPath = () => join(home, '.claude.json')
+
+    it('stdio: cria ~/.claude.json com mcpServers[id] marcado + backup sentinela', () => {
+      const r = installCatalogItem({ item: stdioItem, files: stdioFiles, cli: 'claude', home })
+      expect(r.path).toBe(claudeJsonPath())
+      const cfg = JSON.parse(readFileSync(claudeJsonPath(), 'utf8'))
+      expect(cfg.mcpServers['my-mcp']).toEqual({ command: 'npx', args: ['-y', 'some-mcp-server'], env: { FOO: 'bar' }, _maestroId: 'my-mcp' })
+      expect(existsSync(claudeJsonPath() + '.maestro-bak')).toBe(true)
+      expect(readFileSync(claudeJsonPath() + '.maestro-bak', 'utf8')).toBe('')
+    })
+
+    it('http: grava {type:"http",url,headers}', () => {
+      installCatalogItem({ item: httpItem, files: httpFiles, cli: 'claude', home })
+      const cfg = JSON.parse(readFileSync(claudeJsonPath(), 'utf8'))
+      expect(cfg.mcpServers['remote-mcp']).toEqual({
+        type: 'http', url: 'https://example.com/mcp', headers: { Authorization: 'Bearer x' }, _maestroId: 'remote-mcp',
+      })
+    })
+
+    it('merge preserva mcpServers/outras chaves pré-existentes do usuário', () => {
+      mkdirSync(home, { recursive: true })
+      const original = { theme: 'dark', mcpServers: { outro: { command: 'echo' } } }
+      writeFileSync(claudeJsonPath(), JSON.stringify(original, null, 2))
+
+      installCatalogItem({ item: stdioItem, files: stdioFiles, cli: 'claude', home })
+
+      const cfg = JSON.parse(readFileSync(claudeJsonPath(), 'utf8'))
+      expect(cfg.theme).toBe('dark')
+      expect(cfg.mcpServers.outro).toEqual({ command: 'echo' })
+      expect(cfg.mcpServers['my-mcp']._maestroId).toBe('my-mcp')
+      expect(JSON.parse(readFileSync(claudeJsonPath() + '.maestro-bak', 'utf8'))).toEqual(original)
+    })
+
+    it('idempotente: reinstalar o mesmo id substitui a entrada em vez de duplicar', () => {
+      installCatalogItem({ item: stdioItem, files: stdioFiles, cli: 'claude', home })
+      const files2 = [{ rel: 'mcp.json', content: Buffer.from(JSON.stringify({ transport: 'stdio', command: 'novo-cmd' })) }]
+      installCatalogItem({ item: stdioItem, files: files2, cli: 'claude', home })
+      const cfg = JSON.parse(readFileSync(claudeJsonPath(), 'utf8'))
+      expect(cfg.mcpServers['my-mcp'].command).toBe('novo-cmd')
+    })
+
+    it('recusa sobrescrever servidor pré-existente com o mesmo nome sem marker', () => {
+      mkdirSync(home, { recursive: true })
+      writeFileSync(claudeJsonPath(), JSON.stringify({ mcpServers: { 'my-mcp': { command: 'foreign' } } }))
+      expect(() => installCatalogItem({ item: stdioItem, files: stdioFiles, cli: 'claude', home }))
+        .toThrow(/não foi instalado pelo Maestro/)
+    })
+
+    it('uninstall remove só a entrada marcada e preserva as demais; restaura backup quando é a última', () => {
+      installCatalogItem({ item: stdioItem, files: stdioFiles, cli: 'claude', home })
+      installCatalogItem({ item: httpItem, files: httpFiles, cli: 'claude', home })
+
+      uninstallCatalogItem({ type: 'mcp', id: 'my-mcp', cli: 'claude', home })
+      let cfg = JSON.parse(readFileSync(claudeJsonPath(), 'utf8'))
+      expect(cfg.mcpServers['my-mcp']).toBeUndefined()
+      expect(cfg.mcpServers['remote-mcp']._maestroId).toBe('remote-mcp')
+      expect(existsSync(claudeJsonPath() + '.maestro-bak')).toBe(true)
+
+      uninstallCatalogItem({ type: 'mcp', id: 'remote-mcp', cli: 'claude', home })
+      expect(existsSync(claudeJsonPath())).toBe(false)
+      expect(existsSync(claudeJsonPath() + '.maestro-bak')).toBe(false)
+      void cfg
+    })
+  })
+
+  describe('gemini', () => {
+    const geminiSettingsPath = () => join(home, '.gemini', 'settings.json')
+
+    it('stdio: grava mcpServers[id] em ~/.gemini/settings.json', () => {
+      const r = installCatalogItem({ item: stdioItem, files: stdioFiles, cli: 'gemini', home })
+      expect(r.path).toBe(geminiSettingsPath())
+      const cfg = JSON.parse(readFileSync(geminiSettingsPath(), 'utf8'))
+      expect(cfg.mcpServers['my-mcp']).toEqual({ command: 'npx', args: ['-y', 'some-mcp-server'], env: { FOO: 'bar' }, _maestroId: 'my-mcp' })
+    })
+
+    it('http: usa a convenção httpUrl (mesma de mergeGemini em mcp/inject.ts)', () => {
+      installCatalogItem({ item: httpItem, files: httpFiles, cli: 'gemini', home })
+      const cfg = JSON.parse(readFileSync(geminiSettingsPath(), 'utf8'))
+      expect(cfg.mcpServers['remote-mcp']).toEqual({
+        httpUrl: 'https://example.com/mcp', headers: { Authorization: 'Bearer x' }, _maestroId: 'remote-mcp',
+      })
+    })
+
+    it('uninstall simétrico remove a entrada', () => {
+      installCatalogItem({ item: stdioItem, files: stdioFiles, cli: 'gemini', home })
+      uninstallCatalogItem({ type: 'mcp', id: 'my-mcp', cli: 'gemini', home })
+      expect(existsSync(geminiSettingsPath())).toBe(false)
+    })
+  })
+
+  describe('codex', () => {
+    const codexTomlPath = () => join(home, '.codex', 'config.toml')
+
+    it('stdio: escreve bloco [mcp_servers.<id>] marcado no config.toml', () => {
+      const r = installCatalogItem({ item: stdioItem, files: stdioFiles, cli: 'codex', home })
+      expect(r.path).toBe(codexTomlPath())
+      const raw = readFileSync(codexTomlPath(), 'utf8')
+      expect(raw).toContain('[mcp_servers.my-mcp] # _maestroId=my-mcp')
+      expect(raw).toContain('command = "npx"')
+      expect(raw).toContain('args = ["-y", "some-mcp-server"]')
+      expect(raw).toContain('env = { FOO = "bar" }')
+    })
+
+    it('http recusa com mensagem amigável (formato remoto do codex não confirmado)', () => {
+      expect(() => installCatalogItem({ item: httpItem, files: httpFiles, cli: 'codex', home }))
+        .toThrow(/não é suportada para "codex"/)
+    })
+
+    it('merge preserva conteúdo TOML pré-existente do usuário', () => {
+      mkdirSync(join(home, '.codex'), { recursive: true })
+      const original = '[model]\nname = "gpt-5"\n\n[mcp_servers.outro]\ncommand = "echo"\n'
+      writeFileSync(codexTomlPath(), original)
+
+      installCatalogItem({ item: stdioItem, files: stdioFiles, cli: 'codex', home })
+
+      const raw = readFileSync(codexTomlPath(), 'utf8')
+      expect(raw).toContain('[model]')
+      expect(raw).toContain('[mcp_servers.outro]')
+      expect(raw).toContain('[mcp_servers.my-mcp] # _maestroId=my-mcp')
+      expect(readFileSync(codexTomlPath() + '.maestro-bak', 'utf8')).toBe(original)
+    })
+
+    it('idempotente: reinstalar substitui o bloco em vez de duplicar', () => {
+      installCatalogItem({ item: stdioItem, files: stdioFiles, cli: 'codex', home })
+      const files2 = [{ rel: 'mcp.json', content: Buffer.from(JSON.stringify({ transport: 'stdio', command: 'novo-cmd' })) }]
+      installCatalogItem({ item: stdioItem, files: files2, cli: 'codex', home })
+      const raw = readFileSync(codexTomlPath(), 'utf8')
+      expect(raw.match(/\[mcp_servers\.my-mcp\]/g)).toHaveLength(1)
+      expect(raw).toContain('command = "novo-cmd"')
+    })
+
+    it('recusa sobrescrever tabela pré-existente com o mesmo nome sem marker', () => {
+      mkdirSync(join(home, '.codex'), { recursive: true })
+      writeFileSync(codexTomlPath(), '[mcp_servers.my-mcp]\ncommand = "foreign"\n')
+      expect(() => installCatalogItem({ item: stdioItem, files: stdioFiles, cli: 'codex', home }))
+        .toThrow(/não foi instalado pelo Maestro/)
+    })
+
+    it('uninstall remove só o bloco marcado e restaura backup quando é o último gerenciado', () => {
+      const original = '[mcp_servers.outro]\ncommand = "echo"\n'
+      mkdirSync(join(home, '.codex'), { recursive: true })
+      writeFileSync(codexTomlPath(), original)
+      installCatalogItem({ item: stdioItem, files: stdioFiles, cli: 'codex', home })
+
+      uninstallCatalogItem({ type: 'mcp', id: 'my-mcp', cli: 'codex', home })
+
+      expect(readFileSync(codexTomlPath(), 'utf8')).toBe(original)
+      expect(existsSync(codexTomlPath() + '.maestro-bak')).toBe(false)
+    })
+  })
+
+  describe('installedClisForCatalogItem — mcp', () => {
+    it('[] antes de instalar; [claude] depois; volta a [] após uninstall', () => {
+      expect(installedClisForCatalogItem(stdioItem, home)).toEqual([])
+      installCatalogItem({ item: stdioItem, files: stdioFiles, cli: 'claude', home })
+      expect(installedClisForCatalogItem(stdioItem, home)).toEqual(['claude'])
+      uninstallCatalogItem({ type: 'mcp', id: 'my-mcp', cli: 'claude', home })
+      expect(installedClisForCatalogItem(stdioItem, home)).toEqual([])
+    })
+
+    it('detecta presença por CLI independentemente (claude + codex ao mesmo tempo)', () => {
+      installCatalogItem({ item: stdioItem, files: stdioFiles, cli: 'claude', home })
+      installCatalogItem({ item: stdioItem, files: stdioFiles, cli: 'codex', home })
+      expect(installedClisForCatalogItem(stdioItem, home).sort()).toEqual(['claude', 'codex'])
+    })
+
+    it('servidor instalado à mão sem marker não conta como instalado', () => {
+      mkdirSync(home, { recursive: true })
+      writeFileSync(join(home, '.claude.json'), JSON.stringify({ mcpServers: { 'my-mcp': { command: 'foreign' } } }))
+      expect(installedClisForCatalogItem(stdioItem, home)).toEqual([])
+    })
+  })
+
+  it('definição de mcp inválida (JSON malformado, schema, ou sem arquivo .json) rejeita com mensagem clara', () => {
+    expect(() => installCatalogItem({ item: stdioItem, files: [{ rel: 'readme.md', content: Buffer.from('x') }], cli: 'claude', home }))
+      .toThrow(/não tem um arquivo \.json/)
+
+    const badJson = [{ rel: 'mcp.json', content: Buffer.from('{not json') }]
+    expect(() => installCatalogItem({ item: stdioItem, files: badJson, cli: 'claude', home }))
+      .toThrow(/JSON de definição inválido/)
+
+    const badSchema = [{ rel: 'mcp.json', content: Buffer.from(JSON.stringify({ transport: 'stdio' })) }]
+    expect(() => installCatalogItem({ item: stdioItem, files: badSchema, cli: 'claude', home }))
+      .toThrow(/definição inválida/)
+  })
+})

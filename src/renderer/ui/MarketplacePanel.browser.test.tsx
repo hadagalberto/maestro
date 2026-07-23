@@ -19,6 +19,11 @@ const ITEMS: CatalogSearchResult[] = [
     tags: ['security'], clis: ['claude'], dir: 'hooks/pretooluse-gate', files: ['hook.json'],
     type: 'hook', installed: [],
   },
+  {
+    id: 'weather-mcp', name: 'Weather MCP', description: 'consulta previsão do tempo', version: '1.0.0',
+    tags: ['mcp'], clis: ['claude', 'codex'], dir: 'mcp/weather-mcp', files: ['mcp.json'],
+    type: 'mcp', installed: [],
+  },
 ]
 
 const REGISTRIES: RegistrySourceConfig[] = [
@@ -38,14 +43,16 @@ beforeEach(() => {
   ;(window as unknown as { term: unknown }).term = { invoke }
 })
 
-test('cabeçalho mostra a contagem total e lista os 3 tipos', async () => {
+test('cabeçalho mostra a contagem total e lista os 4 tipos', async () => {
   const screen = await render(<MarketplacePanel onClose={() => {}} />)
   await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith('catalog:search', { query: '' }))
-  await expect.element(screen.getByTestId('marketplace-title')).toHaveTextContent('Marketplace — 3 componentes')
+  await expect.element(screen.getByTestId('marketplace-title')).toHaveTextContent('Marketplace — 4 componentes')
   await expect.element(screen.getByTestId('marketplace-item-git-worktrees')).toBeVisible()
   await expect.element(screen.getByTestId('marketplace-item-reviewer-agent')).toBeVisible()
   await expect.element(screen.getByTestId('marketplace-item-pretooluse-gate')).toBeVisible()
+  await expect.element(screen.getByTestId('marketplace-item-weather-mcp')).toBeVisible()
   await expect.element(screen.getByTestId('type-badge-skill').first()).toBeVisible()
+  await expect.element(screen.getByTestId('type-badge-mcp').first()).toBeVisible()
 })
 
 test('filtro por tipo restringe a lista e atualiza a contagem', async () => {
@@ -60,8 +67,13 @@ test('filtro por tipo restringe a lista e atualiza a contagem', async () => {
   await screen.getByTestId('marketplace-filter-hook').click()
   await expect.element(screen.getByTestId('marketplace-item-pretooluse-gate')).toBeVisible()
 
+  await screen.getByTestId('marketplace-filter-mcp').click()
+  await expect.element(screen.getByTestId('marketplace-title')).toHaveTextContent('Marketplace — 1 componente')
+  await expect.element(screen.getByTestId('marketplace-item-weather-mcp')).toBeVisible()
+  await expect.element(screen.getByTestId('marketplace-results')).not.toContainHTML('marketplace-item-pretooluse-gate')
+
   await screen.getByTestId('marketplace-filter-all').click()
-  await expect.element(screen.getByTestId('marketplace-title')).toHaveTextContent('Marketplace — 3 componentes')
+  await expect.element(screen.getByTestId('marketplace-title')).toHaveTextContent('Marketplace — 4 componentes')
 })
 
 test('badge instalado aparece só pro CLI alvo que já tem o item instalado', async () => {
@@ -83,6 +95,34 @@ test('botão instalar chama catalog:install roteado pelo tipo do item (agent/hoo
   await vi.waitFor(() => {
     expect(invoke).toHaveBeenCalledWith('catalog:install', { id: 'pretooluse-gate', cli: 'claude' })
   })
+})
+
+// F8 (MCP install) — instalar um item type=mcp exige confirmação extra: 1º clique arma o
+// aviso de segurança (sem chamar catalog:install), 2º clique ("confirmar instalação") instala.
+test('instalar item mcp exige confirmação extra (aviso de segurança) antes de chamar catalog:install', async () => {
+  const screen = await render(<MarketplacePanel onClose={() => {}} />)
+  await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith('catalog:search', { query: '' }))
+
+  await screen.getByTestId('install-weather-mcp').click()
+  expect(invoke).not.toHaveBeenCalledWith('catalog:install', expect.anything())
+  await expect.element(screen.getByTestId('mcp-install-warning-weather-mcp')).toBeVisible()
+  await expect.element(screen.getByTestId('install-weather-mcp')).toHaveTextContent('confirmar instalação')
+
+  await screen.getByTestId('install-weather-mcp').click()
+  await vi.waitFor(() => {
+    expect(invoke).toHaveBeenCalledWith('catalog:install', { id: 'weather-mcp', cli: 'claude' })
+  })
+})
+
+test('outros tipos (agent/hook/skill) instalam direto, sem aviso de mcp', async () => {
+  const screen = await render(<MarketplacePanel onClose={() => {}} />)
+  await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith('catalog:search', { query: '' }))
+
+  await screen.getByTestId('install-git-worktrees').click()
+  await vi.waitFor(() => {
+    expect(invoke).toHaveBeenCalledWith('catalog:install', { id: 'git-worktrees', cli: 'claude' })
+  })
+  await expect.element(screen.getByTestId('mcp-install-warning-git-worktrees')).not.toBeInTheDocument()
 })
 
 test('busca live dispara catalog:search com debounce', async () => {

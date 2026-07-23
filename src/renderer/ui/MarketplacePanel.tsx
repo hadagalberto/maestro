@@ -22,8 +22,9 @@ const TYPE_FILTERS: { value: TypeFilter; label: string }[] = [
   { value: 'mcp', label: 'MCP' },
 ]
 
-// badge colorido por tipo (molde dos badges de role do AgentCatalog). 'mcp' (F8): schema
-// aceita o tipo, sem instalador ainda (ver installByType.ts) — badge só por completude.
+// badge colorido por tipo (molde dos badges de role do AgentCatalog). 'mcp' (F8, MCP
+// install): agora tem instalador (ver installByType.ts) — instalar exige confirmação extra
+// (ver mcpConfirmId abaixo), já que registra um processo/endpoint externo.
 const TYPE_LABEL: Record<CatalogItemType, string> = { skill: 'skill', agent: 'agent', hook: 'hook', mcp: 'mcp' }
 const TYPE_BADGE_CLASS: Record<CatalogItemType, string> = {
   skill: 'bg-sky-900/60 text-sky-300',
@@ -50,6 +51,11 @@ export function MarketplacePanel({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState<string | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [refreshing, setRefreshing] = useState(false)
+  // F8 (MCP install) — instalar um item type=mcp registra um processo (stdio) ou endpoint
+  // (http) que o CLI passa a executar/chamar a cada sessão. 1º clique em "instalar" arma o
+  // aviso em vez de instalar direto; só o 2º clique ("instalar mesmo assim") dispara
+  // catalog:install. Troca de item/busca desarma (evita confirmar por engano o item errado).
+  const [mcpConfirmId, setMcpConfirmId] = useState<string | null>(null)
   // F8 (App schema+multi) — aba Fontes (multi-registry). Estado isolado do resto do painel;
   // só carrega quando o usuário troca pra essa aba (evita round-trip extra na abertura padrão).
   const [tab, setTab] = useState<Tab>('buscar')
@@ -125,6 +131,10 @@ export function MarketplacePanel({ onClose }: { onClose: () => void }) {
     () => items.filter((it) => typeFilter === 'all' || catalogItemType(it) === typeFilter),
     [items, typeFilter],
   )
+
+  // troca de busca/filtro desarma o aviso de MCP pendente (evita confirmar por engano um
+  // item que saiu da lista visível).
+  useEffect(() => { setMcpConfirmId(null) }, [query, typeFilter])
 
   // Dúvida 1 do parecer da fase Painel: força catalog:index ignorar TTL (catalog:refresh já
   // existe ponta a ponta desde a fase anterior, só faltava o consumidor na UI) e re-hidrata
@@ -328,13 +338,15 @@ export function MarketplacePanel({ onClose }: { onClose: () => void }) {
             {filtered.map((it) => {
               const type = catalogItemType(it)
               const installed = it.installed.includes(targetCli)
+              const mcpArmed = type === 'mcp' && mcpConfirmId === it.id
               return (
                 <div
                   key={it.id}
                   data-testid={`marketplace-item-${it.id}`}
                   onClick={() => setSelectedId(it.id)}
-                  className={`flex cursor-pointer items-start gap-2 border-b border-zinc-800/60 px-3 py-2 ${selectedId === it.id ? 'bg-zinc-800/60' : ''}`}
+                  className={`border-b border-zinc-800/60 px-3 py-2 ${selectedId === it.id ? 'bg-zinc-800/60' : ''}`}
                 >
+                  <div className="flex cursor-pointer items-start gap-2">
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="truncate text-xs font-medium text-zinc-100">{it.name}</span>
@@ -378,12 +390,29 @@ export function MarketplacePanel({ onClose }: { onClose: () => void }) {
                     type="button"
                     data-testid={`install-${it.id}`}
                     disabled={installingId === it.id}
-                    onClick={(e) => { e.stopPropagation(); void install(it.id) }}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      // F8 (MCP install) — 1º clique num item type=mcp só arma o aviso de
+                      // segurança; o 2º clique (label "confirmar instalação") dispara o install.
+                      if (type === 'mcp' && !mcpArmed) { setMcpConfirmId(it.id); return }
+                      setMcpConfirmId(null)
+                      void install(it.id)
+                    }}
                     className="shrink-0 rounded bg-sky-700 px-2 py-0.5 text-[11px] text-white disabled:opacity-50"
                   >
-                    {installingId === it.id ? 'instalando…' : installed ? 'reinstalar' : 'instalar'}
+                    {installingId === it.id ? 'instalando…' : mcpArmed ? 'confirmar instalação' : installed ? 'reinstalar' : 'instalar'}
                   </button>
                 </div>
+                {mcpArmed && (
+                  <div
+                    data-testid={`mcp-install-warning-${it.id}`}
+                    className="mt-1.5 rounded border border-rose-900/50 bg-rose-950/30 px-2 py-1 text-[11px] text-rose-300"
+                  >
+                    Instalar este servidor MCP registra um processo ou endpoint externo que o CLI passa a executar/chamar
+                    a cada sessão — confirme só se você confia na origem deste item.
+                  </div>
+                )}
+              </div>
               )
             })}
           </div>

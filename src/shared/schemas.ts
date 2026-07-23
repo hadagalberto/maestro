@@ -286,12 +286,10 @@ export const skillsUninstallArgs = z.object({ id: z.string().min(1), cli: skillC
 export const catalogSearchArgs = z.object({ query: z.string(), cli: skillCliSchema.optional() })
 export const catalogInstallArgs = z.object({ id: z.string().min(1), cli: skillCliSchema })
 
-// core (marketplace unificado): item pode ser skill/agent/hook. Ausente no JSON de
+// core (marketplace unificado): item pode ser skill/agent/hook/mcp. Ausente no JSON de
 // origem → 'skill' (retrocompat total com index.json da F5, que não tinha este campo).
-// F8 — 'mcp' aceito no parse do item (ver CatalogItemType em shared/skills.ts); a
-// instalação desse tipo ainda não existe (installByType lança), então nenhum item 'mcp'
-// deve ser publicado no índice remoto ainda — o schema só evita que o app rejeite o
-// índice inteiro no dia em que um registry publicar um.
+// F8 (MCP install) — 'mcp' agora tem instalador (ver installByType.ts) — merge no config
+// MCP do CLI alvo (claude/gemini JSON; codex TOML, só stdio).
 export const catalogItemTypeSchema = z.enum(['skill', 'agent', 'hook', 'mcp'])
 // core (Packs) — uninstall de agent/hook pela UI (skill segue via skills:uninstall/scanner).
 // `type` vem do item do catálogo (não é opcional aqui: sem ele installByType não sabe rotear).
