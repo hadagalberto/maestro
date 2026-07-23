@@ -40,8 +40,8 @@ import { seedRoleSkills, ensureRoleSkill } from './skills/roleSeeder'
 import { cliFromCommand } from './skills/cliAdapters'
 import { RegistryClient, DEFAULT_REGISTRY_URL } from './catalog/registryClient'
 import { CatalogStore } from './catalog/catalogStore'
-import { installCatalogItem, installedClisForCatalogItem } from './catalog/installByType'
-import type { SkillCli, SkillInfo, CatalogSearchResult, CatalogIndex } from '@shared/skills'
+import { installCatalogItem, installedClisForCatalogItem, uninstallCatalogItem } from './catalog/installByType'
+import type { SkillCli, SkillInfo, CatalogSearchResult, CatalogIndex, CatalogItemType } from '@shared/skills'
 import { catalogIndexSchema } from '@shared/schemas'
 import { TelemetryService } from './telemetry/telemetryService'
 import { RecipesStore } from './recipes/recipesStore'
@@ -254,6 +254,18 @@ async function catalogInstall(id: string, cli: SkillCli): Promise<{ ok: boolean;
     return { ok: true, skills: skillScanner.scan() }
   } catch (e) {
     return { ok: false, message: e instanceof Error ? e.message : String(e), skills: skillScanner.scan() }
+  }
+}
+
+// Packs §item 2 — uninstall de agent/hook pela UI (skill continua por skillsUninstall/
+// scanner, que já resolve o path real via presence user+managed). type vem do item do
+// catálogo selecionado no painel (SkillsPanel só sabe disso pelo catalog:search).
+function catalogUninstall(id: string, type: CatalogItemType, cli: SkillCli): { ok: boolean; message?: string } {
+  try {
+    uninstallCatalogItem({ type, id, cli, home: homedir() })
+    return { ok: true }
+  } catch (e) {
+    return { ok: false, message: e instanceof Error ? e.message : String(e) }
   }
 }
 
@@ -534,6 +546,7 @@ app.whenReady().then(async () => {
         try { const r = await registry.index(true); return { ok: true, stale: r.stale } }
         catch { return { ok: false, stale: true } }
       },
+      uninstall: catalogUninstall,
     },
     skillsAugment: skillsAugmentImpl,
     emitSkillsChanged,

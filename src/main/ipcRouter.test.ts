@@ -45,7 +45,7 @@ function makeDeps(opts?: {
   mcpAugment?: ReturnType<typeof vi.fn>
   skillsAugment?: ReturnType<typeof vi.fn>
   skills?: { scan?: ReturnType<typeof vi.fn>; uninstall?: ReturnType<typeof vi.fn> }
-  catalog?: { search?: ReturnType<typeof vi.fn>; install?: ReturnType<typeof vi.fn>; refresh?: ReturnType<typeof vi.fn> }
+  catalog?: { search?: ReturnType<typeof vi.fn>; install?: ReturnType<typeof vi.fn>; refresh?: ReturnType<typeof vi.fn>; uninstall?: ReturnType<typeof vi.fn> }
   inventory?: ReturnType<typeof vi.fn>
 }): {
   deps: RouterDeps
@@ -118,6 +118,7 @@ function makeDeps(opts?: {
       search: opts?.catalog?.search ?? vi.fn(async () => ({ items: [], stale: false })),
       install: opts?.catalog?.install ?? vi.fn(async () => ({ ok: true, skills: [] })),
       refresh: opts?.catalog?.refresh ?? vi.fn(async () => ({ ok: true, stale: false })),
+      uninstall: opts?.catalog?.uninstall ?? vi.fn(() => ({ ok: true })),
     },
     telemetry: { paneOpened: vi.fn(), paneClosed: vi.fn(), paneRemoved: vi.fn(), get: vi.fn(() => ({})) },
     recipes: {
@@ -299,6 +300,26 @@ describe('ipcRouter skills:* / catalog:* (F5 §4.12)', () => {
     const r = await invoke('catalog:refresh')
     expect(refresh).toHaveBeenCalled()
     expect(r).toEqual({ ok: true, stale: false })
+  })
+
+  // Packs §item 2 — uninstall de agent/hook pela UI.
+  it('catalog:uninstall ok → delega com type e emite skills:changed', async () => {
+    const uninstall = vi.fn(() => ({ ok: true }))
+    const { deps, emitSkillsChanged } = makeDeps({ catalog: { uninstall } })
+    registerIpc(deps)
+    const r = await invoke('catalog:uninstall', { id: 'ag1', type: 'agent', cli: 'claude' })
+    expect(uninstall).toHaveBeenCalledWith('ag1', 'agent', 'claude')
+    expect(r).toEqual({ ok: true })
+    expect(emitSkillsChanged).toHaveBeenCalled()
+  })
+
+  it('catalog:uninstall falho → não emite skills:changed', async () => {
+    const uninstall = vi.fn(() => ({ ok: false, message: 'erro' }))
+    const { deps, emitSkillsChanged } = makeDeps({ catalog: { uninstall } })
+    registerIpc(deps)
+    const r = await invoke('catalog:uninstall', { id: 'hk1', type: 'hook', cli: 'claude' })
+    expect(r).toEqual({ ok: false, message: 'erro' })
+    expect(emitSkillsChanged).not.toHaveBeenCalled()
   })
 })
 

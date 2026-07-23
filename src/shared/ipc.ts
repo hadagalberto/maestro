@@ -6,7 +6,7 @@ import type { SearchFileResult, SearchOptions, FileContent } from './files'
 import type { Pin } from './pins'
 import type { MemoryFact } from './memory'
 import type { Mission, MissionMode, MissionStatus, MissionTask, MissionView, MissionRosterEntry } from './missions'
-import type { SkillInfo, SkillCli, CatalogSearchResult } from './skills'
+import type { SkillInfo, SkillCli, CatalogSearchResult, CatalogItemType } from './skills'
 import type { TelemetrySnapshot } from './telemetry'
 import type { Recipe, RecipeInput, CronJob, CronAction, CronRun } from './recipes'
 import type { InventoryKind, InventoryItem } from './inventory'
@@ -98,6 +98,8 @@ export interface IpcRequest {
   'catalog:search': { args: { query: string; cli?: SkillCli }; result: { items: CatalogSearchResult[]; stale: boolean } }
   'catalog:install': { args: { id: string; cli: SkillCli }; result: { ok: boolean; message?: string; skills: SkillInfo[] } }
   'catalog:refresh': { args: undefined; result: { ok: boolean; stale: boolean } }
+  // core (Packs) — uninstall de agent/hook pela UI (SkillsPanel); skill continua via skills:uninstall.
+  'catalog:uninstall': { args: { id: string; type: CatalogItemType; cli: SkillCli }; result: { ok: boolean; message?: string } }
   // F7 §4.12 — hidratação inicial; atualizações ao vivo chegam pelo push 'telemetry:changed'.
   'telemetry:get': { args: undefined; result: TelemetrySnapshot }
   // F8 §4.4 — receitas (presets de missão) + cron (agendamento recorrente).

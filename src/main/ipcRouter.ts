@@ -22,7 +22,7 @@ import type { WorktreeService } from './git/worktreeService'
 import type { HandoffStore } from './queen/handoffStore'
 import type { WakeWriter } from './queen/wake'
 import type { BriefingInjector } from './queen/briefing'
-import type { SkillInfo, SkillCli, CatalogSearchResult } from '@shared/skills'
+import type { SkillInfo, SkillCli, CatalogSearchResult, CatalogItemType } from '@shared/skills'
 import type { TelemetrySnapshot } from '@shared/telemetry'
 import type { RecipesStore } from './recipes/recipesStore'
 import type { CronService } from './cron/cronService'
@@ -70,6 +70,8 @@ export interface RouterDeps {
     search: (q: string, cli?: SkillCli) => Promise<{ items: CatalogSearchResult[]; stale: boolean }>
     install: (id: string, cli: SkillCli) => Promise<{ ok: boolean; message?: string; skills: SkillInfo[] }>
     refresh: () => Promise<{ ok: boolean; stale: boolean }>
+    // Packs — uninstall de agent/hook (skill continua via skills.uninstall/scanner acima).
+    uninstall: (id: string, type: CatalogItemType, cli: SkillCli) => { ok: boolean; message?: string }
   }
   // profileId (F5 §4.2): resolve role/skills do agente no main para o enforcement mecânico;
   // paneId = a.id do pty:create (allowedSkills de missão, F2/F4).
@@ -375,6 +377,12 @@ export function registerIpc(deps: RouterDeps): void {
     return r
   })
   handle('catalog:refresh', () => deps.catalog.refresh())
+  // Packs §item 2 — uninstall de agent/hook pela UI (skill segue via skills:uninstall).
+  handle('catalog:uninstall', (a) => {
+    const r = deps.catalog.uninstall(a.id, a.type, a.cli)
+    if (r.ok) deps.emitSkillsChanged()
+    return r
+  })
 
   // F7 §4.12 — hidratação inicial do renderer (atualizações ao vivo via 'telemetry:changed').
   handle('telemetry:get', () => deps.telemetry.get())
