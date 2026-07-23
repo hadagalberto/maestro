@@ -23,7 +23,10 @@ export interface SkillInfo {
 // F-core (marketplace unificado) — item do catálogo pode ser uma skill, um agente ou um
 // hook. Ausente no index.json (registries antigos) → 'skill' (retrocompat total, ver
 // catalogItemSchema em shared/schemas.ts).
-export type CatalogItemType = 'skill' | 'agent' | 'hook'
+// F8 (App schema+multi) — 'mcp' é aceito pelo schema como tipo futuro (§7 do design doc,
+// instalação ainda NÃO implementada nesta fase — installByType.installCatalogItem lança
+// para 'mcp'); publicar itens desse tipo no índice remoto só depois que o instalador chegar.
+export type CatalogItemType = 'skill' | 'agent' | 'hook' | 'mcp'
 
 export interface CatalogItem {
   id: string
@@ -39,6 +42,12 @@ export interface CatalogItem {
   // schema (catalogItemSchema) aplica default 'skill' ao parsear — helper catalogItemType()
   // abaixo é a forma canônica de ler o tipo efetivo de um item.
   type?: CatalogItemType
+  // F8 (App schema+multi) — atribuição/licença, todos opcionais (retrocompat total: itens de
+  // index.json pré-existentes não têm nenhum destes campos). Alimentam o badge de
+  // licença/fonte no MarketplacePanel; ausência não impede a instalação.
+  license?: string   // ex.: 'MIT', 'Apache-2.0' (identificador livre, não validado contra SPDX nesta fase)
+  source?: string     // origem legível (ex.: URL do repo upstream ou nome da fonte)
+  author?: string     // nome/handle do autor upstream
 }
 
 /** Tipo efetivo do item — 'skill' quando ausente (retrocompat com index.json pré-existente). */

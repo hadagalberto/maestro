@@ -52,6 +52,16 @@ const settingsPatchSchema = z.object({
   queenPort: z.number().int().min(0).max(65535),
   // F5 §4.15: fork/mirror do maestro-registry. '' = "voltar ao default" (tratado no main).
   registryUrl: z.union([z.string().url(), z.literal('')]),
+  // F8 (App schema+multi) — fontes do catálogo (MultiRegistry). Aditivo/retrocompat: ausente
+  // ou vazio → o main cai no singular registryUrl acima (ver registriesConfig.ts). Mutado
+  // normalmente via os canais dedicados registries:add/remove/toggle (não via config:set),
+  // mas aceito aqui também para permitir patch em lote.
+  registries: z.array(z.object({
+    id: z.string().min(1),
+    name: z.string().min(1),
+    url: z.string().min(1),
+    enabled: z.boolean(),
+  })),
   // F7 §4.13: sem UI de Settings no v1 — configurável via config:set; undefined = ligado.
   telemetry: z.boolean(),
   // F9 (Config Geral): LLM padrão do orquestrador (maestro + default de model em agent_invoke).
@@ -278,7 +288,11 @@ export const catalogInstallArgs = z.object({ id: z.string().min(1), cli: skillCl
 
 // core (marketplace unificado): item pode ser skill/agent/hook. Ausente no JSON de
 // origem → 'skill' (retrocompat total com index.json da F5, que não tinha este campo).
-export const catalogItemTypeSchema = z.enum(['skill', 'agent', 'hook'])
+// F8 — 'mcp' aceito no parse do item (ver CatalogItemType em shared/skills.ts); a
+// instalação desse tipo ainda não existe (installByType lança), então nenhum item 'mcp'
+// deve ser publicado no índice remoto ainda — o schema só evita que o app rejeite o
+// índice inteiro no dia em que um registry publicar um.
+export const catalogItemTypeSchema = z.enum(['skill', 'agent', 'hook', 'mcp'])
 // core (Packs) — uninstall de agent/hook pela UI (skill segue via skills:uninstall/scanner).
 // `type` vem do item do catálogo (não é opcional aqui: sem ele installByType não sabe rotear).
 export const catalogUninstallArgs = z.object({ id: z.string().min(1), type: catalogItemTypeSchema, cli: skillCliSchema })
@@ -293,15 +307,50 @@ export const catalogItemSchema = z.object({
   files: z.array(z.string().min(1)).min(1).max(20),
   sha256: z.record(z.string(), z.string()).optional(),
   type: catalogItemTypeSchema.default('skill'),
+  // F8 — atribuição/licença, opcionais (retrocompat: index.json sem estes campos continua
+  // válido). Ver CatalogItem em shared/skills.ts.
+  license: z.string().min(1).optional(),
+  source: z.string().min(1).optional(),
+  author: z.string().min(1).optional(),
 })
-export const catalogIndexSchema = z.object({
+// F8 §1 — parse TOLERANTE do índice: um item que falhe catalogItemSchema (type desconhecido,
+// campo obrigatório ausente, id fora do regex etc.) é PULADO com warn em vez de derrubar o
+// índice inteiro. Motivação (risco #4 do design doc): uma fonte de terceiro malformada, ou
+// uma extensão de tipo futura que este app ainda não conhece, não deve impedir os demais
+// itens (válidos) de aparecerem no Marketplace. catalogItemSchema em si continua ESTRITO por
+// item (ver schemas.test.ts "rejeita type desconhecido") — só o nível do índice filtra.
+function dropInvalidItems(raw: unknown): unknown {
+  if (raw == null || typeof raw !== 'object' || Array.isArray(raw)) return raw
+  const obj = raw as Record<string, unknown>
+  if (!Array.isArray(obj.items)) return raw
+  const items = obj.items.filter((it) => {
+    const parsed = catalogItemSchema.safeParse(it)
+    if (!parsed.success) {
+      const idHint = it != null && typeof it === 'object' && typeof (it as Record<string, unknown>).id === 'string'
+        ? (it as Record<string, unknown>).id
+        : '(sem id)'
+      // eslint-disable-next-line no-console
+      console.warn(`[catalog] item "${idHint}" inválido ou de tipo desconhecido — pulado do índice: ${parsed.error.issues[0]?.message ?? 'erro de schema'}`)
+      return false
+    }
+    return true
+  })
+  return { ...obj, items }
+}
+export const catalogIndexSchema = z.preprocess(dropInvalidItems, z.object({
   version: z.literal(1),
   updatedAt: z.string(),
   items: z.array(catalogItemSchema),
-})
+}))
 
 // Catálogos READ-ONLY — validação do kind pedido (evita ler fora do inventário conhecido).
 export const catalogInventoryArgs = z.object({ kind: z.enum(['mcps', 'hooks', 'rules', 'tools', 'plugins']) })
+
+// F8 — CRUD das fontes do catálogo (aba Fontes do MarketplacePanel). registries:list não
+// tem args (molde recipes:list/cron:list, fora do schemaByChannel).
+export const registriesAddArgs = z.object({ name: z.string().min(1), url: z.string().min(1) })
+export const registriesIdArgs = z.object({ id: z.string().min(1) })
+export const registriesToggleArgs = z.object({ id: z.string().min(1), enabled: z.boolean() })
 
 // F9 — Providers (CLIs detectados + remotos/API). addRemote não aceita key (F9 §2: a key
 // nunca acompanha os metadados — setKey é uma chamada separada, guardada via safeStorage).
@@ -393,6 +442,9 @@ export const schemaByChannel = {
   'cron:setEnabled': cronEnableArgs,
   'cron:runNow': cronIdArgs,
   'catalog:inventory': catalogInventoryArgs,
+  'registries:add': registriesAddArgs,
+  'registries:remove': registriesIdArgs,
+  'registries:toggle': registriesToggleArgs,
   'providers:addRemote': providersAddRemoteArgs,
   'providers:removeRemote': providersIdArgs,
   'providers:setKey': providersSetKeyArgs,

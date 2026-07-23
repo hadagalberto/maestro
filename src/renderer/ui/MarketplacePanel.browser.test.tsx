@@ -1,7 +1,7 @@
 import { render } from 'vitest-browser-react'
 import { expect, test, vi, beforeEach } from 'vitest'
 import { MarketplacePanel } from './MarketplacePanel'
-import type { CatalogSearchResult } from '@shared/ipc'
+import type { CatalogSearchResult, RegistrySourceConfig } from '@shared/ipc'
 
 const ITEMS: CatalogSearchResult[] = [
   {
@@ -12,7 +12,7 @@ const ITEMS: CatalogSearchResult[] = [
   {
     id: 'reviewer-agent', name: 'Reviewer Agent', description: 'agente revisor', version: '1.0.0',
     tags: ['review'], clis: ['claude', 'codex'], dir: 'agents/reviewer-agent', files: ['agent.md'],
-    type: 'agent', installed: [],
+    type: 'agent', installed: [], license: 'MIT', author: 'alguém', source: 'github.com/x/reviewer-agent',
   },
   {
     id: 'pretooluse-gate', name: 'PreToolUse Gate', description: 'bloqueia comandos perigosos', version: '1.0.0',
@@ -21,12 +21,17 @@ const ITEMS: CatalogSearchResult[] = [
   },
 ]
 
+const REGISTRIES: RegistrySourceConfig[] = [
+  { id: 'default', name: 'Maestro (padrão)', url: 'https://reg.example', enabled: true },
+]
+
 let invoke: ReturnType<typeof vi.fn>
 
 beforeEach(() => {
   invoke = vi.fn(async (ch: string, args?: unknown) => {
     if (ch === 'catalog:search') return { items: ITEMS, stale: false }
     if (ch === 'catalog:install') return { ok: true, skills: [] }
+    if (ch === 'registries:list') return REGISTRIES
     void args
     return undefined
   })
@@ -137,4 +142,96 @@ test('banner stale some depois que o retry no banner traz dados frescos', async 
   await screen.getByTestId('marketplace-stale-retry').click()
   await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith('catalog:refresh', undefined))
   await expect.element(screen.getByTestId('marketplace-stale-banner')).not.toBeInTheDocument()
+})
+
+// F8 (App schema+multi) — badge de licença/autor/fonte no item que os declara.
+test('badge de licença/autor/fonte aparece só no item que declara esses campos', async () => {
+  const screen = await render(<MarketplacePanel onClose={() => {}} />)
+  await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith('catalog:search', { query: '' }))
+  await expect.element(screen.getByTestId('license-reviewer-agent')).toHaveTextContent('MIT')
+  await expect.element(screen.getByTestId('author-reviewer-agent')).toHaveTextContent('alguém')
+  await expect.element(screen.getByTestId('source-reviewer-agent')).toBeVisible()
+  await expect.element(screen.getByTestId('license-git-worktrees')).not.toBeInTheDocument()
+})
+
+// F8 — aba Fontes (multi-registry): lista, adiciona, ativa/desativa, remove.
+test('aba Fontes lista as fontes configuradas via registries:list', async () => {
+  const screen = await render(<MarketplacePanel onClose={() => {}} />)
+  await screen.getByTestId('marketplace-tab-fontes').click()
+  await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith('registries:list', undefined))
+  await expect.element(screen.getByTestId('registry-default')).toHaveTextContent('Maestro (padrão)')
+  await expect.element(screen.getByTestId('registries-trusted-warning')).toBeVisible()
+})
+
+test('aba Fontes: adicionar fonte chama registries:add e a lista some do formulário em sucesso', async () => {
+  const added: RegistrySourceConfig[] = [...REGISTRIES, { id: 'meu-fork', name: 'Meu Fork', url: 'https://fork.example', enabled: true }]
+  invoke = vi.fn(async (ch: string, args?: unknown) => {
+    if (ch === 'catalog:search') return { items: ITEMS, stale: false }
+    if (ch === 'registries:list') return REGISTRIES
+    if (ch === 'registries:add') return { ok: true, registries: added }
+    void args
+    return undefined
+  })
+  ;(window as unknown as { term: unknown }).term = { invoke }
+
+  const screen = await render(<MarketplacePanel onClose={() => {}} />)
+  await screen.getByTestId('marketplace-tab-fontes').click()
+  await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith('registries:list', undefined))
+
+  await screen.getByTestId('registry-new-name').fill('Meu Fork')
+  await screen.getByTestId('registry-new-url').fill('https://fork.example')
+  await screen.getByTestId('registry-add-submit').click()
+
+  await vi.waitFor(() => {
+    expect(invoke).toHaveBeenCalledWith('registries:add', { name: 'Meu Fork', url: 'https://fork.example' })
+  })
+  await expect.element(screen.getByTestId('registry-meu-fork')).toBeVisible()
+})
+
+test('aba Fontes: registries:add com erro mostra a mensagem sem limpar o formulário', async () => {
+  invoke = vi.fn(async (ch: string, args?: unknown) => {
+    if (ch === 'catalog:search') return { items: ITEMS, stale: false }
+    if (ch === 'registries:list') return REGISTRIES
+    if (ch === 'registries:add') return { ok: false, message: 'já existe uma fonte com essa url', registries: REGISTRIES }
+    void args
+    return undefined
+  })
+  ;(window as unknown as { term: unknown }).term = { invoke }
+
+  const screen = await render(<MarketplacePanel onClose={() => {}} />)
+  await screen.getByTestId('marketplace-tab-fontes').click()
+  await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith('registries:list', undefined))
+
+  await screen.getByTestId('registry-new-name').fill('Dup')
+  await screen.getByTestId('registry-new-url').fill('https://reg.example')
+  await screen.getByTestId('registry-add-submit').click()
+
+  await expect.element(screen.getByTestId('registries-error')).toHaveTextContent('já existe uma fonte com essa url')
+})
+
+test('aba Fontes: toggle chama registries:toggle e remover chama registries:remove', async () => {
+  const disabled: RegistrySourceConfig[] = [{ ...REGISTRIES[0]!, enabled: false }]
+  invoke = vi.fn(async (ch: string, args?: unknown) => {
+    if (ch === 'catalog:search') return { items: ITEMS, stale: false }
+    if (ch === 'registries:list') return REGISTRIES
+    if (ch === 'registries:toggle') return disabled
+    if (ch === 'registries:remove') return []
+    void args
+    return undefined
+  })
+  ;(window as unknown as { term: unknown }).term = { invoke }
+
+  const screen = await render(<MarketplacePanel onClose={() => {}} />)
+  await screen.getByTestId('marketplace-tab-fontes').click()
+  await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith('registries:list', undefined))
+
+  await screen.getByTestId('registry-toggle-default').click()
+  await vi.waitFor(() => {
+    expect(invoke).toHaveBeenCalledWith('registries:toggle', { id: 'default', enabled: false })
+  })
+
+  await screen.getByTestId('registry-remove-default').click()
+  await vi.waitFor(() => {
+    expect(invoke).toHaveBeenCalledWith('registries:remove', { id: 'default' })
+  })
 })

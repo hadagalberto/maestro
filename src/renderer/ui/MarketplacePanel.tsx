@@ -5,27 +5,31 @@
 // instalado (evita duplicar o fluxo de install em dois lugares).
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import type { SkillCli, CatalogSearchResult, CatalogItemType } from '@shared/ipc'
+import type { SkillCli, CatalogSearchResult, CatalogItemType, RegistrySourceConfig } from '@shared/ipc'
 import { catalogItemType } from '@shared/ipc'
 
 const CLIS: SkillCli[] = ['claude', 'codex', 'gemini']
 const CLI_LABEL: Record<SkillCli, string> = { claude: 'claude', codex: 'codex', gemini: 'gemini' }
 
 type TypeFilter = 'all' | CatalogItemType
+type Tab = 'buscar' | 'fontes'
 
 const TYPE_FILTERS: { value: TypeFilter; label: string }[] = [
   { value: 'all', label: 'TODOS' },
   { value: 'agent', label: 'AGENTS' },
   { value: 'skill', label: 'SKILLS' },
   { value: 'hook', label: 'HOOKS' },
+  { value: 'mcp', label: 'MCP' },
 ]
 
-// badge colorido por tipo (molde dos badges de role do AgentCatalog).
-const TYPE_LABEL: Record<CatalogItemType, string> = { skill: 'skill', agent: 'agent', hook: 'hook' }
+// badge colorido por tipo (molde dos badges de role do AgentCatalog). 'mcp' (F8): schema
+// aceita o tipo, sem instalador ainda (ver installByType.ts) — badge só por completude.
+const TYPE_LABEL: Record<CatalogItemType, string> = { skill: 'skill', agent: 'agent', hook: 'hook', mcp: 'mcp' }
 const TYPE_BADGE_CLASS: Record<CatalogItemType, string> = {
   skill: 'bg-sky-900/60 text-sky-300',
   agent: 'bg-violet-900/60 text-violet-300',
   hook: 'bg-amber-900/60 text-amber-300',
+  mcp: 'bg-rose-900/60 text-rose-300',
 }
 
 function TypeBadge({ type }: { type: CatalogItemType }) {
@@ -46,6 +50,61 @@ export function MarketplacePanel({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState<string | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [refreshing, setRefreshing] = useState(false)
+  // F8 (App schema+multi) — aba Fontes (multi-registry). Estado isolado do resto do painel;
+  // só carrega quando o usuário troca pra essa aba (evita round-trip extra na abertura padrão).
+  const [tab, setTab] = useState<Tab>('buscar')
+  const [registries, setRegistries] = useState<RegistrySourceConfig[]>([])
+  const [registriesError, setRegistriesError] = useState<string | null>(null)
+  const [newRegName, setNewRegName] = useState('')
+  const [newRegUrl, setNewRegUrl] = useState('')
+  const [addingRegistry, setAddingRegistry] = useState(false)
+
+  const loadRegistries = useCallback(async () => {
+    try {
+      setRegistries(await window.term.invoke('registries:list', undefined))
+    } catch (e) {
+      setRegistriesError(e instanceof Error ? e.message : String(e))
+    }
+  }, [])
+
+  useEffect(() => {
+    if (tab === 'fontes') void loadRegistries()
+  }, [tab, loadRegistries])
+
+  async function addRegistry() {
+    setAddingRegistry(true)
+    setRegistriesError(null)
+    try {
+      const r = await window.term.invoke('registries:add', { name: newRegName, url: newRegUrl })
+      if (!r.ok) {
+        setRegistriesError(r.message ?? 'falha ao adicionar fonte')
+      } else {
+        setRegistries(r.registries)
+        setNewRegName('')
+        setNewRegUrl('')
+      }
+    } finally {
+      setAddingRegistry(false)
+    }
+  }
+
+  async function removeRegistry(id: string) {
+    setRegistriesError(null)
+    try {
+      setRegistries(await window.term.invoke('registries:remove', { id }))
+    } catch (e) {
+      setRegistriesError(e instanceof Error ? e.message : String(e))
+    }
+  }
+
+  async function toggleRegistry(id: string, enabled: boolean) {
+    setRegistriesError(null)
+    try {
+      setRegistries(await window.term.invoke('registries:toggle', { id, enabled }))
+    } catch (e) {
+      setRegistriesError(e instanceof Error ? e.message : String(e))
+    }
+  }
 
   const search = useCallback(async (q: string) => {
     try {
@@ -121,55 +180,147 @@ export function MarketplacePanel({ onClose }: { onClose: () => void }) {
             fechar
           </button>
         </div>
-        {stale && (
-          <div data-testid="marketplace-stale-banner" className="border-b border-amber-800/60 bg-amber-900/30 px-3 py-1.5 text-[11px] text-amber-300">
-            offline — mostrando cache{' '}
-            <button
-              type="button"
-              data-testid="marketplace-stale-retry"
-              disabled={refreshing}
-              onClick={() => void refresh()}
-              className="underline hover:text-amber-200 disabled:opacity-50"
-            >
-              tentar de novo
-            </button>
-          </div>
-        )}
         <div className="flex border-b border-zinc-800">
-          {TYPE_FILTERS.map((f) => (
-            <button
-              key={f.value}
-              type="button"
-              data-testid={`marketplace-filter-${f.value}`}
-              onClick={() => setTypeFilter(f.value)}
-              className={`px-3 py-1.5 text-xs ${typeFilter === f.value ? 'border-b-2 border-sky-500 text-zinc-100' : 'text-zinc-500'}`}
-            >
-              {f.label}
-            </button>
-          ))}
-        </div>
-        <div className="flex items-center gap-2 border-b border-zinc-800 px-3 py-2">
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="buscar no marketplace…"
-            data-testid="marketplace-search-input"
-            className="min-w-0 flex-1 rounded bg-zinc-800 px-2 py-1 text-xs text-zinc-200"
-          />
-          <select
-            aria-label="CLI alvo"
-            data-testid="marketplace-target-cli"
-            value={targetCli}
-            onChange={(e) => setTargetCli(e.target.value as SkillCli)}
-            className="rounded bg-zinc-800 px-1 py-1 text-xs text-zinc-200"
+          <button
+            type="button"
+            data-testid="marketplace-tab-buscar"
+            onClick={() => setTab('buscar')}
+            className={`px-3 py-1.5 text-xs ${tab === 'buscar' ? 'border-b-2 border-sky-500 text-zinc-100' : 'text-zinc-500'}`}
           >
-            {CLIS.map((c) => (
-              <option key={c} value={c}>{CLI_LABEL[c]}</option>
-            ))}
-          </select>
+            buscar
+          </button>
+          <button
+            type="button"
+            data-testid="marketplace-tab-fontes"
+            onClick={() => setTab('fontes')}
+            className={`px-3 py-1.5 text-xs ${tab === 'fontes' ? 'border-b-2 border-sky-500 text-zinc-100' : 'text-zinc-500'}`}
+          >
+            fontes
+          </button>
         </div>
-        {error && <div className="px-3 py-1 text-[11px] text-red-400" data-testid="marketplace-error">{error}</div>}
-        <div className="flex min-h-0 flex-1">
+        {tab === 'fontes' ? (
+          <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3" data-testid="registries-tab">
+            <div className="text-[11px] text-zinc-500">
+              Fontes do catálogo — a ordem define precedência (em colisão de id, a primeira que declarar vence). O botão
+              &quot;atualizar&quot; da aba buscar força re-busca em todas as fontes habilitadas.
+            </div>
+            {registriesError && (
+              <div className="text-[11px] text-red-400" data-testid="registries-error">{registriesError}</div>
+            )}
+            <div className="space-y-1" data-testid="registries-list">
+              {registries.map((r) => (
+                <div
+                  key={r.id}
+                  data-testid={`registry-${r.id}`}
+                  className="flex items-center gap-2 rounded border border-zinc-800 px-2 py-1.5"
+                >
+                  <input
+                    type="checkbox"
+                    aria-label={`habilitar fonte ${r.name}`}
+                    data-testid={`registry-toggle-${r.id}`}
+                    checked={r.enabled}
+                    onChange={(e) => void toggleRegistry(r.id, e.target.checked)}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-xs text-zinc-100">
+                      {r.name}{' '}
+                      {r.id === 'default' && <span className="text-[10px] text-emerald-400">(oficial)</span>}
+                    </div>
+                    <div className="truncate text-[10px] text-zinc-500" title={r.url}>{r.url}</div>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid={`registry-remove-${r.id}`}
+                    onClick={() => void removeRegistry(r.id)}
+                    className="shrink-0 text-[11px] text-red-400 hover:text-red-300"
+                  >
+                    remover
+                  </button>
+                </div>
+              ))}
+            </div>
+            <div className="space-y-1.5 border-t border-zinc-800 pt-3">
+              <div className="text-[10px] uppercase tracking-wide text-zinc-600">adicionar fonte</div>
+              <input
+                value={newRegName}
+                onChange={(e) => setNewRegName(e.target.value)}
+                placeholder="nome (ex.: meu fork)"
+                data-testid="registry-new-name"
+                className="w-full rounded bg-zinc-800 px-2 py-1 text-xs text-zinc-200"
+              />
+              <input
+                value={newRegUrl}
+                onChange={(e) => setNewRegUrl(e.target.value)}
+                placeholder="https://.../maestro-registry (ou file:///C:/caminho — teste local)"
+                data-testid="registry-new-url"
+                className="w-full rounded bg-zinc-800 px-2 py-1 text-xs text-zinc-200"
+              />
+              <div className="text-[10px] text-amber-400" data-testid="registries-trusted-warning">
+                Fontes de terceiros não passam pelo gate de licença/curadoria do Maestro — hooks e agentes vindos dela
+                podem executar comandos locais ou conectar serviços externos. Revise a origem antes de instalar itens dela.
+              </div>
+              <button
+                type="button"
+                data-testid="registry-add-submit"
+                disabled={addingRegistry || !newRegName.trim() || !newRegUrl.trim()}
+                onClick={() => void addRegistry()}
+                className="rounded bg-sky-700 px-2 py-1 text-[11px] text-white disabled:opacity-50"
+              >
+                {addingRegistry ? 'adicionando…' : 'adicionar'}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            {stale && (
+              <div data-testid="marketplace-stale-banner" className="border-b border-amber-800/60 bg-amber-900/30 px-3 py-1.5 text-[11px] text-amber-300">
+                offline — mostrando cache{' '}
+                <button
+                  type="button"
+                  data-testid="marketplace-stale-retry"
+                  disabled={refreshing}
+                  onClick={() => void refresh()}
+                  className="underline hover:text-amber-200 disabled:opacity-50"
+                >
+                  tentar de novo
+                </button>
+              </div>
+            )}
+            <div className="flex border-b border-zinc-800">
+              {TYPE_FILTERS.map((f) => (
+                <button
+                  key={f.value}
+                  type="button"
+                  data-testid={`marketplace-filter-${f.value}`}
+                  onClick={() => setTypeFilter(f.value)}
+                  className={`px-3 py-1.5 text-xs ${typeFilter === f.value ? 'border-b-2 border-sky-500 text-zinc-100' : 'text-zinc-500'}`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-2 border-b border-zinc-800 px-3 py-2">
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="buscar no marketplace…"
+                data-testid="marketplace-search-input"
+                className="min-w-0 flex-1 rounded bg-zinc-800 px-2 py-1 text-xs text-zinc-200"
+              />
+              <select
+                aria-label="CLI alvo"
+                data-testid="marketplace-target-cli"
+                value={targetCli}
+                onChange={(e) => setTargetCli(e.target.value as SkillCli)}
+                className="rounded bg-zinc-800 px-1 py-1 text-xs text-zinc-200"
+              >
+                {CLIS.map((c) => (
+                  <option key={c} value={c}>{CLI_LABEL[c]}</option>
+                ))}
+              </select>
+            </div>
+            {error && <div className="px-3 py-1 text-[11px] text-red-400" data-testid="marketplace-error">{error}</div>}
+            <div className="flex min-h-0 flex-1">
           <div className="min-h-0 w-3/5 overflow-y-auto border-r border-zinc-800" data-testid="marketplace-results">
             {filtered.length === 0 && (
               <div className="px-3 py-4 text-center text-xs text-zinc-600">nenhum resultado</div>
@@ -202,6 +353,26 @@ export function MarketplacePanel({ onClose }: { onClose: () => void }) {
                         ))}
                       </div>
                     )}
+                    {/* F8 — atribuição/licença (author/license/source), quando presentes no item. */}
+                    {(it.license || it.author || it.source) && (
+                      <div className="flex flex-wrap gap-1 pt-0.5">
+                        {it.license && (
+                          <span data-testid={`license-${it.id}`} className="rounded bg-zinc-800 px-1 text-[10px] text-emerald-400">
+                            {it.license}
+                          </span>
+                        )}
+                        {it.author && (
+                          <span data-testid={`author-${it.id}`} className="rounded bg-zinc-800 px-1 text-[10px] text-zinc-400">
+                            by {it.author}
+                          </span>
+                        )}
+                        {it.source && (
+                          <span data-testid={`source-${it.id}`} className="truncate rounded bg-zinc-800 px-1 text-[10px] text-zinc-400" title={it.source}>
+                            fonte: {it.source}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
                   <button
                     type="button"
@@ -226,6 +397,13 @@ export function MarketplacePanel({ onClose }: { onClose: () => void }) {
                   <TypeBadge type={catalogItemType(selected)} />
                 </div>
                 <div className="text-[10px] text-zinc-500">v{selected.version}</div>
+                {(selected.license || selected.author || selected.source) && (
+                  <div className="space-y-0.5 text-[11px] text-zinc-500" data-testid="marketplace-detail-attribution">
+                    {selected.license && <div>licença: <span className="text-emerald-400">{selected.license}</span></div>}
+                    {selected.author && <div>autor: {selected.author}</div>}
+                    {selected.source && <div className="truncate" title={selected.source}>fonte: {selected.source}</div>}
+                  </div>
+                )}
                 <div className="whitespace-pre-wrap text-xs text-zinc-400">{selected.description || '(sem descrição)'}</div>
                 <div>
                   <div className="pb-0.5 text-[10px] uppercase tracking-wide text-zinc-600">CLIs compatíveis</div>
@@ -247,6 +425,8 @@ export function MarketplacePanel({ onClose }: { onClose: () => void }) {
             )}
           </div>
         </div>
+          </>
+        )}
       </div>
     </div>
   )

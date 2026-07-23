@@ -4,6 +4,8 @@ import type { RemoteProviderConfig } from './providers'
 // Mídia — flags de habilitado por provider de geração (imagem/vídeo/voz); a key também
 // NUNCA entra aqui (mesmo cofre safeStorage do KeyStore). Ver @shared/media.
 import type { MediaProviderConfig, MediaProviderId } from './media'
+// F8 (App schema+multi) — fontes do catálogo (MultiRegistry). Ver @shared/registries.
+import type { RegistrySourceConfig } from './registries'
 
 // Ciclo de vida visível de um pane; vive aqui (não re-export do renderer) por
 // ser usado pelo gridStore e por fases futuras (F2 referencia panes por status).
@@ -96,6 +98,9 @@ export interface AppConfig {
     remoteProviders?: RemoteProviderConfig[]
     // Mídia: flag de habilitado por provider de geração — sem key (ver comentário acima).
     mediaProviders?: Partial<Record<MediaProviderId, MediaProviderConfig>>
+    // F8 (App schema+multi) — fontes do catálogo (MultiRegistry). Ausente/vazio = usa o
+    // singular registryUrl acima (ver registriesConfig.effectiveRegistrySources).
+    registries?: RegistrySourceConfig[]
   }
   globalProfiles: Record<string, ProfileEntry>
   recentProjects: string[]

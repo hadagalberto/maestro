@@ -23,6 +23,7 @@ import type { HandoffStore } from './queen/handoffStore'
 import type { WakeWriter } from './queen/wake'
 import type { BriefingInjector } from './queen/briefing'
 import type { SkillInfo, SkillCli, CatalogSearchResult, CatalogItemType } from '@shared/skills'
+import type { RegistrySourceConfig } from '@shared/registries'
 import type { TelemetrySnapshot } from '@shared/telemetry'
 import type { RecipesStore } from './recipes/recipesStore'
 import type { CronService } from './cron/cronService'
@@ -88,6 +89,16 @@ export interface RouterDeps {
   emitCronChanged: () => void
   // --- Catálogos READ-ONLY (MCPs/Hooks/Rules/Tools/Plugins por CLI) ---
   inventory: (kind: InventoryKind) => InventoryItem[]
+  // --- F8 (App schema+multi): fontes do catálogo (MultiRegistry) — aba Fontes do
+  // MarketplacePanel. add devolve {ok,message} (erro esperado — url ruim, dedup, etc.);
+  // remove/toggle LANÇAM no erro (ex.: "mantenha ao menos 1 fonte habilitada"), propagado
+  // como rejeição da Promise pro renderer (mesmo molde de mission:gate).
+  registries: {
+    list: () => RegistrySourceConfig[]
+    add: (name: string, url: string) => { ok: boolean; message?: string; registries: RegistrySourceConfig[] }
+    remove: (id: string) => RegistrySourceConfig[]
+    toggle: (id: string, enabled: boolean) => RegistrySourceConfig[]
+  }
   // --- F9 (Providers): CLIs detectados no PATH + providers remotos/API ---
   providers: {
     detectClis: () => CliDetection[]
@@ -399,6 +410,14 @@ export function registerIpc(deps: RouterDeps): void {
 
   // Catálogos READ-ONLY — sem emit de changed (nunca muta nada, relê o FS a cada chamada).
   handle('catalog:inventory', (a) => deps.inventory(a.kind))
+
+  // F8 — fontes do catálogo (aba Fontes). Sem emit de changed dedicado: a próxima
+  // catalog:search/refresh já relê settings.registries a cada chamada (MultiRegistry não
+  // mantém estado — ver multiRegistry.ts), então o painel só precisa re-render local.
+  handle('registries:list', () => deps.registries.list())
+  handle('registries:add', (a) => deps.registries.add(a.name, a.url))
+  handle('registries:remove', (a) => deps.registries.remove(a.id))
+  handle('registries:toggle', (a) => deps.registries.toggle(a.id, a.enabled))
 
   // F9 — Providers: CLIs no PATH (read-only) + CRUD de providers remotos/API (key nunca
   // volta ao renderer — só hasKey). Sem emit de changed: painel só, sem push (mesmo molde

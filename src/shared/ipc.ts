@@ -13,6 +13,7 @@ import type { InventoryKind, InventoryItem } from './inventory'
 import type { CliDetection, RemoteProviderView, RemoteProviderInput } from './providers'
 import type { MediaProviderId, MediaProviderView } from './media'
 import type { TokenUsageFilter, TokenUsageQueryResult, ActivityFilter, ActivityRow } from './history'
+import type { RegistrySourceConfig } from './registries'
 
 export interface ProjectState {
   currentProject: string | null
@@ -114,6 +115,13 @@ export interface IpcRequest {
   // Catálogos READ-ONLY (molde CATALOG do Overclock) — inventário por CLI de MCPs/Hooks/
   // Rules/Tools/Plugins. Sem mutação: só leitura do FS local, nunca instala/edita.
   'catalog:inventory': { args: { kind: InventoryKind }; result: InventoryItem[] }
+  // F8 (App schema+multi) — fontes do catálogo (MultiRegistry), aba Fontes do
+  // MarketplacePanel. add devolve {ok,message} (erro esperado); remove/toggle rejeitam a
+  // Promise em erro (guard "mantenha ao menos 1 fonte habilitada" etc.).
+  'registries:list':   { args: undefined; result: RegistrySourceConfig[] }
+  'registries:add':    { args: { name: string; url: string }; result: { ok: boolean; message?: string; registries: RegistrySourceConfig[] } }
+  'registries:remove': { args: { id: string }; result: RegistrySourceConfig[] }
+  'registries:toggle': { args: { id: string; enabled: boolean }; result: RegistrySourceConfig[] }
   // F9 — Providers (molde do Overclock): CLIs detectados no PATH + providers remotos/API.
   // A key nunca volta pro renderer — só o flag hasKey em RemoteProviderView.
   'providers:detectClis':  { args: undefined; result: CliDetection[] }
@@ -172,6 +180,7 @@ export { KNOWN_CLIS, CLI_MODELS } from './providers'
 export type { MediaModality, MediaProviderId, MediaProviderMeta, MediaProviderConfig, MediaProviderView } from './media'
 export { MEDIA_PROVIDER_IDS, MEDIA_PROVIDER_META } from './media'
 export type { TokenUsageRow, TokenUsageFilter, TokenUsageByBucket, TokenUsageSummary, TokenUsageQueryResult, ActivityRow, ActivityFilter, ActivityCategory, ActivityLevel } from './history'
+export type { RegistrySourceConfig } from './registries'
 
 // `pins:changed` / `missions:changed` / `handoffs:changed` / `skills:changed` /
 // `memory:changed` are raw push channels (main -> renderer, no payload) subscribed via

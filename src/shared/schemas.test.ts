@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest'
-import { ptyCreate, shellOpen, configSet, catalogItemSchema } from './schemas'
+import { describe, it, expect, vi, afterEach } from 'vitest'
+import { ptyCreate, shellOpen, configSet, catalogItemSchema, catalogIndexSchema } from './schemas'
 
 describe('schemas', () => {
   it('aceita payload pty:create válido', () => {
@@ -65,5 +65,96 @@ describe('schemas', () => {
   })
   it('catalogItemSchema: rejeita type desconhecido', () => {
     expect(catalogItemSchema.safeParse({ ...baseCatalogItem, type: 'plugin' }).success).toBe(false)
+  })
+
+  // F8 (App schema+multi) — schema aditivo: type 'mcp' + license/source/author opcionais.
+  it('catalogItemSchema: aceita type mcp explícito', () => {
+    expect(catalogItemSchema.safeParse({ ...baseCatalogItem, type: 'mcp' }).success).toBe(true)
+  })
+  it('catalogItemSchema: aceita license/source/author opcionais', () => {
+    const r = catalogItemSchema.safeParse({ ...baseCatalogItem, license: 'MIT', source: 'github.com/x/y', author: 'alguém' })
+    expect(r.success).toBe(true)
+    if (r.success) {
+      expect(r.data.license).toBe('MIT')
+      expect(r.data.source).toBe('github.com/x/y')
+      expect(r.data.author).toBe('alguém')
+    }
+  })
+  it('catalogItemSchema: item sem license/source/author (index antigo) continua válido', () => {
+    const r = catalogItemSchema.safeParse(baseCatalogItem)
+    expect(r.success).toBe(true)
+    if (r.success) {
+      expect(r.data.license).toBeUndefined()
+      expect(r.data.source).toBeUndefined()
+      expect(r.data.author).toBeUndefined()
+    }
+  })
+
+  // F8 §1 — settings.registries (MultiRegistry): aditivo, array de fontes.
+  it('config:set aceita settings.registries', () => {
+    const r = configSet.safeParse({
+      patch: { settings: { registries: [{ id: 'default', name: 'Maestro', url: 'https://example.com', enabled: true }] } },
+    })
+    expect(r.success).toBe(true)
+  })
+  it('config:set rejeita settings.registries com entrada sem enabled', () => {
+    const r = configSet.safeParse({
+      patch: { settings: { registries: [{ id: 'default', name: 'Maestro', url: 'https://example.com' }] } },
+    })
+    expect(r.success).toBe(false)
+  })
+})
+
+// F8 §1 — catalogIndexSchema: parse TOLERANTE. Um item inválido/de tipo desconhecido é
+// PULADO (com warn) em vez de derrubar o índice inteiro; itens válidos ao redor sobrevivem.
+describe('catalogIndexSchema — parse tolerante', () => {
+  const goodItem = {
+    id: 'good-item', name: 'Good', description: '', version: '1.0.0', tags: [], clis: ['claude'],
+    dir: 'skills/good-item', files: ['SKILL.md'],
+  }
+
+  afterEach(() => { vi.restoreAllMocks() })
+
+  it('índice só com itens válidos passa intacto', () => {
+    const r = catalogIndexSchema.safeParse({ version: 1, updatedAt: '2026-01-01', items: [goodItem] })
+    expect(r.success).toBe(true)
+    if (r.success) expect(r.data.items).toHaveLength(1)
+  })
+
+  it('item com type desconhecido é pulado; os demais itens do índice sobrevivem', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const badItem = { ...goodItem, id: 'bad-item', type: 'plugin' }
+    const r = catalogIndexSchema.safeParse({ version: 1, updatedAt: '2026-01-01', items: [goodItem, badItem] })
+    expect(r.success).toBe(true)
+    if (r.success) {
+      expect(r.data.items.map((it) => it.id)).toEqual(['good-item'])
+    }
+    expect(warn).toHaveBeenCalled()
+  })
+
+  it('item com campo obrigatório ausente é pulado (não derruba o índice)', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const malformed = { id: 'malformed', name: 'X' } // sem description/version/clis/dir/files
+    const r = catalogIndexSchema.safeParse({ version: 1, updatedAt: '2026-01-01', items: [goodItem, malformed] })
+    expect(r.success).toBe(true)
+    if (r.success) expect(r.data.items.map((it) => it.id)).toEqual(['good-item'])
+  })
+
+  it('índice com só itens inválidos → items vazio (não falha o parse do índice)', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const r = catalogIndexSchema.safeParse({ version: 1, updatedAt: '2026-01-01', items: [{ ...goodItem, type: 'plugin' }] })
+    expect(r.success).toBe(true)
+    if (r.success) expect(r.data.items).toEqual([])
+  })
+
+  it('mcp é aceito no índice (schema estendido)', () => {
+    const r = catalogIndexSchema.safeParse({ version: 1, updatedAt: '2026-01-01', items: [{ ...goodItem, id: 'mcp-item', type: 'mcp' }] })
+    expect(r.success).toBe(true)
+    if (r.success) expect(r.data.items[0]?.type).toBe('mcp')
+  })
+
+  it('índice sem items[] (formato totalmente inesperado) segue rejeitando normalmente', () => {
+    const r = catalogIndexSchema.safeParse({ version: 1, updatedAt: '2026-01-01' })
+    expect(r.success).toBe(false)
   })
 })

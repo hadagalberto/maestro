@@ -1,6 +1,7 @@
 import { app, BrowserWindow, Menu, session, Notification, net } from 'electron'
 import { join, dirname, sep } from 'node:path'
 import { homedir } from 'node:os'
+import { fileURLToPath } from 'node:url'
 import { writeFileSync, rmSync, readFileSync } from 'node:fs'
 import { ConfigStore } from './configStore'
 import { ScrollbackStore } from './scrollbackStore'
@@ -38,10 +39,12 @@ import { uninstallSkill } from './skills/installer'
 import { ensureEnforcerFiles, resolveAllowedSkills, skillsAugment as computeSkillsAugment } from './skills/enforcer'
 import { seedRoleSkills, ensureRoleSkill } from './skills/roleSeeder'
 import { cliFromCommand } from './skills/cliAdapters'
-import { RegistryClient, DEFAULT_REGISTRY_URL } from './catalog/registryClient'
 import { CatalogStore } from './catalog/catalogStore'
+import { MultiRegistry } from './catalog/multiRegistry'
+import { effectiveRegistrySources, addRegistrySource, removeRegistrySource, toggleRegistrySource } from './catalog/registriesConfig'
 import { installCatalogItem, installedClisForCatalogItem, uninstallCatalogItem } from './catalog/installByType'
 import type { SkillCli, SkillInfo, CatalogSearchResult, CatalogIndex, CatalogItemType } from '@shared/skills'
+import type { RegistrySourceConfig } from '@shared/registries'
 import { catalogIndexSchema } from '@shared/schemas'
 import { TelemetryService } from './telemetry/telemetryService'
 import { RecipesStore } from './recipes/recipesStore'
@@ -163,18 +166,58 @@ function readBundledRegistryFile(rel: string): Buffer | null {
   if (abs !== root && !abs.startsWith(normalizedRoot)) return null
   try { return readFileSync(abs) } catch { return null }
 }
-const registry = new RegistryClient(
-  // '' (limpar no painel) volta ao default — || em vez de ?? por design (P1).
-  () => config.get().settings.registryUrl || DEFAULT_REGISTRY_URL,
+// F8 (App schema+multi) — fetch com suporte a `file://` (além de http/https via net.fetch):
+// permite uma fonte apontar direto pro index.json de um checkout local do maestro-registry
+// sem precisar de um servidor HTTP — ver docs no topo de registriesConfig.ts sobre o formato
+// de URL esperado (`file:///C:/caminho/sem/barra/final`).
+async function fetchTextMulti(url: string): Promise<string> {
+  if (url.startsWith('file://')) return readFileSync(fileURLToPath(url), 'utf8')
+  return (await fetchViaNet(url)).text()
+}
+async function fetchBinMulti(url: string): Promise<Buffer> {
+  if (url.startsWith('file://')) return readFileSync(fileURLToPath(url))
+  return Buffer.from(await (await fetchViaNet(url)).arrayBuffer())
+}
+// F8 — substitui o RegistryClient único por um MultiRegistry: uma instância de
+// RegistryClient por fonte HABILITADA em settings.registries (ou o fallback singular
+// registryUrl/DEFAULT_REGISTRY_URL quando ausente — ver effectiveRegistrySources).
+// catalogSearch/installFromRegistry/catalog.refresh abaixo consultam isto, não mais um
+// RegistryClient direto.
+const multiRegistry = new MultiRegistry(
+  () => effectiveRegistrySources(config.get().settings),
   {
-    fetchText: async (url) => (await fetchViaNet(url)).text(),
-    fetchBin: async (url) => Buffer.from(await (await fetchViaNet(url)).arrayBuffer()),
+    fetchText: fetchTextMulti,
+    fetchBin: fetchBinMulti,
     now: () => Date.now(),
     cache: catalogStore,
     loadBundled: loadBundledRegistryIndex,
     readBundledFile: readBundledRegistryFile,
   },
 )
+
+// --- F8: CRUD das fontes do catálogo (aba Fontes do MarketplacePanel) ---
+function registriesList(): RegistrySourceConfig[] {
+  return effectiveRegistrySources(config.get().settings)
+}
+function registriesAdd(name: string, url: string): { ok: boolean; message?: string; registries: RegistrySourceConfig[] } {
+  try {
+    const next = addRegistrySource(effectiveRegistrySources(config.get().settings), { name, url })
+    config.set({ settings: { registries: next } })
+    return { ok: true, registries: next }
+  } catch (e) {
+    return { ok: false, message: e instanceof Error ? e.message : String(e), registries: effectiveRegistrySources(config.get().settings) }
+  }
+}
+function registriesRemove(id: string): RegistrySourceConfig[] {
+  const next = removeRegistrySource(effectiveRegistrySources(config.get().settings), id)
+  config.set({ settings: { registries: next } })
+  return next
+}
+function registriesToggle(id: string, enabled: boolean): RegistrySourceConfig[] {
+  const next = toggleRegistrySource(effectiveRegistrySources(config.get().settings), id, enabled)
+  config.set({ settings: { registries: next } })
+  return next
+}
 
 // F5 §4.13 — allowedSkills da missão (F2/F4): campo aditivo, ainda sem UI que o escreva;
 // null = sem restrição (universo), mesma semântica de ausência em resolveAllowedSkills.
@@ -208,7 +251,7 @@ function installedClisFor(scanned: SkillInfo[], id: string): SkillCli[] {
 }
 
 async function catalogSearch(query: string, cli?: SkillCli): Promise<{ items: CatalogSearchResult[]; stale: boolean }> {
-  const { index, stale } = await registry.index()
+  const { index, stale } = await multiRegistry.index()
   const q = query.trim().toLowerCase()
   const scanned = skillScanner.scan()
   const items = index.items
@@ -234,10 +277,10 @@ async function catalogSearch(query: string, cli?: SkillCli): Promise<{ items: Ca
 // painel sem reiniciar — o fluxo §5 "agente instala via MCP" exige isso mesmo sem passar
 // pelo chokepoint do ipcRouter.
 async function installFromRegistry(id: string, cli: SkillCli): Promise<{ path: string }> {
-  const { index } = await registry.index()
+  const { index } = await multiRegistry.index()
   const item = index.items.find((it) => it.id === id)
   if (!item) throw new Error(`item "${id}" não encontrado no catálogo`)
-  const files = await registry.fetchItemFiles(item)
+  const files = await multiRegistry.fetchItemFiles(item)
   const r = installCatalogItem({ item, files, cli, home: homedir() })
   catalogStore.pushInstall(item.id, cli)
   emitSkillsChanged()
@@ -543,10 +586,17 @@ app.whenReady().then(async () => {
       search: catalogSearch,
       install: catalogInstall,
       refresh: async () => {
-        try { const r = await registry.index(true); return { ok: true, stale: r.stale } }
+        try { const r = await multiRegistry.index(true); return { ok: true, stale: r.stale } }
         catch { return { ok: false, stale: true } }
       },
       uninstall: catalogUninstall,
+    },
+    // --- F8 (App schema+multi): fontes do catálogo (aba Fontes do MarketplacePanel) ---
+    registries: {
+      list: registriesList,
+      add: registriesAdd,
+      remove: registriesRemove,
+      toggle: registriesToggle,
     },
     skillsAugment: skillsAugmentImpl,
     emitSkillsChanged,

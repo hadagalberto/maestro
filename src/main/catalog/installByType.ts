@@ -28,6 +28,9 @@ export function installCatalogItem(input: InstallCatalogItemInput): InstallCatal
     case 'skill': return installSkillItem(input)
     case 'agent': return installAgentItem(input)
     case 'hook': return installHookItem(input)
+    // F8 — schema aceita 'mcp' (§ CatalogItemType em shared/skills.ts) mas o instalador
+    // (merge no config MCP do CLI, F-C do design doc) ainda não existe nesta fase.
+    case 'mcp': throw new Error(`item "${input.item.id}": instalação de tipo "mcp" ainda não é suportada por este app`)
   }
 }
 
@@ -45,16 +48,20 @@ export function uninstallCatalogItem(input: { type: CatalogItemType | undefined;
     case 'hook':
       uninstallHookItem(input.id, input.home)
       return
+    case 'mcp':
+      // sem instalador (ver installCatalogItem) → nada a desinstalar.
+      return
   }
 }
 
 // Presença "instalado" por tipo, por CLI — usado pelo catalog_search/Marketplace para o
 // badge INSTALADO. skill NÃO é resolvido aqui (o SkillScanner já cobre, via index.ts);
 // agent = arquivo <id>.md com marker do Maestro no agentsDir; hook = grupo com _maestroId
-// no settings.json. Só checa os CLIs declarados como compatíveis pelo item.
+// no settings.json. mcp ainda não tem instalador (ver installCatalogItem acima) — nunca
+// aparece como instalado. Só checa os CLIs declarados como compatíveis pelo item.
 export function installedClisForCatalogItem(item: CatalogItem, home: string): SkillCli[] {
   const type = catalogItemType(item)
-  if (type === 'skill') return [] // resolvido pelo scanner em index.ts
+  if (type === 'skill' || type === 'mcp') return [] // skill: scanner (index.ts); mcp: sem instalador ainda
   const out: SkillCli[] = []
   for (const cli of item.clis) {
     if (type === 'agent') {
