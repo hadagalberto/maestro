@@ -1121,6 +1121,52 @@ describe('registerQueenTools', () => {
       expect(body.path.endsWith('.mp4')).toBe(true)
     })
 
+    it('video_generate repassa o model explícito pro path do Replicate', async () => {
+      let calledUrl = ''
+      fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url: unknown) => {
+        const u = String(url)
+        if (u.includes('/predictions')) {
+          calledUrl = u
+          return { ok: true, json: async () => ({ status: 'succeeded', output: 'https://cdn.example/vid-model.mp4' }) } as Response
+        }
+        return { ok: true, arrayBuffer: async () => new TextEncoder().encode('fake-mp4-bytes').buffer } as Response
+      })
+      const d = deps({
+        currentProject: () => tmpRoot,
+        media: {
+          list: () => [{ id: 'videoReplicate', modality: 'video', label: 'Replicate', tool: 'video_generate', enabled: true, hasKey: true }],
+          isReady: () => true,
+          reveal: () => 'fake-key',
+          defaultFor: (m) => (m === 'video' ? 'videoReplicate' : null),
+        },
+      })
+      const handlers = registerQueenTools(new McpServer({ name: 't', version: '1' }), d)
+      const r = await handlers['video_generate']({ prompt: 'x', model: 'kling-v2.1' })
+      expect(r.isError).toBeFalsy()
+      expect(calledUrl).toBe('https://api.replicate.com/v1/models/kwaivgi/kling-v2.1/predictions')
+    })
+
+    it('audio_generate repassa o voice_id explícito pro path do ElevenLabs', async () => {
+      let calledUrl = ''
+      fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url: unknown) => {
+        calledUrl = String(url)
+        return { ok: true, arrayBuffer: async () => new TextEncoder().encode('fake-mp3-bytes').buffer } as Response
+      })
+      const d = deps({
+        currentProject: () => tmpRoot,
+        media: {
+          list: () => [{ id: 'audioElevenlabs', modality: 'audio', label: 'ElevenLabs', tool: 'audio_generate', enabled: true, hasKey: true }],
+          isReady: () => true,
+          reveal: () => 'fake-key',
+          defaultFor: (m) => (m === 'audio' ? 'audioElevenlabs' : null),
+        },
+      })
+      const handlers = registerQueenTools(new McpServer({ name: 't', version: '1' }), d)
+      const r = await handlers['audio_generate']({ text: 'olá', voice_id: 'CustomVoiceId123' })
+      expect(r.isError).toBeFalsy()
+      expect(calledUrl).toBe('https://api.elevenlabs.io/v1/text-to-speech/CustomVoiceId123')
+    })
+
     it('media_providers lista os providers (id/modality/tool/enabled/hasKey), sem a key', async () => {
       const list = [
         { id: 'imageGoogle', modality: 'image', label: 'Google', tool: 'image_generate', enabled: true, hasKey: true },

@@ -106,6 +106,21 @@ describe('media/providers', () => {
     expect(readFileSync(path).toString()).toBe('fake-mp4-2')
   }, 15_000)
 
+  it('generateVideo(videoReplicate) aceita model explícito e monta o path certo', async () => {
+    let calledUrl = ''
+    const fetchImpl: FetchImpl = (async (url: string) => {
+      const u = String(url)
+      if (u.includes('/predictions')) {
+        calledUrl = u
+        return jsonRes({ status: 'succeeded', output: 'https://cdn.example/vid3.mp4' })
+      }
+      return binRes('fake-mp4-3')
+    }) as FetchImpl
+    const dir = outDir()
+    await generateVideo({ provider: 'videoReplicate', prompt: 'x', apiKey: 'k', outDir: dir, model: 'kling-v2.1' }, fetchImpl)
+    expect(calledUrl).toBe('https://api.replicate.com/v1/models/kwaivgi/kling-v2.1/predictions')
+  })
+
   it('generateVideo(videoReplicate) status failed → rejeita', async () => {
     const fetchImpl: FetchImpl = (async () => jsonRes({ status: 'failed', error: 'modelo indisponível' })) as FetchImpl
     await expect(generateVideo({ provider: 'videoReplicate', prompt: 'x', apiKey: 'k', outDir: outDir() }, fetchImpl))
@@ -121,6 +136,17 @@ describe('media/providers', () => {
     const { path } = await generateAudio({ provider: 'audioElevenlabs', text: 'olá mundo', apiKey: 'k', outDir: dir }, fetchImpl)
     expect(readFileSync(path).toString()).toBe('fake-mp3')
     expect(path.endsWith('.mp3')).toBe(true)
+  })
+
+  it('generateAudio(audioElevenlabs) usa o voiceId explícito no path quando informado', async () => {
+    let calledUrl = ''
+    const fetchImpl: FetchImpl = (async (url: string) => {
+      calledUrl = String(url)
+      return binRes('fake-mp3-voz')
+    }) as FetchImpl
+    const dir = outDir()
+    await generateAudio({ provider: 'audioElevenlabs', text: 'x', apiKey: 'k', outDir: dir, voiceId: 'AbCdEf1234567890' }, fetchImpl)
+    expect(calledUrl).toBe('https://api.elevenlabs.io/v1/text-to-speech/AbCdEf1234567890')
   })
 
   it('generateAudio(audioElevenlabs) HTTP não-ok → rejeita', async () => {

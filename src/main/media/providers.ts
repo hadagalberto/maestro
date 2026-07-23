@@ -21,12 +21,14 @@ export interface GenerateVideoOpts {
   prompt: string
   apiKey: string
   outDir: string
+  model?: ReplicateVideoModel
 }
 export interface GenerateAudioOpts {
   provider: 'audioElevenlabs'
   text: string
   apiKey: string
   outDir: string
+  voiceId?: string
 }
 
 async function saveArtifact(outDir: string, ext: string, data: Buffer): Promise<string> {
@@ -99,11 +101,12 @@ interface ReplicatePrediction {
 // Allowlist de modelos oficiais Replicate para video_generate — o enum na tool (queen/tools.ts)
 // é a allowlist real; isso aqui só resolve o id pro path do modelo. seedance-1-lite é o default
 // (mais barato/rápido, bom para smoke test).
-const REPLICATE_VIDEO_MODELS = {
+export const REPLICATE_VIDEO_MODELS = {
   'seedance-1-lite': 'bytedance/seedance-1-lite',
   'kling-v2.1': 'kwaivgi/kling-v2.1',
   'wan-2.2-t2v-fast': 'wan-video/wan-2.2-t2v-fast',
 } as const
+export type ReplicateVideoModel = keyof typeof REPLICATE_VIDEO_MODELS
 
 // Replicate roda async: `Prefer: wait` pede ao servidor pra aguardar até ~60s e devolver já
 // resolvido; se ainda estiver `starting`/`processing`, faz poll no urls.get. Kling/Seedance
@@ -138,7 +141,7 @@ async function resolveReplicateOutput(
 }
 
 export async function generateVideo(opts: GenerateVideoOpts, fetchImpl: FetchImpl = fetch): Promise<{ path: string }> {
-  const model = REPLICATE_VIDEO_MODELS['seedance-1-lite']
+  const model = REPLICATE_VIDEO_MODELS[opts.model ?? 'seedance-1-lite']
   const res = await fetchImpl(`https://api.replicate.com/v1/models/${model}/predictions`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${opts.apiKey}`, prefer: 'wait' },
@@ -157,9 +160,14 @@ export async function generateVideo(opts: GenerateVideoOpts, fetchImpl: FetchImp
   return { path: await saveArtifact(opts.outDir, 'mp4', buf) }
 }
 
+// Voz default (Rachel). voiceId, quando informado, já chega validado por regex na tool
+// (queen/tools.ts) — é interpolado direto no path da URL, então nunca aceitar aqui sem
+// essa validação upstream.
+const DEFAULT_ELEVENLABS_VOICE_ID = '21m00Tcm4TlvDq8ikWAM'
+
 export async function generateAudio(opts: GenerateAudioOpts, fetchImpl: FetchImpl = fetch): Promise<{ path: string }> {
-  // Voz default (Rachel) — sem picker de voice_id nesta fase (aditivo futuro).
-  const res = await fetchImpl('https://api.elevenlabs.io/v1/text-to-speech/21m00Tcm4TlvDq8ikWAM', {
+  const voiceId = opts.voiceId ?? DEFAULT_ELEVENLABS_VOICE_ID
+  const res = await fetchImpl(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'xi-api-key': opts.apiKey },
     body: JSON.stringify({ text: opts.text, model_id: 'eleven_multilingual_v2' }),

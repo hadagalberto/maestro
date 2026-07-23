@@ -657,6 +657,9 @@ export function registerQueenTools(mcp: McpServer, deps: QueenToolDeps, caller: 
     inputSchema: {
       prompt: z.string().min(1),
       provider: z.enum(['videoReplicate']).optional(),
+      // Allowlist explícita de modelos oficiais Replicate — nenhum agente invoca modelo
+      // arbitrário/caro por fora dela. seedance-1-lite (default) fica em providers.ts.
+      model: z.enum(['seedance-1-lite', 'kling-v2.1', 'wan-2.2-t2v-fast']).optional(),
     },
   }, async (a) => {
     const root = proj(); if (!root) return noProj()
@@ -665,7 +668,13 @@ export function registerQueenTools(mcp: McpServer, deps: QueenToolDeps, caller: 
     const apiKey = deps.media.reveal(resolved.id)
     if (!apiKey) return err(`sem key configurada para ${resolved.id}`)
     try {
-      const r = await generateVideo({ provider: 'videoReplicate', prompt: a.prompt as string, apiKey, outDir: mediaOutDir(root) })
+      const r = await generateVideo({
+        provider: 'videoReplicate',
+        prompt: a.prompt as string,
+        apiKey,
+        outDir: mediaOutDir(root),
+        model: a.model as 'seedance-1-lite' | 'kling-v2.1' | 'wan-2.2-t2v-fast' | undefined,
+      })
       return json(r)
     } catch (e) {
       return err(e instanceof Error ? e.message : String(e))
@@ -678,6 +687,9 @@ export function registerQueenTools(mcp: McpServer, deps: QueenToolDeps, caller: 
     inputSchema: {
       text: z.string().min(1),
       provider: z.enum(['audioElevenlabs']).optional(),
+      // voice_id é interpolado no path da URL do ElevenLabs (providers.ts) — regex obrigatória
+      // aqui, senão input de agente sem validação vira injeção de path.
+      voice_id: z.string().regex(/^[A-Za-z0-9]{10,40}$/).optional(),
     },
   }, async (a) => {
     const root = proj(); if (!root) return noProj()
@@ -686,7 +698,13 @@ export function registerQueenTools(mcp: McpServer, deps: QueenToolDeps, caller: 
     const apiKey = deps.media.reveal(resolved.id)
     if (!apiKey) return err(`sem key configurada para ${resolved.id}`)
     try {
-      const r = await generateAudio({ provider: 'audioElevenlabs', text: a.text as string, apiKey, outDir: mediaOutDir(root) })
+      const r = await generateAudio({
+        provider: 'audioElevenlabs',
+        text: a.text as string,
+        apiKey,
+        outDir: mediaOutDir(root),
+        voiceId: a.voice_id as string | undefined,
+      })
       return json(r)
     } catch (e) {
       return err(e instanceof Error ? e.message : String(e))
