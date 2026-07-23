@@ -317,6 +317,23 @@ export const mediaProviderIdArgs = z.object({ id: mediaProviderIdSchema })
 export const mediaSetEnabledArgs = z.object({ id: mediaProviderIdSchema, enabled: z.boolean() })
 export const mediaSetKeyArgs = z.object({ id: mediaProviderIdSchema, key: z.string().min(1) })
 
+// HISTÓRICO — filtros de history:tokenUsage/history:activity (ver @shared/history).
+export const historyTokenUsageArgs = z.object({
+  missionId: z.string().optional(),
+  agentName: z.string().optional(),
+  model: z.string().optional(),
+  sinceMs: z.number().int().nonnegative().optional(),
+  limit: z.number().int().positive().max(2000).optional(),
+})
+export const activityCategorySchema = z.enum(['agent', 'handoff', 'mission', 'pane', 'system'])
+export const activityLevelSchema = z.enum(['info', 'warn', 'error'])
+export const historyActivityArgs = z.object({
+  category: activityCategorySchema.optional(),
+  level: activityLevelSchema.optional(),
+  missionId: z.string().optional(),
+  limit: z.number().int().positive().max(2000).optional(),
+})
+
 export const schemaByChannel = {
   'pty:create': ptyCreate,
   'pty:write': ptyWrite,
@@ -380,4 +397,6 @@ export const schemaByChannel = {
   'media:setEnabled': mediaSetEnabledArgs,
   'media:setKey': mediaSetKeyArgs,
   'media:clearKey': mediaProviderIdArgs,
+  'history:tokenUsage': historyTokenUsageArgs,
+  'history:activity': historyActivityArgs,
 } as const

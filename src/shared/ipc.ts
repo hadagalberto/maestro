@@ -12,6 +12,7 @@ import type { Recipe, RecipeInput, CronJob, CronAction, CronRun } from './recipe
 import type { InventoryKind, InventoryItem } from './inventory'
 import type { CliDetection, RemoteProviderView, RemoteProviderInput } from './providers'
 import type { MediaProviderId, MediaProviderView } from './media'
+import type { TokenUsageFilter, TokenUsageQueryResult, ActivityFilter, ActivityRow } from './history'
 
 export interface ProjectState {
   currentProject: string | null
@@ -126,6 +127,11 @@ export interface IpcRequest {
   'media:setEnabled':     { args: { id: MediaProviderId; enabled: boolean }; result: MediaProviderView[] }
   'media:setKey':         { args: { id: MediaProviderId; key: string }; result: MediaProviderView[] }
   'media:clearKey':       { args: { id: MediaProviderId }; result: MediaProviderView[] }
+  // HISTÓRICO — persistência de custo/tokens (JSONL, ver main/history/jsonlStore.ts) + log de
+  // atividade. tokenUsage devolve `rows` (MRU, respeitando filter.limit) + `summary`
+  // (agregado por missão/agente/modelo/dia sobre o conjunto filtrado INTEIRO, sem `limit`).
+  'history:tokenUsage': { args: TokenUsageFilter; result: TokenUsageQueryResult }
+  'history:activity':   { args: ActivityFilter; result: ActivityRow[] }
 }
 export type IpcChannel = keyof IpcRequest
 
@@ -163,6 +169,7 @@ export type { CliId, CliDetection, RemoteProviderConfig, RemoteProviderView, Rem
 export { KNOWN_CLIS, CLI_MODELS } from './providers'
 export type { MediaModality, MediaProviderId, MediaProviderMeta, MediaProviderConfig, MediaProviderView } from './media'
 export { MEDIA_PROVIDER_IDS, MEDIA_PROVIDER_META } from './media'
+export type { TokenUsageRow, TokenUsageFilter, TokenUsageByBucket, TokenUsageSummary, TokenUsageQueryResult, ActivityRow, ActivityFilter, ActivityCategory, ActivityLevel } from './history'
 
 // `pins:changed` / `missions:changed` / `handoffs:changed` / `skills:changed` /
 // `memory:changed` are raw push channels (main -> renderer, no payload) subscribed via
@@ -172,3 +179,6 @@ export { MEDIA_PROVIDER_IDS, MEDIA_PROVIDER_META } from './media'
 // — subscrito via preload.onTelemetryChanged, análogo a onDiscussionEvent (também com payload).
 // `recipes:changed` / `cron:changed` (F8) seguem o padrão raw-push de `pins:changed`
 // (onRecipesChanged / onCronChanged no preload).
+// `history:changed` (HISTÓRICO) segue o MESMO padrão raw-push de `pins:changed` (sem payload)
+// — disparado a cada gravação em TokenUsageStore/ActivityLog; subscrito via
+// preload.onHistoryChanged.
