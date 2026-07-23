@@ -519,14 +519,14 @@ export function registerQueenTools(mcp: McpServer, deps: QueenToolDeps, caller: 
   // --- F5 §4.11 skills / catálogo (marketplace OSS) ---
 
   reg('catalog_search', {
-    title: 'Search skill catalog',
-    description: 'Busca skills no maestro-registry (marketplace OSS)',
+    title: 'Search catalog',
+    description: 'Busca skills/agentes/hooks no maestro-registry (marketplace OSS)',
     inputSchema: { query: z.string(), cli: skillCliSchema.optional() },
   }, async (a) => json(await deps.catalog.search(a.query as string, a.cli as SkillCli | undefined)))
 
   reg('catalog_install', {
-    title: 'Install skill from catalog',
-    description: 'Instala uma skill do maestro-registry no CLI alvo',
+    title: 'Install item from catalog',
+    description: 'Instala uma skill/agente/hook do maestro-registry no CLI alvo',
     inputSchema: { id: z.string(), cli: skillCliSchema.optional() },
   }, async (a) => {
     if (!trusted()) return trustErr() // mesmo gate de spawn_terminal (tools.ts:36-37)

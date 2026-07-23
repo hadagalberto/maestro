@@ -1,7 +1,7 @@
 import { app, BrowserWindow, Menu, session, Notification, net } from 'electron'
-import { join, dirname } from 'node:path'
+import { join, dirname, sep } from 'node:path'
 import { homedir } from 'node:os'
-import { writeFileSync, rmSync } from 'node:fs'
+import { writeFileSync, rmSync, readFileSync } from 'node:fs'
 import { ConfigStore } from './configStore'
 import { ScrollbackStore } from './scrollbackStore'
 import { PtyHostBridge } from './ptyHostBridge'
@@ -34,13 +34,15 @@ import { randomUUID } from 'node:crypto'
 import { projectPathFromArgs, userArgs } from './cliArgs'
 import { applyMcp } from './mcp/inject'
 import { SkillScanner } from './skills/scanner'
-import { installSkill, uninstallSkill } from './skills/installer'
+import { uninstallSkill } from './skills/installer'
 import { ensureEnforcerFiles, resolveAllowedSkills, skillsAugment as computeSkillsAugment } from './skills/enforcer'
 import { seedRoleSkills, ensureRoleSkill } from './skills/roleSeeder'
-import { adapterFor, cliFromCommand } from './skills/cliAdapters'
+import { cliFromCommand } from './skills/cliAdapters'
 import { RegistryClient, DEFAULT_REGISTRY_URL } from './catalog/registryClient'
 import { CatalogStore } from './catalog/catalogStore'
-import type { SkillCli, SkillInfo, CatalogSearchResult } from '@shared/skills'
+import { installCatalogItem } from './catalog/installByType'
+import type { SkillCli, SkillInfo, CatalogSearchResult, CatalogIndex } from '@shared/skills'
+import { catalogIndexSchema } from '@shared/schemas'
 import { TelemetryService } from './telemetry/telemetryService'
 import { RecipesStore } from './recipes/recipesStore'
 import { CronStore } from './cron/cronStore'
@@ -115,6 +117,30 @@ async function fetchViaNet(url: string): Promise<Response> {
     return res
   } finally { clearTimeout(timer) }
 }
+// core (marketplace unificado) — index bundled em resources/registry (empacotado via
+// electron-builder.yml extraResources, FORA do asar). Dev: resolve relativo à raiz do
+// projeto (app.getAppPath() aponta pra lá antes do build); empacotado: process.resourcesPath.
+function registryResourcesDir(): string {
+  return app.isPackaged ? join(process.resourcesPath, 'registry') : join(app.getAppPath(), 'resources', 'registry')
+}
+function loadBundledRegistryIndex(): CatalogIndex | null {
+  try {
+    const raw = readFileSync(join(registryResourcesDir(), 'index.json'), 'utf8')
+    const parsed = catalogIndexSchema.safeParse(JSON.parse(raw))
+    return parsed.success ? parsed.data : null
+  } catch {
+    return null
+  }
+}
+// defesa em profundidade: `rel` é montado a partir de item.dir (não sanitizado como os
+// nomes de arquivo em `files[]`) — garante que a leitura nunca escapa de registryResourcesDir.
+function readBundledRegistryFile(rel: string): Buffer | null {
+  const root = registryResourcesDir()
+  const abs = join(root, rel)
+  const normalizedRoot = root.endsWith(sep) ? root : root + sep
+  if (abs !== root && !abs.startsWith(normalizedRoot)) return null
+  try { return readFileSync(abs) } catch { return null }
+}
 const registry = new RegistryClient(
   // '' (limpar no painel) volta ao default — || em vez de ?? por design (P1).
   () => config.get().settings.registryUrl || DEFAULT_REGISTRY_URL,
@@ -123,6 +149,8 @@ const registry = new RegistryClient(
     fetchBin: async (url) => Buffer.from(await (await fetchViaNet(url)).arrayBuffer()),
     now: () => Date.now(),
     cache: catalogStore,
+    loadBundled: loadBundledRegistryIndex,
+    readBundledFile: readBundledRegistryFile,
   },
 )
 
@@ -175,10 +203,9 @@ async function catalogSearch(query: string, cli?: SkillCli): Promise<{ items: Ca
 async function installFromRegistry(id: string, cli: SkillCli): Promise<{ path: string }> {
   const { index } = await registry.index()
   const item = index.items.find((it) => it.id === id)
-  if (!item) throw new Error(`skill "${id}" não encontrada no catálogo`)
+  if (!item) throw new Error(`item "${id}" não encontrado no catálogo`)
   const files = await registry.fetchItemFiles(item)
-  const targetDir = adapterFor(cli).installDir(homedir())
-  const r = installSkill({ id: item.id, files, targetDir })
+  const r = installCatalogItem({ item, files, cli, home: homedir() })
   catalogStore.pushInstall(item.id, cli)
   emitSkillsChanged()
   return r
