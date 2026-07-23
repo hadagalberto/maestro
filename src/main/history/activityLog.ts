@@ -1,0 +1,42 @@
+// HISTÓRICO §4.2 — log de atividade (timeline de eventos do ciclo de vida). Ver
+// jsonlStore.ts para a decisão de formato/persistência. Emissão nos pontos que já existem:
+// agent_invoke, handoff_submit, mission_set_status/gate, mission:create/archive, exit de pane
+// (ver ipcRouter.ts, queen/tools.ts e index.ts).
+import { randomUUID } from 'node:crypto'
+import { JsonlStore } from './jsonlStore'
+import type { ActivityRow, ActivityFilter, ActivityCategory, ActivityLevel } from '@shared/history'
+
+export const ACTIVITY_LOG_CAP = 20_000
+
+export interface ActivityInput {
+  category: ActivityCategory
+  level: ActivityLevel
+  missionId?: string | null
+  paneId?: string
+  message: string
+  metadata?: Record<string, unknown>
+}
+
+export class ActivityLog {
+  private jsonl: JsonlStore<ActivityRow>
+
+  constructor(file: string, private now: () => number = () => Date.now(), cap = ACTIVITY_LOG_CAP) {
+    this.jsonl = new JsonlStore<ActivityRow>(file, cap)
+  }
+
+  append(input: ActivityInput): ActivityRow {
+    const row: ActivityRow = { id: randomUUID(), ts: this.now(), ...input }
+    this.jsonl.append(row)
+    return row
+  }
+
+  /** MRU (mais recentes primeiro), limit default 200. */
+  list(f: ActivityFilter = {}): ActivityRow[] {
+    let arr = [...this.jsonl.all()]
+    if (f.category != null) arr = arr.filter((r) => r.category === f.category)
+    if (f.level != null) arr = arr.filter((r) => r.level === f.level)
+    if (f.missionId != null) arr = arr.filter((r) => r.missionId === f.missionId)
+    const limit = f.limit ?? 200
+    return arr.slice().reverse().slice(0, limit)
+  }
+}
