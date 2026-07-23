@@ -122,6 +122,171 @@
       "dir": "hooks/test-reminder",
       "files": ["hook.json"],
       "type": "hook"
+    },
+    {
+      "id": "mst-a11y-check",
+      "name": "A11y Check",
+      "description": "Revisa acessibilidade básica de uma tela/componente — foco, labels, contraste, navegação por teclado — e lista correções concretas.",
+      "version": "1.0.0",
+      "tags": ["a11y", "quality", "frontend"],
+      "clis": ["claude", "codex", "gemini"],
+      "dir": "skills/mst-a11y-check",
+      "files": ["SKILL.md"],
+      "type": "skill"
+    },
+    {
+      "id": "mst-api-contract",
+      "name": "API Contract Check",
+      "description": "Verifica consistência entre o contrato de uma API (rota, payload, schema) e quem a consome — frontend, outro serviço, testes.",
+      "version": "1.0.0",
+      "tags": ["api", "backend", "quality"],
+      "clis": ["claude", "codex", "gemini"],
+      "dir": "skills/mst-api-contract",
+      "files": ["SKILL.md"],
+      "type": "skill"
+    },
+    {
+      "id": "mst-landing-premium",
+      "name": "Landing Premium",
+      "description": "Checklist de heurísticas para landing pages de alta conversão — hierarquia, prova social, CTA, performance — antes de considerar a página pronta.",
+      "version": "1.0.0",
+      "tags": ["landing", "marketing", "frontend"],
+      "clis": ["claude", "codex", "gemini"],
+      "dir": "skills/mst-landing-premium",
+      "files": ["SKILL.md"],
+      "type": "skill"
+    },
+    {
+      "id": "mst-visual-qa-checklist",
+      "name": "Visual QA Checklist",
+      "description": "Checklist de QA visual para uma mudança de UI — estados, larguras, dados extremos — complementar à validação funcional.",
+      "version": "1.0.0",
+      "tags": ["qa", "visual", "frontend"],
+      "clis": ["claude", "codex", "gemini"],
+      "dir": "skills/mst-visual-qa-checklist",
+      "files": ["SKILL.md"],
+      "type": "skill"
+    },
+    {
+      "id": "mst-asset-brief",
+      "name": "Asset Brief",
+      "description": "Transforma um pedido vago de asset visual (imagem, ícone, ilustração) num briefing concreto — uso, formato, estilo e critério de aprovação.",
+      "version": "1.0.0",
+      "tags": ["assets", "design", "writing"],
+      "clis": ["claude", "codex", "gemini"],
+      "dir": "skills/mst-asset-brief",
+      "files": ["SKILL.md"],
+      "type": "skill"
+    },
+    {
+      "id": "mst-backend",
+      "name": "Backend",
+      "description": "Implementa e ajusta backend/API (rotas, regras de negócio, acesso a dados) seguindo os padrões já existentes no projeto.",
+      "version": "1.0.0",
+      "tags": ["backend", "api"],
+      "clis": ["claude"],
+      "dir": "agents/mst-backend",
+      "files": ["agent.md"],
+      "type": "agent"
+    },
+    {
+      "id": "mst-auth-billing",
+      "name": "Auth & Billing",
+      "description": "Implementa e revisa fluxos de autenticação, autorização e cobrança (billing) — sessões, permissões, planos, webhooks de pagamento.",
+      "version": "1.0.0",
+      "tags": ["auth", "billing", "backend"],
+      "clis": ["claude"],
+      "dir": "agents/mst-auth-billing",
+      "files": ["agent.md"],
+      "type": "agent"
+    },
+    {
+      "id": "mst-design-scout",
+      "name": "Design Scout",
+      "description": "Investiga o DNA visual do projeto (cores, tipografia, espaçamento, componentes) e devolve um resumo para orientar novo trabalho de UI — nunca edita nada.",
+      "version": "1.0.0",
+      "tags": ["design", "research", "investigation"],
+      "clis": ["claude"],
+      "dir": "agents/mst-design-scout",
+      "files": ["agent.md"],
+      "type": "agent"
+    },
+    {
+      "id": "mst-copywriter",
+      "name": "Copywriter",
+      "description": "Escreve e revisa copy de produto/UX (textos de interface, e-mails, landing pages) — clareza e tom antes de qualquer floreio.",
+      "version": "1.0.0",
+      "tags": ["copywriting", "writing", "ux"],
+      "clis": ["claude"],
+      "dir": "agents/mst-copywriter",
+      "files": ["agent.md"],
+      "type": "agent"
+    },
+    {
+      "id": "mst-security-auditor",
+      "name": "Security Auditor",
+      "description": "Audita código/config em busca de riscos de segurança concretos (injeção, segredos expostos, autorização ausente, dependências vulneráveis) — sem aplicar mudanças.",
+      "version": "1.0.0",
+      "tags": ["security", "review", "quality"],
+      "clis": ["claude"],
+      "dir": "agents/mst-security-auditor",
+      "files": ["agent.md"],
+      "type": "agent"
+    },
+    {
+      "id": "mst-qa-visual",
+      "name": "QA Visual",
+      "description": "Valida o resultado visual de uma mudança de UI — layout, estados, responsividade — comparando contra o esperado, além do funcional.",
+      "version": "1.0.0",
+      "tags": ["qa", "visual", "testing"],
+      "clis": ["claude"],
+      "dir": "agents/mst-qa-visual",
+      "files": ["agent.md"],
+      "type": "agent"
+    },
+    {
+      "id": "mst-landing-builder",
+      "name": "Landing Builder",
+      "description": "Implementa páginas de marketing/landing de alto acabamento (hero, prova social, CTA, seções de conversão) seguindo o DNA visual do projeto.",
+      "version": "1.0.0",
+      "tags": ["landing", "frontend", "marketing"],
+      "clis": ["claude"],
+      "dir": "agents/mst-landing-builder",
+      "files": ["agent.md"],
+      "type": "agent"
+    },
+    {
+      "id": "mst-asset-director",
+      "name": "Asset Director",
+      "description": "Planeja e especifica assets visuais (imagens, ícones, ilustrações) para um pedido — briefing, formato e critério de aprovação — antes de qualquer geração.",
+      "version": "1.0.0",
+      "tags": ["assets", "design"],
+      "clis": ["claude"],
+      "dir": "agents/mst-asset-director",
+      "files": ["agent.md"],
+      "type": "agent"
+    },
+    {
+      "id": "mst-secret-scan-reminder",
+      "name": "Secret Scan Reminder",
+      "description": "Lembra de checar segredo/credencial em texto plano depois de Edit/Write (hook PostToolUse) — só imprime um aviso, não bloqueia.",
+      "version": "1.0.0",
+      "tags": ["hook", "security"],
+      "clis": ["claude"],
+      "dir": "hooks/mst-secret-scan-reminder",
+      "files": ["hook.json"],
+      "type": "hook"
+    },
+    {
+      "id": "mst-handoff-reminder",
+      "name": "Handoff Reminder",
+      "description": "Lembra de deixar um resumo/handoff claro ao final da sessão (hook Stop) — só imprime um aviso, não bloqueia.",
+      "version": "1.0.0",
+      "tags": ["hook", "handoff"],
+      "clis": ["claude"],
+      "dir": "hooks/mst-handoff-reminder",
+      "files": ["hook.json"],
+      "type": "hook"
     }
   ]
 }

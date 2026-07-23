@@ -1,0 +1,6 @@
+{
+  "event": "Stop",
+  "hooks": [
+    { "type": "command", "command": "echo \"[maestro] lembrete: deixe um resumo claro do que foi feito/o que falta antes de encerrar\"", "timeout": 5 }
+  ]
+}

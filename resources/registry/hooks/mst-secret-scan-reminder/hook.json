@@ -1,0 +1,7 @@
+{
+  "event": "PostToolUse",
+  "matcher": "Edit|Write",
+  "hooks": [
+    { "type": "command", "command": "echo \"[maestro] lembrete: confira se a mudanca nao introduziu segredo/credencial em texto plano\"", "timeout": 5 }
+  ]
+}
