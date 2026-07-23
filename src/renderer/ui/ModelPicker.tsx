@@ -39,13 +39,13 @@ export function ModelPicker({ command, value, onChange }: { command: string; val
 
   return (
     <div className="flex flex-col gap-1">
-      {/* SEM aria-label/title/<label> de propósito: getByLabelText('model') do form
-          (AgentCatalog) precisa casar só com o input de texto livre abaixo — o algoritmo de
-          accessible name (aria-label, title, <label>) faz match por substring em qualquer
-          um desses, então este <select> fica sem nome acessível; selecionável via
-          data-testid nos testes. */}
+      {/* aria-label="sugestões" (não "model"): getByLabelText('model') do form (AgentCatalog)
+          precisa casar só com o input de texto livre abaixo — o algoritmo de accessible name
+          (aria-label, title, <label>) faz match por substring, então a string aqui não pode
+          conter "model". Selecionável também via data-testid nos testes. */}
       <select
         data-testid="model-picker-select"
+        aria-label="sugestões"
         value={selectValue}
         onChange={(e) => { if (e.target.value !== '__custom__') onChange(e.target.value) }}
         className="rounded bg-zinc-800 px-1 py-0.5 text-xs"
