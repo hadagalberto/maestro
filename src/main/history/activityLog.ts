@@ -1,7 +1,8 @@
 // HISTÓRICO §4.2 — log de atividade (timeline de eventos do ciclo de vida). Ver
 // jsonlStore.ts para a decisão de formato/persistência. Emissão nos pontos que já existem:
-// agent_invoke, handoff_submit, mission_set_status/gate, mission:create/archive, exit de pane
-// (ver ipcRouter.ts, queen/tools.ts e index.ts).
+// agent_invoke, handoff_submit, mission_create (tools.ts, MCP) e mission:create (ipcRouter.ts, UI),
+// mission_set_status (tools.ts, MCP) e mission:setStatus/mission:gate (ipcRouter.ts, UI/humano),
+// mission:archive, exit de pane (ver ipcRouter.ts, queen/tools.ts e index.ts).
 import { randomUUID } from 'node:crypto'
 import { JsonlStore } from './jsonlStore'
 import type { ActivityRow, ActivityFilter, ActivityCategory, ActivityLevel } from '@shared/history'

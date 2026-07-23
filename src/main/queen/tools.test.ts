@@ -284,6 +284,17 @@ describe('registerQueenTools', () => {
     expect(d.onMissionsChanged).toHaveBeenCalled()
   })
 
+  it('mission_create ok → history.logActivity registra criação por agente', async () => {
+    const mcp = new McpServer({ name: 't', version: '1' })
+    const d = deps({ currentProject: () => '/proj' })
+    const handlers = registerQueenTools(mcp, d)
+    const r = await handlers['mission_create']({ name: 'Fix Auth' })
+    expect(r.isError).toBeFalsy()
+    expect(d.history.logActivity).toHaveBeenCalledWith(
+      expect.objectContaining({ category: 'mission', level: 'info', message: expect.stringContaining('"Fix Auth" criada por agente') }),
+    )
+  })
+
   it('mission_set_status recusa archived', async () => {
     const mcp = new McpServer({ name: 't', version: '1' })
     const d = deps({ currentProject: () => '/proj' })

@@ -654,6 +654,48 @@ describe('ipcRouter HISTÓRICO — pty:kill grava tokenUsage / mission:create-ar
     expect(deps.history.logActivity).toHaveBeenCalledWith(expect.objectContaining({ category: 'mission', missionId: m.id, message: expect.stringContaining('"Auth" arquivada') }))
   })
 
+  it('mission:setStatus ok → history.logActivity registra transição (gate → warn)', async () => {
+    const { deps, missions } = makeDeps()
+    const m = missions.create(ROOT, { name: 'Auth', mode: 'free', intake: '' })
+    registerIpc(deps)
+    await invoke('mission:setStatus', { id: m.id, status: 'gate' })
+    expect(deps.history.logActivity).toHaveBeenCalledWith(
+      expect.objectContaining({ category: 'mission', level: 'warn', missionId: m.id, message: expect.stringContaining('"Auth" → gate') }),
+    )
+  })
+
+  it('mission:setStatus ok → history.logActivity registra transição (running → info)', async () => {
+    const { deps, missions } = makeDeps()
+    const m = missions.create(ROOT, { name: 'Auth', mode: 'free', intake: '' })
+    registerIpc(deps)
+    await invoke('mission:setStatus', { id: m.id, status: 'running' })
+    expect(deps.history.logActivity).toHaveBeenCalledWith(
+      expect.objectContaining({ category: 'mission', level: 'info', missionId: m.id, message: expect.stringContaining('"Auth" → running') }),
+    )
+  })
+
+  it('mission:gate aprovado → history.logActivity registra info', async () => {
+    const { deps, missions } = makeDeps()
+    const m = missions.create(ROOT, { name: 'Auth', mode: 'free', intake: '' })
+    missions.setStatus(ROOT, m.id, 'gate')
+    registerIpc(deps)
+    await invoke('mission:gate', { id: m.id, approve: true })
+    expect(deps.history.logActivity).toHaveBeenCalledWith(
+      expect.objectContaining({ category: 'mission', level: 'info', missionId: m.id, message: expect.stringContaining('"Auth" gate aprovado') }),
+    )
+  })
+
+  it('mission:gate rejeitado com nota → history.logActivity registra warn com a nota', async () => {
+    const { deps, missions } = makeDeps()
+    const m = missions.create(ROOT, { name: 'Auth', mode: 'free', intake: '' })
+    missions.setStatus(ROOT, m.id, 'gate')
+    registerIpc(deps)
+    await invoke('mission:gate', { id: m.id, approve: false, note: 'faltou teste' })
+    expect(deps.history.logActivity).toHaveBeenCalledWith(
+      expect.objectContaining({ category: 'mission', level: 'warn', missionId: m.id, message: expect.stringContaining('"Auth" gate rejeitado: faltou teste') }),
+    )
+  })
+
   it('history:tokenUsage / history:activity delegam ao dep com os filtros recebidos', async () => {
     const { deps } = makeDeps()
     registerIpc(deps)

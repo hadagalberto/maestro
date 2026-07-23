@@ -288,8 +288,14 @@ export function registerIpc(deps: RouterDeps): void {
   handle('mission:setStatus', (a) => {
     const r = root()
     if (!r) return []
-    deps.missions.setStatus(r, a.id, a.status)
+    const m = deps.missions.setStatus(r, a.id, a.status)
     deps.emitMissionsChanged()
+    if (m) {
+      deps.history.logActivity({
+        category: 'mission', level: a.status === 'gate' ? 'warn' : 'info', missionId: m.id,
+        message: `missão "${m.name}" → ${a.status}`,
+      })
+    }
     return asViews(r)
   })
 
@@ -332,10 +338,12 @@ export function registerIpc(deps: RouterDeps): void {
     if (a.approve) {
       deps.missions.setStatus(r, a.id, 'running')
       if (orchId) deps.wake.wake(orchId, '[maestro] gate aprovado — prossiga.')
+      deps.history.logActivity({ category: 'mission', level: 'info', missionId: a.id, message: `missão "${m.name}" gate aprovado` })
     } else {
       // mantém 'gate'; o maestro ajusta e propõe novo gate
       const note = (a.note ?? '').trim()
       if (orchId) deps.wake.wake(orchId, `[maestro] gate rejeitado${note ? `: ${note}` : ''} — ajuste e proponha novo gate.`)
+      deps.history.logActivity({ category: 'mission', level: 'warn', missionId: a.id, message: `missão "${m.name}" gate rejeitado${note ? `: ${note}` : ''}` })
     }
     deps.emitMissionsChanged()
   })

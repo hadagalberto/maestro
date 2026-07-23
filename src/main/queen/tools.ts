@@ -309,6 +309,10 @@ export function registerQueenTools(mcp: McpServer, deps: QueenToolDeps, caller: 
         worktreePath,
       })
       deps.onMissionsChanged()
+      deps.history.logActivity({
+        category: 'mission', level: 'info', missionId: mission.id,
+        message: `missão "${mission.name}" criada por agente${worktreePath ? ' (worktree)' : ''}`,
+      })
       return json({ id: mission.id, worktreePath: mission.worktreePath })
     } catch (e) {
       return err(e instanceof Error ? e.message : String(e))
