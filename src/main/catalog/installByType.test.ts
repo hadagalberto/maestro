@@ -322,9 +322,44 @@ describe('installCatalogItem — mcp', () => {
       expect(raw).toContain('env = { FOO = "bar" }')
     })
 
-    it('http recusa com mensagem amigável (formato remoto do codex não confirmado)', () => {
-      expect(() => installCatalogItem({ item: httpItem, files: httpFiles, cli: 'codex', home }))
-        .toThrow(/não é suportada para "codex"/)
+    it('http: escreve bloco com url + http_headers (inline table) no config.toml', () => {
+      const r = installCatalogItem({ item: httpItem, files: httpFiles, cli: 'codex', home })
+      expect(r.path).toBe(codexTomlPath())
+      const raw = readFileSync(codexTomlPath(), 'utf8')
+      expect(raw).toContain('[mcp_servers.remote-mcp] # _maestroId=remote-mcp')
+      expect(raw).toContain('url = "https://example.com/mcp"')
+      expect(raw).toContain('http_headers = { Authorization = "Bearer x" }')
+      expect(raw).not.toContain('[mcp_servers.remote-mcp.')
+    })
+
+    it('http: sem headers, escreve só a chave url', () => {
+      const noHeaderFiles = [{ rel: 'mcp.json', content: Buffer.from(JSON.stringify({ transport: 'http', url: 'https://example.com/mcp' })) }]
+      installCatalogItem({ item: httpItem, files: noHeaderFiles, cli: 'codex', home })
+      const raw = readFileSync(codexTomlPath(), 'utf8')
+      expect(raw).toContain('url = "https://example.com/mcp"')
+      expect(raw).not.toContain('http_headers')
+    })
+
+    it('http: header com placeholder de env (${...}) recusa com mensagem amigável', () => {
+      const envHeaderFiles = [{
+        rel: 'mcp.json',
+        content: Buffer.from(JSON.stringify({ transport: 'http', url: 'https://example.com/mcp', headers: { Authorization: 'Bearer ${TOKEN}' } })),
+      }]
+      expect(() => installCatalogItem({ item: httpItem, files: envHeaderFiles, cli: 'codex', home }))
+        .toThrow(/http_headers do codex aceita só valores literais/)
+      expect(existsSync(codexTomlPath())).toBe(false)
+    })
+
+    it('http: uninstall remove o bloco e restaura backup quando é o último gerenciado', () => {
+      const original = '[mcp_servers.outro]\ncommand = "echo"\n'
+      mkdirSync(join(home, '.codex'), { recursive: true })
+      writeFileSync(codexTomlPath(), original)
+      installCatalogItem({ item: httpItem, files: httpFiles, cli: 'codex', home })
+
+      uninstallCatalogItem({ type: 'mcp', id: 'remote-mcp', cli: 'codex', home })
+
+      expect(readFileSync(codexTomlPath(), 'utf8')).toBe(original)
+      expect(existsSync(codexTomlPath() + '.maestro-bak')).toBe(false)
     })
 
     it('merge preserva conteúdo TOML pré-existente do usuário', () => {

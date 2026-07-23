@@ -302,9 +302,20 @@ function uninstallHookItem(id: string, home: string): void {
 //           http: {type:'http', url, headers?} (formato do Claude Code p/ Streamable HTTP).
 // gemini  → ~/.gemini/settings.json, mapa `mcpServers`. stdio igual ao claude. http usa
 //           `httpUrl` (mesma convenção já usada por mergeGemini em src/main/mcp/inject.ts).
-// codex   → ~/.codex/config.toml, tabela `[mcp_servers.<id>]` (só stdio — o formato de
-//           servidor remoto do codex não é documentado/confirmado para itens de terceiro;
-//           http recusa com mensagem amigável, mesmo espírito do agentsDir()=null).
+// codex   → ~/.codex/config.toml, tabela `[mcp_servers.<id>]`, agora stdio E http/sse —
+//           servidor remoto documentado oficialmente (developers.openai.com/codex/mcp, hoje
+//           learn.chatgpt.com/docs/extend/mcp): `url` + `http_headers` (inline table, valores
+//           LITERAIS — não há expansão de `${VAR}` nessa chave, só `bearer_token_env_var` cobre
+//           env; fora do escopo do Maestro, que nunca grava segredos). Por isso a única recusa
+//           residual é um header com placeholder `${...}` (ver assertCodexHttpHeadersLiteral).
+//           Sempre inline table — nunca subtabela `[mcp_servers.<id>.x]` (stripCodexMcpBlock só
+//           remove até a próxima linha `[` top-level; uma subtabela órfã quebraria o uninstall).
+//
+// Escopo: só config USER-level do CLI (claude ~/.claude.json, gemini ~/.gemini/settings.json,
+// codex ~/.codex/config.toml). Escopo project (claude .mcp.json / gemini .gemini/settings.json
+// no cwd; codex não tem config de projeto) NÃO é coberto aqui — iteração futura, exige `scope`
+// no IPC catalog_install (ver REGISTRY-INTEGRATION.md §7.2). inventory.ts lê project só para
+// exibição; não decorre disso que install cubra project.
 
 export const mcpDefSchema = z.discriminatedUnion('transport', [
   z.object({
@@ -403,10 +414,28 @@ const codexMcpHeaderRe = (itemId: string): RegExp => new RegExp(`^\\[mcp_servers
 const codexMcpMarkerRe = (itemId: string): RegExp => new RegExp(`^\\[mcp_servers\\.${itemId}\\]\\s*#\\s*_maestroId=${itemId}\\s*$`)
 const CODEX_MCP_ANY_MARKER_RE = /#\s*_maestroId=[a-z0-9][a-z0-9-]*\s*$/
 
-function codexMcpBlock(itemId: string, def: Extract<McpDef, { transport: 'stdio' }>): string {
-  const lines = [`[mcp_servers.${itemId}] # _maestroId=${itemId}`, `command = ${tomlString(def.command)}`]
-  if (def.args && def.args.length > 0) lines.push(`args = ${tomlArray(def.args)}`)
-  if (def.env && Object.keys(def.env).length > 0) lines.push(`env = ${tomlInlineTable(def.env)}`)
+/** true se algum valor de header carrega um placeholder de env (`${VAR}`) — http_headers do
+ *  codex é literal-only (env-header seria `env_http_headers`, fora do escopo aqui). */
+function hasEnvPlaceholderHeader(headers: Record<string, string> | undefined): boolean {
+  return !!headers && Object.values(headers).some((v) => v.includes('${'))
+}
+
+function assertCodexHttpHeadersLiteral(def: Extract<McpDef, { transport: 'http' }>): void {
+  if (hasEnvPlaceholderHeader(def.headers)) {
+    throw new Error('servidor mcp com header contendo placeholder de variável de ambiente ("${...}") não é suportado para "codex" — http_headers do codex aceita só valores literais (env-header exigiria env_http_headers, fora do escopo); instale em claude/gemini ou remova o placeholder')
+  }
+}
+
+function codexMcpBlock(itemId: string, def: McpDef): string {
+  const lines = [`[mcp_servers.${itemId}] # _maestroId=${itemId}`]
+  if (def.transport === 'stdio') {
+    lines.push(`command = ${tomlString(def.command)}`)
+    if (def.args && def.args.length > 0) lines.push(`args = ${tomlArray(def.args)}`)
+    if (def.env && Object.keys(def.env).length > 0) lines.push(`env = ${tomlInlineTable(def.env)}`)
+  } else {
+    lines.push(`url = ${tomlString(def.url)}`)
+    if (def.headers && Object.keys(def.headers).length > 0) lines.push(`http_headers = ${tomlInlineTable(def.headers)}`)
+  }
   return `${lines.join('\n')}\n`
 }
 
@@ -429,7 +458,7 @@ function codexHasAnyManaged(raw: string): boolean {
   return raw.split(/\r?\n/).some((l) => CODEX_MCP_ANY_MARKER_RE.test(l.trim()))
 }
 
-export function mergeMcpIntoCodexToml(itemId: string, def: Extract<McpDef, { transport: 'stdio' }>, tomlPath: string): void {
+export function mergeMcpIntoCodexToml(itemId: string, def: McpDef, tomlPath: string): void {
   const existingRaw = existsSync(tomlPath) ? readFileSync(tomlPath, 'utf8') : ''
   const hasUnmanagedSameName = existingRaw
     .split(/\r?\n/)
@@ -470,9 +499,7 @@ function installMcpItem({ item, files, cli, home }: InstallCatalogItemInput): In
     return { path }
   }
   // codex
-  if (def.transport === 'http') {
-    throw new Error(`instalação de servidor mcp remoto (http) ainda não é suportada para "codex" — formato de mcp_servers remoto não confirmado`)
-  }
+  if (def.transport === 'http') assertCodexHttpHeadersLiteral(def)
   const path = codexMcpConfigPath(home)
   mergeMcpIntoCodexToml(item.id, def, path)
   return { path }
