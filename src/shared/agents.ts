@@ -99,6 +99,14 @@ export const ROLE_TOOL_MATRIX: Readonly<Record<string, readonly AgentRole[]>> = 
   update_pin: ORCH_EXEC,
   delete_pin: ORCH_EXEC,
   set_notes: ORCH_EXEC,
+
+  // mídia (geração de imagem/vídeo/voz) — custo real + escrita de artefato no workspace,
+  // mesma classe de catalog_install/recipe_save (sem scout/reviewer); listar habilitados
+  // é leitura (todos), mesma classe de recipe_list/cron_list.
+  image_generate: ORCH_EXEC,
+  video_generate: ORCH_EXEC,
+  audio_generate: ORCH_EXEC,
+  media_providers: ALL_ROLES,
 }
 
 function buildRoleSets(): Record<AgentRole, ReadonlySet<string>> {

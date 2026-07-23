@@ -1,4 +1,7 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { mkdtempSync, rmSync, existsSync, readdirSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 const { mockStore, data } = vi.hoisted(() => {
   const data: Record<string, unknown> = {}
@@ -59,6 +62,12 @@ function deps(over: Partial<Parameters<typeof registerQueenTools>[1]> = {}) {
     cron: { create: vi.fn(), list: () => [], delete: vi.fn() },
     onRecipesChanged: vi.fn(),
     onCronChanged: vi.fn(),
+    media: {
+      list: () => [],
+      isReady: () => false,
+      reveal: () => null,
+      defaultFor: () => null,
+    },
     ...over,
   } as Parameters<typeof registerQueenTools>[1]
 }
@@ -66,13 +75,14 @@ function deps(over: Partial<Parameters<typeof registerQueenTools>[1]> = {}) {
 // helper: find a registered tool's handler via the McpServer internal registry by calling listTools through a connected client is heavy;
 // instead registerQueenTools returns a map of name->handler for direct unit testing.
 describe('registerQueenTools', () => {
-  it('registra as 41 tools e devolve o mapa de handlers (sem identidade: sem agent_invoke)', () => {
+  it('registra as 45 tools e devolve o mapa de handlers (sem identidade: sem agent_invoke)', () => {
     const mcp = new McpServer({ name: 't', version: '1' })
     const handlers = registerQueenTools(mcp, deps())
     // 31 (F0-F4) + catalog_search + catalog_install + memory_write + memory_read (F6) +
-    // recipe_list/recipe_get/recipe_save/cron_create/cron_list/cron_delete (F8);
+    // recipe_list/recipe_get/recipe_save/cron_create/cron_list/cron_delete (F8) +
+    // image_generate/video_generate/audio_generate/media_providers (Mídia);
     // agent_invoke só p/ orquestrador identificado
-    expect(Object.keys(handlers).length).toBe(41)
+    expect(Object.keys(handlers).length).toBe(45)
     expect(handlers['notify']).toBeTypeOf('function')
     expect(handlers['mission_create']).toBeTypeOf('function')
     expect(handlers['task_list']).toBeTypeOf('function')
@@ -88,6 +98,10 @@ describe('registerQueenTools', () => {
     expect(handlers['cron_create']).toBeTypeOf('function')
     expect(handlers['cron_list']).toBeTypeOf('function')
     expect(handlers['cron_delete']).toBeTypeOf('function')
+    expect(handlers['image_generate']).toBeTypeOf('function')
+    expect(handlers['video_generate']).toBeTypeOf('function')
+    expect(handlers['audio_generate']).toBeTypeOf('function')
+    expect(handlers['media_providers']).toBeTypeOf('function')
     expect(handlers['agent_invoke']).toBeUndefined()
   })
   it('notify chama deps.notify e retorna texto', async () => {
@@ -350,7 +364,7 @@ describe('registerQueenTools', () => {
   it('sem tid registra toolset completo (retrocompat) — sem agent_invoke', () => {
     const mcp = new McpServer({ name: 't', version: '1' })
     const handlers = registerQueenTools(mcp, deps())
-    expect(Object.keys(handlers).length).toBe(41)
+    expect(Object.keys(handlers).length).toBe(45)
     expect(handlers['spawn_terminal']).toBeTypeOf('function')
     expect(handlers['task_create']).toBeTypeOf('function')
     expect(handlers['agent_invoke']).toBeUndefined()
@@ -380,8 +394,12 @@ describe('registerQueenTools', () => {
     expect(orch['cron_list']).toBeTypeOf('function')
     expect(orch['cron_create']).toBeTypeOf('function')
     expect(orch['cron_delete']).toBeTypeOf('function')
-    // orchestrator: 41 da matriz (está em todos os grupos) + agent_invoke (fora da matriz) = 42
-    expect(Object.keys(orch).length).toBe(42)
+    expect(orch['image_generate']).toBeTypeOf('function')
+    expect(orch['video_generate']).toBeTypeOf('function')
+    expect(orch['audio_generate']).toBeTypeOf('function')
+    expect(orch['media_providers']).toBeTypeOf('function')
+    // orchestrator: 45 da matriz (está em todos os grupos) + agent_invoke (fora da matriz) = 46
+    expect(Object.keys(orch).length).toBe(46)
 
     const exec = registerQueenTools(new McpServer({ name: 't', version: '1' }), deps({ roleOf, hasTerminal, paneRole }), { terminalId: 'exec' })
     expect(exec['spawn_terminal']).toBeUndefined()
@@ -406,6 +424,10 @@ describe('registerQueenTools', () => {
     expect(exec['recipe_list']).toBeTypeOf('function')
     expect(exec['recipe_save']).toBeTypeOf('function')
     expect(exec['cron_list']).toBeTypeOf('function')
+    expect(exec['image_generate']).toBeTypeOf('function')
+    expect(exec['video_generate']).toBeTypeOf('function')
+    expect(exec['audio_generate']).toBeTypeOf('function')
+    expect(exec['media_providers']).toBeTypeOf('function')
   })
 
   it('nó vivo sem role → toolset completo (retrocompat, critério 4) — sem agent_invoke', () => {
@@ -414,7 +436,7 @@ describe('registerQueenTools', () => {
       deps({ roleOf: () => undefined, hasTerminal: () => true }),
       { terminalId: 'legacy-pane' },
     )
-    expect(Object.keys(handlers).length).toBe(41)
+    expect(Object.keys(handlers).length).toBe(45)
     expect(handlers['spawn_terminal']).toBeTypeOf('function')
     expect(handlers['agent_invoke']).toBeUndefined()
   })
@@ -439,6 +461,7 @@ describe('registerQueenTools', () => {
     expect(handlers['recipe_list']).toBeTypeOf('function')
     expect(handlers['recipe_get']).toBeTypeOf('function')
     expect(handlers['cron_list']).toBeTypeOf('function')
+    expect(handlers['media_providers']).toBeTypeOf('function')
     expect(handlers['spawn_terminal']).toBeUndefined()
     expect(handlers['write_terminal']).toBeUndefined()
     expect(handlers['create_pin']).toBeUndefined()
@@ -451,6 +474,9 @@ describe('registerQueenTools', () => {
     expect(handlers['recipe_save']).toBeUndefined()
     expect(handlers['cron_create']).toBeUndefined()
     expect(handlers['cron_delete']).toBeUndefined()
+    expect(handlers['image_generate']).toBeUndefined()
+    expect(handlers['video_generate']).toBeUndefined()
+    expect(handlers['audio_generate']).toBeUndefined()
   })
 
   it('reviewer tem create_pin/append_notes/task_update/catalog_search mas não spawn/set_notes/catalog_install', () => {
@@ -471,8 +497,12 @@ describe('registerQueenTools', () => {
     expect(handlers['catalog_install']).toBeUndefined()
     expect(handlers['recipe_list']).toBeTypeOf('function')
     expect(handlers['cron_list']).toBeTypeOf('function')
+    expect(handlers['media_providers']).toBeTypeOf('function')
     expect(handlers['recipe_save']).toBeUndefined()
     expect(handlers['cron_create']).toBeUndefined()
+    expect(handlers['image_generate']).toBeUndefined()
+    expect(handlers['video_generate']).toBeUndefined()
+    expect(handlers['audio_generate']).toBeUndefined()
   })
 
   // --- F8 §4.9 recipe_*/cron_* tools ---
@@ -937,5 +967,173 @@ describe('registerQueenTools', () => {
     const body = JSON.parse((await list).content[0].text)
     expect(body).toHaveLength(1)
     expect(body[0].summary).toMatch(/entrega numero um/)
+  })
+
+  // --- Mídia — image_generate/video_generate/audio_generate/media_providers ---
+
+  describe('mídia', () => {
+    let tmpRoot: string
+    let fetchSpy: ReturnType<typeof vi.spyOn>
+
+    beforeEach(() => { tmpRoot = mkdtempSync(join(tmpdir(), 'maestro-media-')) })
+    afterEach(() => {
+      fetchSpy?.mockRestore()
+      rmSync(tmpRoot, { recursive: true, force: true })
+    })
+
+    function generatedFiles(): string[] {
+      const dir = join(tmpRoot, 'assets', 'generated')
+      return existsSync(dir) ? readdirSync(dir) : []
+    }
+
+    it('image_generate sem projeto aberto → isError "nenhum projeto aberto"', async () => {
+      const d = deps({ currentProject: () => null })
+      const handlers = registerQueenTools(new McpServer({ name: 't', version: '1' }), d)
+      const r = await handlers['image_generate']({ prompt: 'um gato' })
+      expect(r.isError).toBe(true)
+      expect(r.content[0].text).toMatch(/nenhum projeto aberto/)
+    })
+
+    it('image_generate sem provider habilitado → isError', async () => {
+      const d = deps({ currentProject: () => tmpRoot, media: { list: () => [], isReady: () => false, reveal: () => null, defaultFor: () => null } })
+      const handlers = registerQueenTools(new McpServer({ name: 't', version: '1' }), d)
+      const r = await handlers['image_generate']({ prompt: 'um gato' })
+      expect(r.isError).toBe(true)
+      expect(r.content[0].text).toMatch(/nenhum provider de image habilitado/)
+    })
+
+    it('image_generate com provider explícito sem key → isError "sem key configurada para imageGoogle"', async () => {
+      const d = deps({
+        currentProject: () => tmpRoot,
+        media: {
+          list: () => [{ id: 'imageGoogle', modality: 'image', label: 'Google', tool: 'image_generate', enabled: true, hasKey: false }],
+          isReady: () => false,
+          reveal: () => null,
+          defaultFor: () => null,
+        },
+      })
+      const handlers = registerQueenTools(new McpServer({ name: 't', version: '1' }), d)
+      const r = await handlers['image_generate']({ prompt: 'um gato', provider: 'imageGoogle' })
+      expect(r.isError).toBe(true)
+      expect(r.content[0].text).toBe('sem key configurada para imageGoogle')
+    })
+
+    it('image_generate com provider de outra modalidade → isError', async () => {
+      const d = deps({
+        currentProject: () => tmpRoot,
+        media: {
+          list: () => [{ id: 'videoReplicate', modality: 'video', label: 'Replicate', tool: 'video_generate', enabled: true, hasKey: true }],
+          isReady: () => true,
+          reveal: () => 'key',
+          defaultFor: () => null,
+        },
+      })
+      const handlers = registerQueenTools(new McpServer({ name: 't', version: '1' }), d)
+      const r = await handlers['image_generate']({ prompt: 'um gato', provider: 'videoReplicate' })
+      expect(r.isError).toBe(true)
+      expect(r.content[0].text).toMatch(/inválido para geração de image/)
+    })
+
+    it('image_generate com fetch mockado grava o arquivo e retorna o path', async () => {
+      const b64 = Buffer.from('fake-png-bytes').toString('base64')
+      fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+        ok: true,
+        json: async () => ({ candidates: [{ content: { parts: [{ inlineData: { data: b64 } }] } }] }),
+      } as Response)
+      const d = deps({
+        currentProject: () => tmpRoot,
+        media: {
+          list: () => [{ id: 'imageGoogle', modality: 'image', label: 'Google', tool: 'image_generate', enabled: true, hasKey: true }],
+          isReady: () => true,
+          reveal: () => 'fake-key',
+          defaultFor: (m) => (m === 'image' ? 'imageGoogle' : null),
+        },
+      })
+      const handlers = registerQueenTools(new McpServer({ name: 't', version: '1' }), d)
+      const r = await handlers['image_generate']({ prompt: 'um gato' })
+      expect(r.isError).toBeFalsy()
+      const body = JSON.parse(r.content[0].text)
+      expect(body.path).toContain(join('assets', 'generated'))
+      expect(existsSync(body.path)).toBe(true)
+      expect(generatedFiles().length).toBe(1)
+    })
+
+    it('audio_generate com fetch mockado grava o arquivo mp3', async () => {
+      fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+        ok: true,
+        arrayBuffer: async () => new TextEncoder().encode('fake-mp3-bytes').buffer,
+      } as Response)
+      const d = deps({
+        currentProject: () => tmpRoot,
+        media: {
+          list: () => [{ id: 'audioElevenlabs', modality: 'audio', label: 'ElevenLabs', tool: 'audio_generate', enabled: true, hasKey: true }],
+          isReady: () => true,
+          reveal: () => 'fake-key',
+          defaultFor: (m) => (m === 'audio' ? 'audioElevenlabs' : null),
+        },
+      })
+      const handlers = registerQueenTools(new McpServer({ name: 't', version: '1' }), d)
+      const r = await handlers['audio_generate']({ text: 'olá mundo' })
+      expect(r.isError).toBeFalsy()
+      const body = JSON.parse(r.content[0].text)
+      expect(existsSync(body.path)).toBe(true)
+      expect(body.path.endsWith('.mp3')).toBe(true)
+    })
+
+    it('audio_generate sem key → isError', async () => {
+      const d = deps({
+        currentProject: () => tmpRoot,
+        media: {
+          list: () => [{ id: 'audioElevenlabs', modality: 'audio', label: 'ElevenLabs', tool: 'audio_generate', enabled: false, hasKey: false }],
+          isReady: () => false,
+          reveal: () => null,
+          defaultFor: () => null,
+        },
+      })
+      const handlers = registerQueenTools(new McpServer({ name: 't', version: '1' }), d)
+      const r = await handlers['audio_generate']({ text: 'olá' })
+      expect(r.isError).toBe(true)
+      expect(r.content[0].text).toMatch(/nenhum provider de audio habilitado/)
+    })
+
+    it('video_generate com fetch mockado (Replicate síncrono) grava o arquivo mp4', async () => {
+      fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url: unknown) => {
+        const u = String(url)
+        if (u.includes('replicate.com/v1/predictions')) {
+          return { ok: true, json: async () => ({ status: 'succeeded', output: 'https://cdn.example/vid.mp4' }) } as Response
+        }
+        return { ok: true, arrayBuffer: async () => new TextEncoder().encode('fake-mp4-bytes').buffer } as Response
+      })
+      const d = deps({
+        currentProject: () => tmpRoot,
+        media: {
+          list: () => [{ id: 'videoReplicate', modality: 'video', label: 'Replicate', tool: 'video_generate', enabled: true, hasKey: true }],
+          isReady: () => true,
+          reveal: () => 'fake-key',
+          defaultFor: (m) => (m === 'video' ? 'videoReplicate' : null),
+        },
+      })
+      const handlers = registerQueenTools(new McpServer({ name: 't', version: '1' }), d)
+      const r = await handlers['video_generate']({ prompt: 'um carro voando' })
+      expect(r.isError).toBeFalsy()
+      const body = JSON.parse(r.content[0].text)
+      expect(existsSync(body.path)).toBe(true)
+      expect(body.path.endsWith('.mp4')).toBe(true)
+    })
+
+    it('media_providers lista os providers (id/modality/tool/enabled/hasKey), sem a key', async () => {
+      const list = [
+        { id: 'imageGoogle', modality: 'image', label: 'Google', tool: 'image_generate', enabled: true, hasKey: true },
+        { id: 'audioElevenlabs', modality: 'audio', label: 'ElevenLabs', tool: 'audio_generate', enabled: false, hasKey: false },
+      ]
+      const d = deps({ media: { list: () => list as never, isReady: () => false, reveal: () => null, defaultFor: () => null } })
+      const handlers = registerQueenTools(new McpServer({ name: 't', version: '1' }), d)
+      const r = await handlers['media_providers']({})
+      expect(r.isError).toBeFalsy()
+      expect(JSON.parse(r.content[0].text)).toEqual([
+        { id: 'imageGoogle', modality: 'image', tool: 'image_generate', enabled: true, hasKey: true },
+        { id: 'audioElevenlabs', modality: 'audio', tool: 'audio_generate', enabled: false, hasKey: false },
+      ])
+    })
   })
 })

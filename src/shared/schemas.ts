@@ -306,6 +306,13 @@ export const providersAddRemoteArgs = z.object({
 export const providersIdArgs = z.object({ id: z.string().min(1) })
 export const providersSetKeyArgs = z.object({ id: z.string().min(1), key: z.string().min(1) })
 
+// Mídia — geração de imagem/vídeo/voz (molde Overclock: flag de habilitado + key cifrada
+// via safeStorage, nunca em texto plano). setKey/clearKey seguem o molde de providersSetKeyArgs.
+export const mediaProviderIdSchema = z.enum(['imageGoogle', 'imageOpenai', 'videoReplicate', 'audioElevenlabs'])
+export const mediaProviderIdArgs = z.object({ id: mediaProviderIdSchema })
+export const mediaSetEnabledArgs = z.object({ id: mediaProviderIdSchema, enabled: z.boolean() })
+export const mediaSetKeyArgs = z.object({ id: mediaProviderIdSchema, key: z.string().min(1) })
+
 export const schemaByChannel = {
   'pty:create': ptyCreate,
   'pty:write': ptyWrite,
@@ -366,4 +373,7 @@ export const schemaByChannel = {
   'providers:setKey': providersSetKeyArgs,
   'providers:clearKey': providersIdArgs,
   'providers:testRemote': providersIdArgs,
+  'media:setEnabled': mediaSetEnabledArgs,
+  'media:setKey': mediaSetKeyArgs,
+  'media:clearKey': mediaProviderIdArgs,
 } as const

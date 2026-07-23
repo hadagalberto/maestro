@@ -53,6 +53,7 @@ import { detectClis } from './providers/detect'
 import { KeyStore } from './providers/keyStore'
 import { ProvidersStore } from './providers/providersStore'
 import { testConnectivity } from './providers/testRemote'
+import { MediaProvidersStore } from './media/mediaProvidersStore'
 
 const DEV_URL = process.env['ELECTRON_RENDERER_URL'] ?? 'http://localhost:5173'
 const scrollbackStore = new ScrollbackStore(join(app.getPath('userData'), 'scrollback'))
@@ -233,6 +234,9 @@ const cronStore = new CronStore()
 // próprio — nunca junto do maestro.json).
 const providerKeys = new KeyStore()
 const providersStore = new ProvidersStore(config, providerKeys)
+// Mídia — geração de imagem/vídeo/voz (tools MCP). Reusa o mesmo KeyStore/cofre acima
+// (namespace "media:<id>" — ver mediaProvidersStore.ts) — key nunca sai do main.
+const mediaProviders = new MediaProvidersStore(config, providerKeys)
 const missionRunner = new MissionRunner({
   missions,
   worktrees,
@@ -399,6 +403,13 @@ app.whenReady().then(async () => {
     // --- F9 (Config Geral) --- '' (campo limpo no Settings) = sem default, mesma
     // convenção do registryUrl (linha acima: `|| DEFAULT_REGISTRY_URL`).
     defaultModel: () => config.get().settings.orchestratorModel || undefined,
+    // --- Mídia ---
+    media: {
+      list: () => mediaProviders.list(),
+      isReady: (id) => mediaProviders.isReady(id),
+      reveal: (id) => mediaProviders.reveal(id),
+      defaultFor: (modality) => mediaProviders.defaultFor(modality),
+    },
   }, new QueenAuth(config.getOrCreateQueenToken()), { port: config.get().settings.queenPort })
   // publish url+token for agents/users (the panel references this file)
   try {
@@ -486,6 +497,13 @@ app.whenReady().then(async () => {
         const p = providersStore.get(id)!
         return testConnectivity(p, providerKeys.reveal(id)!, fetch)
       },
+    },
+    // --- Mídia ---
+    media: {
+      list: () => mediaProviders.list(),
+      setEnabled: (id, enabled) => mediaProviders.setEnabled(id, enabled),
+      setKey: (id, key) => mediaProviders.setKey(id, key),
+      clearKey: (id) => mediaProviders.clearKey(id),
     },
   })
   Menu.setApplicationMenu(null)

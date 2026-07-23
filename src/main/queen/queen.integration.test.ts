@@ -63,6 +63,7 @@ function deps(notify = vi.fn()): Parameters<typeof startQueen>[0] {
     cron: { create: vi.fn(), list: () => [], delete: vi.fn() },
     onRecipesChanged: vi.fn(),
     onCronChanged: vi.fn(),
+    media: { list: () => [], isReady: () => false, reveal: () => null, defaultFor: () => null },
   }
 }
 
@@ -87,10 +88,11 @@ describe('Queen integration (real MCP client)', () => {
       // Asserção por inclusão (não por contagem exata) — outras fases também adicionam tools.
       for (const name of [
         'recipe_list', 'recipe_get', 'recipe_save', 'cron_create', 'cron_list', 'cron_delete',
+        'image_generate', 'video_generate', 'audio_generate', 'media_providers',
       ]) {
         expect(tools.tools.map((t) => t.name)).toContain(name)
       }
-      expect(tools.tools.length).toBe(41)
+      expect(tools.tools.length).toBe(45)
 
       await client.callTool({ name: 'notify', arguments: { title: 'T', body: 'B' } })
       expect(notify).toHaveBeenCalledWith('T', 'B')
@@ -145,7 +147,7 @@ describe('Queen integration (real MCP client)', () => {
       expect(fullNames).toContain('spawn_terminal')
       expect(fullNames).toContain('handoff_submit')
       expect(fullNames).not.toContain('agent_invoke')
-      expect(fullNames.length).toBe(41)
+      expect(fullNames.length).toBe(45)
 
       // sessão B: token por-pane de nó scout → só matriz scout (+ handoff_* + catalog_search + recipe/cron leitura)
       const scout = await connect(h.url, paneToken('tok', 'scout-pane'))
@@ -160,6 +162,7 @@ describe('Queen integration (real MCP client)', () => {
       expect(scoutNames).toContain('recipe_list')
       expect(scoutNames).toContain('recipe_get')
       expect(scoutNames).toContain('cron_list')
+      expect(scoutNames).toContain('media_providers')
       expect(scoutNames).not.toContain('spawn_terminal')
       expect(scoutNames).not.toContain('write_terminal')
       expect(scoutNames).not.toContain('create_pin')
@@ -170,7 +173,10 @@ describe('Queen integration (real MCP client)', () => {
       expect(scoutNames).not.toContain('recipe_save')
       expect(scoutNames).not.toContain('cron_create')
       expect(scoutNames).not.toContain('cron_delete')
-      expect(scoutNames.length).toBe(21)
+      expect(scoutNames).not.toContain('image_generate')
+      expect(scoutNames).not.toContain('video_generate')
+      expect(scoutNames).not.toContain('audio_generate')
+      expect(scoutNames.length).toBe(22)
 
       const r = await scout.client.callTool({ name: 'spawn_terminal', arguments: { profileId: 'claude' } })
       expect(r.isError).toBe(true)

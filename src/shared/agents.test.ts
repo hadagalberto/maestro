@@ -161,6 +161,7 @@ describe('matriz × registerQueenTools', () => {
       cron: { create: vi.fn(), list: () => [], delete: vi.fn() },
       onRecipesChanged: vi.fn(),
       onCronChanged: vi.fn(),
+      media: { list: () => [], isReady: () => false, reveal: () => null, defaultFor: () => null },
     })
     const registered = new Set(Object.keys(handlers))
     for (const name of matrixToolNames()) {

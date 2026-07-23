@@ -1,6 +1,9 @@
 // F9 (Providers) — metadados de provider remoto (nome/baseUrl/models); a API key NUNCA
 // entra aqui (fica cifrada via safeStorage, fora do configStore). Ver @shared/providers.
 import type { RemoteProviderConfig } from './providers'
+// Mídia — flags de habilitado por provider de geração (imagem/vídeo/voz); a key também
+// NUNCA entra aqui (mesmo cofre safeStorage do KeyStore). Ver @shared/media.
+import type { MediaProviderConfig, MediaProviderId } from './media'
 
 // Ciclo de vida visível de um pane; vive aqui (não re-export do renderer) por
 // ser usado pelo gridStore e por fases futuras (F2 referencia panes por status).
@@ -91,6 +94,8 @@ export interface AppConfig {
     lowGpu?: boolean
     // F9 (Providers): metadados dos providers remotos/API (sem key — ver comentário acima).
     remoteProviders?: RemoteProviderConfig[]
+    // Mídia: flag de habilitado por provider de geração — sem key (ver comentário acima).
+    mediaProviders?: Partial<Record<MediaProviderId, MediaProviderConfig>>
   }
   globalProfiles: Record<string, ProfileEntry>
   recentProjects: string[]

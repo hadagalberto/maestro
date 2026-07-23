@@ -22,6 +22,9 @@ import type { SkillCli, CatalogSearchResult } from '@shared/skills'
 import type { RecipesStore } from '../recipes/recipesStore'
 import type { CronService } from '../cron/cronService'
 import type { CronAction, MissionStartInput, RecipeInput } from '@shared/recipes'
+import type { MediaModality, MediaProviderId, MediaProviderView } from '@shared/media'
+import { generateImage, generateAudio, generateVideo } from '../media/providers'
+import { join } from 'node:path'
 
 export interface QueenToolDeps {
   discussionRunner: { start(a: { topic: string; templateKind: Discussion['templateKind']; orchestratorProfileId: string; participantProfileIds: string[]; autonomous: boolean }): Promise<{ id: string }> }
@@ -72,6 +75,15 @@ export interface QueenToolDeps {
   /** settings.orchestratorModel — fallback de `model` em agent_invoke quando nem a invocação
    *  nem o profile do worker especificam um (opcional; ausente = sem fallback, retrocompat). */
   defaultModel?: () => string | undefined
+  // --- Mídia (geração de imagem/vídeo/voz) — key fica no main via safeStorage (KeyStore),
+  // NUNCA em texto plano, NUNCA exposta a esta camada além do reveal() pontual pra montar a
+  // chamada HTTP (nunca repassada em json()/log). Ver MediaProvidersStore.
+  media: {
+    list: () => MediaProviderView[]
+    isReady: (id: MediaProviderId) => boolean
+    reveal: (id: MediaProviderId) => string | null
+    defaultFor: (modality: MediaModality) => MediaProviderId | null
+  }
 }
 
 type ToolResult = { content: { type: 'text'; text: string }[]; isError?: boolean }
@@ -590,6 +602,102 @@ export function registerQueenTools(mcp: McpServer, deps: QueenToolDeps, caller: 
       deps.onCronChanged()
       return ok('deleted')
     })
+
+  // --- Mídia — geração de imagem/vídeo/voz (key só no main; nunca em texto plano/renderer) ---
+
+  const mediaOutDir = (root: string) => join(root, 'assets', 'generated')
+
+  // resolve o provider (explícito ou default habilitado+com-key da modalidade) e valida a
+  // pré-condição (molde de pins/memory: sem projeto → noProj; sem key → PT-BR explícito).
+  function resolveMediaProvider(modality: MediaModality, requested: string | undefined): { ok: true; id: MediaProviderId } | { ok: false; result: ToolResult } {
+    if (requested != null) {
+      const id = requested as MediaProviderId
+      if (deps.media.list().find((p) => p.id === id)?.modality !== modality) {
+        return { ok: false, result: err(`provider "${requested}" inválido para geração de ${modality}`) }
+      }
+      if (!deps.media.isReady(id)) return { ok: false, result: err(`sem key configurada para ${id}`) }
+      return { ok: true, id }
+    }
+    const id = deps.media.defaultFor(modality)
+    if (!id) return { ok: false, result: err(`nenhum provider de ${modality} habilitado — configure em Mídia`) }
+    return { ok: true, id }
+  }
+
+  reg('image_generate', {
+    title: 'Generate image',
+    description: 'Generate an image from a text prompt via a configured media provider (Gemini or OpenAI). Saves the file under <project>/assets/generated and returns its path.',
+    inputSchema: {
+      prompt: z.string().min(1),
+      provider: z.enum(['imageGoogle', 'imageOpenai']).optional(),
+      aspect: z.string().optional(),
+    },
+  }, async (a) => {
+    const root = proj(); if (!root) return noProj()
+    const resolved = resolveMediaProvider('image', a.provider as string | undefined)
+    if (!resolved.ok) return resolved.result
+    const apiKey = deps.media.reveal(resolved.id)
+    if (!apiKey) return err(`sem key configurada para ${resolved.id}`)
+    try {
+      const r = await generateImage({
+        provider: resolved.id as 'imageGoogle' | 'imageOpenai',
+        prompt: a.prompt as string,
+        aspect: a.aspect as string | undefined,
+        apiKey,
+        outDir: mediaOutDir(root),
+      })
+      return json(r)
+    } catch (e) {
+      return err(e instanceof Error ? e.message : String(e))
+    }
+  })
+
+  reg('video_generate', {
+    title: 'Generate video',
+    description: 'Generate a short video clip from a text prompt via Replicate. Saves the file under <project>/assets/generated and returns its path.',
+    inputSchema: {
+      prompt: z.string().min(1),
+      provider: z.enum(['videoReplicate']).optional(),
+    },
+  }, async (a) => {
+    const root = proj(); if (!root) return noProj()
+    const resolved = resolveMediaProvider('video', a.provider as string | undefined)
+    if (!resolved.ok) return resolved.result
+    const apiKey = deps.media.reveal(resolved.id)
+    if (!apiKey) return err(`sem key configurada para ${resolved.id}`)
+    try {
+      const r = await generateVideo({ provider: 'videoReplicate', prompt: a.prompt as string, apiKey, outDir: mediaOutDir(root) })
+      return json(r)
+    } catch (e) {
+      return err(e instanceof Error ? e.message : String(e))
+    }
+  })
+
+  reg('audio_generate', {
+    title: 'Generate audio',
+    description: 'Generate speech audio from text via ElevenLabs. Saves the file under <project>/assets/generated and returns its path.',
+    inputSchema: {
+      text: z.string().min(1),
+      provider: z.enum(['audioElevenlabs']).optional(),
+    },
+  }, async (a) => {
+    const root = proj(); if (!root) return noProj()
+    const resolved = resolveMediaProvider('audio', a.provider as string | undefined)
+    if (!resolved.ok) return resolved.result
+    const apiKey = deps.media.reveal(resolved.id)
+    if (!apiKey) return err(`sem key configurada para ${resolved.id}`)
+    try {
+      const r = await generateAudio({ provider: 'audioElevenlabs', text: a.text as string, apiKey, outDir: mediaOutDir(root) })
+      return json(r)
+    } catch (e) {
+      return err(e instanceof Error ? e.message : String(e))
+    }
+  })
+
+  reg('media_providers', {
+    title: 'List media providers',
+    description: 'List media generation providers (image/video/audio) and whether each is enabled and has a key configured (never the key itself)',
+    inputSchema: {},
+  }, () => json(deps.media.list().map((p) => ({ id: p.id, modality: p.modality, tool: p.tool, enabled: p.enabled, hasKey: p.hasKey }))))
 
   return handlers
 }

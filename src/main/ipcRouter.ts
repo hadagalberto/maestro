@@ -28,6 +28,7 @@ import type { RecipesStore } from './recipes/recipesStore'
 import type { CronService } from './cron/cronService'
 import type { InventoryKind, InventoryItem } from '@shared/inventory'
 import type { CliDetection, RemoteProviderView, RemoteProviderInput } from '@shared/providers'
+import type { MediaProviderId, MediaProviderView } from '@shared/media'
 
 export interface RouterDeps {
   config: ConfigStore
@@ -91,6 +92,13 @@ export interface RouterDeps {
     setKey: (id: string, key: string) => RemoteProviderView[]
     clearKey: (id: string) => RemoteProviderView[]
     testRemote: (id: string) => { ok: boolean; message?: string } | Promise<{ ok: boolean; message?: string }>
+  }
+  // --- Mídia (geração de imagem/vídeo/voz) — key nunca volta ao renderer (só hasKey). ---
+  media: {
+    list: () => MediaProviderView[]
+    setEnabled: (id: MediaProviderId, enabled: boolean) => MediaProviderView[]
+    setKey: (id: MediaProviderId, key: string) => MediaProviderView[]
+    clearKey: (id: MediaProviderId) => MediaProviderView[]
   }
 }
 
@@ -350,6 +358,12 @@ export function registerIpc(deps: RouterDeps): void {
   handle('providers:setKey', (a) => deps.providers.setKey(a.id, a.key))
   handle('providers:clearKey', (a) => deps.providers.clearKey(a.id))
   handle('providers:testRemote', (a) => deps.providers.testRemote(a.id))
+
+  // Mídia — mesmo molde acima (flag/hasKey só; a key nunca volta ao renderer).
+  handle('media:listProviders', () => deps.media.list())
+  handle('media:setEnabled', (a) => deps.media.setEnabled(a.id, a.enabled))
+  handle('media:setKey', (a) => deps.media.setKey(a.id, a.key))
+  handle('media:clearKey', (a) => deps.media.clearKey(a.id))
 }
 
 export function makeSenderGuard(devUrl: string, isPackaged: boolean) {

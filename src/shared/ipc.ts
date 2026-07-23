@@ -11,6 +11,7 @@ import type { TelemetrySnapshot } from './telemetry'
 import type { Recipe, RecipeInput, CronJob, CronAction, CronRun } from './recipes'
 import type { InventoryKind, InventoryItem } from './inventory'
 import type { CliDetection, RemoteProviderView, RemoteProviderInput } from './providers'
+import type { MediaProviderId, MediaProviderView } from './media'
 
 export interface ProjectState {
   currentProject: string | null
@@ -119,6 +120,12 @@ export interface IpcRequest {
   'providers:setKey':      { args: { id: string; key: string }; result: RemoteProviderView[] }
   'providers:clearKey':    { args: { id: string }; result: RemoteProviderView[] }
   'providers:testRemote':  { args: { id: string }; result: { ok: boolean; message?: string } }
+  // Mídia — geração de imagem/vídeo/voz (molde Providers): a key nunca volta pro renderer,
+  // só o flag hasKey em MediaProviderView.
+  'media:listProviders':  { args: undefined; result: MediaProviderView[] }
+  'media:setEnabled':     { args: { id: MediaProviderId; enabled: boolean }; result: MediaProviderView[] }
+  'media:setKey':         { args: { id: MediaProviderId; key: string }; result: MediaProviderView[] }
+  'media:clearKey':       { args: { id: MediaProviderId }; result: MediaProviderView[] }
 }
 export type IpcChannel = keyof IpcRequest
 
@@ -153,6 +160,8 @@ export type { Recipe, RecipeInput, RecipeRosterEntry, RecipeIntakeField, RecipeG
 export type { InventoryKind, InventoryItem, McpItem, HookItem, RuleItem, RuleEntry, ToolItem, PluginItem } from './inventory'
 export type { CliId, CliDetection, RemoteProviderConfig, RemoteProviderView, RemoteProviderInput } from './providers'
 export { KNOWN_CLIS, CLI_MODELS } from './providers'
+export type { MediaModality, MediaProviderId, MediaProviderMeta, MediaProviderConfig, MediaProviderView } from './media'
+export { MEDIA_PROVIDER_IDS, MEDIA_PROVIDER_META } from './media'
 
 // `pins:changed` / `missions:changed` / `handoffs:changed` / `skills:changed` /
 // `memory:changed` are raw push channels (main -> renderer, no payload) subscribed via
