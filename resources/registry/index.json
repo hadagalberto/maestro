@@ -1,0 +1,127 @@
+{
+  "version": 1,
+  "updatedAt": "2026-07-22",
+  "items": [
+    {
+      "id": "commit-message-helper",
+      "name": "Commit Message Helper",
+      "description": "Ajuda a escrever mensagens de commit claras no padrão Conventional Commits, a partir do diff das mudanças.",
+      "version": "1.0.0",
+      "tags": ["git", "commits", "writing"],
+      "clis": ["claude", "codex", "gemini"],
+      "dir": "skills/commit-message-helper",
+      "files": ["SKILL.md"],
+      "type": "skill"
+    },
+    {
+      "id": "pr-description-helper",
+      "name": "PR Description Helper",
+      "description": "Ajuda a escrever descrições de pull request objetivas — o que mudou, por quê, e como testar.",
+      "version": "1.0.0",
+      "tags": ["git", "pull-request", "writing"],
+      "clis": ["claude", "codex", "gemini"],
+      "dir": "skills/pr-description-helper",
+      "files": ["SKILL.md"],
+      "type": "skill"
+    },
+    {
+      "id": "changelog-writer",
+      "name": "Changelog Writer",
+      "description": "Gera ou atualiza entradas de CHANGELOG a partir dos commits/PRs de um período, agrupadas por tipo.",
+      "version": "1.0.0",
+      "tags": ["git", "release", "writing"],
+      "clis": ["claude", "codex", "gemini"],
+      "dir": "skills/changelog-writer",
+      "files": ["SKILL.md"],
+      "type": "skill"
+    },
+    {
+      "id": "readme-updater",
+      "name": "README Updater",
+      "description": "Mantém o README sincronizado com o estado real do código — comandos, dependências e instruções de setup.",
+      "version": "1.0.0",
+      "tags": ["docs", "writing"],
+      "clis": ["claude", "codex", "gemini"],
+      "dir": "skills/readme-updater",
+      "files": ["SKILL.md"],
+      "type": "skill"
+    },
+    {
+      "id": "code-reviewer",
+      "name": "Code Reviewer",
+      "description": "Revisa um diff ou um conjunto de arquivos em busca de bugs, riscos de segurança e problemas de manutenibilidade — sem aplicar mudanças.",
+      "version": "1.0.0",
+      "tags": ["review", "quality", "security"],
+      "clis": ["claude"],
+      "dir": "agents/code-reviewer",
+      "files": ["agent.md"],
+      "type": "agent"
+    },
+    {
+      "id": "frontend",
+      "name": "Frontend",
+      "description": "Implementa e ajusta UI (componentes, páginas, estilos, interações) seguindo os padrões já existentes no projeto.",
+      "version": "1.0.0",
+      "tags": ["ui", "frontend"],
+      "clis": ["claude"],
+      "dir": "agents/frontend",
+      "files": ["agent.md"],
+      "type": "agent"
+    },
+    {
+      "id": "scout",
+      "name": "Scout",
+      "description": "Investiga a codebase para responder uma pergunta específica (onde algo vive, como algo funciona, o que depende do quê) — nunca edita nada.",
+      "version": "1.0.0",
+      "tags": ["research", "investigation"],
+      "clis": ["claude"],
+      "dir": "agents/scout",
+      "files": ["agent.md"],
+      "type": "agent"
+    },
+    {
+      "id": "qa",
+      "name": "QA",
+      "description": "Verifica se uma implementação funciona de fato — escreve/roda testes e valida comportamento contra os requisitos originais.",
+      "version": "1.0.0",
+      "tags": ["testing", "quality"],
+      "clis": ["claude"],
+      "dir": "agents/qa",
+      "files": ["agent.md"],
+      "type": "agent"
+    },
+    {
+      "id": "stop-notify",
+      "name": "Stop Notify",
+      "description": "Imprime um aviso quando a sessão do agente termina (hook Stop) — não bloqueia nem modifica nada.",
+      "version": "1.0.0",
+      "tags": ["hook", "notification"],
+      "clis": ["claude"],
+      "dir": "hooks/stop-notify",
+      "files": ["hook.json"],
+      "type": "hook"
+    },
+    {
+      "id": "format-reminder",
+      "name": "Format Reminder",
+      "description": "Lembra de rodar o formatter do projeto antes de Edit/Write (hook PreToolUse) — só imprime um aviso, não bloqueia.",
+      "version": "1.0.0",
+      "tags": ["hook", "formatting"],
+      "clis": ["claude"],
+      "dir": "hooks/format-reminder",
+      "files": ["hook.json"],
+      "type": "hook"
+    },
+    {
+      "id": "test-reminder",
+      "name": "Test Reminder",
+      "description": "Lembra de rodar os testes afetados depois de Edit/Write (hook PostToolUse) — só imprime um aviso, não bloqueia.",
+      "version": "1.0.0",
+      "tags": ["hook", "testing"],
+      "clis": ["claude"],
+      "dir": "hooks/test-reminder",
+      "files": ["hook.json"],
+      "type": "hook"
+    }
+  ]
+}

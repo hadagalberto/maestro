@@ -1,0 +1,7 @@
+{
+  "event": "PreToolUse",
+  "matcher": "Edit|Write",
+  "hooks": [
+    { "type": "command", "command": "echo \"[maestro] lembrete: rode o formatter do projeto antes de finalizar\"", "timeout": 5 }
+  ]
+}

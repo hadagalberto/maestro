@@ -13,6 +13,11 @@ files:
 extraResources:
   - from: build/icon.png
     to: icon.png
+  # core (marketplace unificado) — index bundled + arquivos das skills/agentes/hooks de
+  # partida; RegistryClient usa como fallback/base quando o maestro-registry remoto
+  # falha/404 (ver src/main/catalog/registryClient.ts). Fica FORA do asar (dir, não zip).
+  - from: resources/registry
+    to: registry
 win:
   target: nsis
   icon: build/icon.png

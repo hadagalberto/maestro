@@ -1,0 +1,6 @@
+{
+  "event": "Stop",
+  "hooks": [
+    { "type": "command", "command": "echo \"[maestro] sessao finalizada\"", "timeout": 5 }
+  ]
+}

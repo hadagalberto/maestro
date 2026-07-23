@@ -1,0 +1,7 @@
+{
+  "event": "PostToolUse",
+  "matcher": "Edit|Write",
+  "hooks": [
+    { "type": "command", "command": "echo \"[maestro] lembrete: rode os testes afetados por essa mudanca\"", "timeout": 5 }
+  ]
+}

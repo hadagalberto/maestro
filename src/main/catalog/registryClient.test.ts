@@ -158,3 +158,63 @@ describe('RegistryClient.fetchItemFiles', () => {
     await expect(rc2.fetchItemFiles(badSha)).rejects.toThrow(/sha256/)
   })
 })
+
+// core (marketplace unificado) — fallback pro index bundled (resources/registry/index.json
+// via loadBundled) quando o remoto falha/404 (repo maestro-registry pode ainda não existir),
+// merge remoto+bundled (remoto vence por id) quando o remoto responde, e leitura local dos
+// arquivos do item bundled (readBundledFile) sem round-trip HTTP.
+describe('RegistryClient — fallback/merge com index bundled', () => {
+  const bundledItem: CatalogItem = {
+    id: 'code-reviewer', name: 'Code Reviewer', description: 'agente de review', version: '1.0.0',
+    tags: [], clis: ['claude'], dir: 'agents/code-reviewer', files: ['agent.md'], type: 'agent',
+  }
+  const bundledIndex: CatalogIndex = { version: 1, updatedAt: '2026-01-01', items: [bundledItem] }
+
+  it('remoto falha e sem cache → cai pro bundled (stale:true) — market nunca abre vazio', async () => {
+    const fetchText = vi.fn().mockRejectedValue(new Error('network down'))
+    const cache = fakeCache()
+    const rc = new RegistryClient(() => 'https://reg.example', {
+      fetchText, fetchBin: vi.fn(), now: () => 1, cache: cache as never,
+      loadBundled: () => bundledIndex,
+    })
+    const r = await rc.index()
+    expect(r.stale).toBe(true)
+    expect(r.index.items.map((i) => i.id)).toEqual(['code-reviewer'])
+  })
+
+  it('loadBundled indisponível/lança → comportamento antigo preservado (propaga o erro)', async () => {
+    const fetchText = vi.fn().mockRejectedValue(new Error('network down'))
+    const cache = fakeCache()
+    const rc = new RegistryClient(() => 'https://reg.example', {
+      fetchText, fetchBin: vi.fn(), now: () => 1, cache: cache as never,
+      loadBundled: () => { throw new Error('resource ausente') },
+    })
+    await expect(rc.index()).rejects.toThrow('network down')
+  })
+
+  it('remoto responde → merge com o bundled; item remoto com o MESMO id vence', async () => {
+    const remoteOverride: CatalogItem = { ...item, name: 'Git Worktrees (remoto)' }
+    const remoteIndex: CatalogIndex = { version: 1, updatedAt: '2026-02-01', items: [remoteOverride] }
+    const fetchText = vi.fn().mockResolvedValue(JSON.stringify(remoteIndex))
+    const cache = fakeCache()
+    const rc = new RegistryClient(() => 'https://reg.example', {
+      fetchText, fetchBin: vi.fn(), now: () => 1, cache: cache as never,
+      loadBundled: () => bundledIndex,
+    })
+    const r = await rc.index()
+    expect(r.stale).toBe(false)
+    expect(r.index.items.map((i) => i.id).sort()).toEqual(['code-reviewer', 'git-worktrees'])
+    expect(r.index.items.find((i) => i.id === 'git-worktrees')?.name).toBe('Git Worktrees (remoto)')
+  })
+
+  it('fetchItemFiles lê do bundled local via readBundledFile sem round-trip HTTP', async () => {
+    const fetchBin = vi.fn()
+    const rc = new RegistryClient(() => 'https://reg.example', {
+      fetchText: vi.fn(), fetchBin, now: () => 1, cache: fakeCache() as never,
+      readBundledFile: (rel) => (rel === 'agents/code-reviewer/agent.md' ? Buffer.from('local content') : null),
+    })
+    const files = await rc.fetchItemFiles(bundledItem)
+    expect(files).toEqual([{ rel: 'agent.md', content: Buffer.from('local content') }])
+    expect(fetchBin).not.toHaveBeenCalled()
+  })
+})
