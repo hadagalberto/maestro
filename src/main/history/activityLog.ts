@@ -7,6 +7,10 @@ import { randomUUID } from 'node:crypto'
 import { JsonlStore } from './jsonlStore'
 import type { ActivityRow, ActivityFilter, ActivityCategory, ActivityLevel } from '@shared/history'
 
+// Cap fixo em 20k linhas: ~200 B/linha ⇒ arquivo ~4 MB e array em memória trivial;
+// eventos de ciclo de vida são de baixa taxa (dezenas por sessão), então 20k cobre meses de
+// uso mesmo em cenário multi-agente pesado. Não subir (não compra nada) nem descer (arrisca
+// perder histórico sem ganho — a compactação do JsonlStore já amortiza I/O).
 export const ACTIVITY_LOG_CAP = 20_000
 
 export interface ActivityInput {
