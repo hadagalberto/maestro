@@ -56,6 +56,9 @@ import { KeyStore } from './providers/keyStore'
 import { ProvidersStore } from './providers/providersStore'
 import { testConnectivity } from './providers/testRemote'
 import { MediaProvidersStore } from './media/mediaProvidersStore'
+import { TokenUsageStore, type TokenUsageInput } from './history/tokenUsage'
+import { ActivityLog, type ActivityInput } from './history/activityLog'
+import type { TokenUsageFilter, ActivityFilter } from '@shared/history'
 
 const DEV_URL = process.env['ELECTRON_RENDERER_URL'] ?? 'http://localhost:5173'
 const scrollbackStore = new ScrollbackStore(join(app.getPath('userData'), 'scrollback'))
@@ -96,6 +99,25 @@ const emitHandoffsChanged = () => { if (win && !win.webContents.isDestroyed()) w
 const emitSkillsChanged = () => { if (win && !win.webContents.isDestroyed()) win.webContents.send('skills:changed') }
 const emitRecipesChanged = () => { if (win && !win.webContents.isDestroyed()) win.webContents.send('recipes:changed') }
 const emitCronChanged = () => { if (win && !win.webContents.isDestroyed()) win.webContents.send('cron:changed') }
+const emitHistoryChanged = () => { if (win && !win.webContents.isDestroyed()) win.webContents.send('history:changed') }
+
+// HISTÓRICO — persistência de custo/tokens + log de atividade (JSONL append-only em
+// userData/history, ver history/jsonlStore.ts para a decisão de formato/dep).
+const tokenUsageStore = new TokenUsageStore(join(app.getPath('userData'), 'history', 'token-usage.jsonl'))
+const activityLog = new ActivityLog(join(app.getPath('userData'), 'history', 'activity-log.jsonl'))
+const history = {
+  tokenUsage: (f: TokenUsageFilter) => ({ rows: tokenUsageStore.list(f), summary: tokenUsageStore.summary(f) }),
+  activity: (f: ActivityFilter) => activityLog.list(f),
+  recordTokenUsage: (input: TokenUsageInput) => { tokenUsageStore.append(input); emitHistoryChanged() },
+  logActivity: (input: ActivityInput) => { activityLog.append(input); emitHistoryChanged() },
+}
+// missionId do pane no projeto ATUAL — mesma lógica do QueenToolDeps.missionOf (tools.ts),
+// reusada aqui pois ptyHost.onExit não tem acesso aos deps do MCP.
+function missionIdForPane(id: string): string | null {
+  const root = config.get().currentProject
+  if (!root) return null
+  return missions.list(root).find((m) => m.paneIds.includes(id))?.id ?? null
+}
 
 // F7 — telemetria de custo/tokens por pane (poll único de 2s; feature-flag settings.telemetry).
 const telemetry = new TelemetryService({
@@ -252,6 +274,9 @@ const briefing = new BriefingInjector({ write: (id, d) => ptyHost.write(id, d) }
 ptyHost.onData = (id, data) => { briefing.noteData(id); telemetry.paneOutput(id, Buffer.byteLength(data, 'utf8')) }
 ptyHost.onExit = (id, code) => {
   const node = agentTree.get(id)
+  // HISTÓRICO: captura ANTES de markExited apagar o node do AgentTree caso `close` já
+  // tenha sido chamado por outro caminho — missionId/node.name precisam estar vivos aqui.
+  const missionId = missionIdForPane(id)
   const r = agentTree.markExited(id, code)
   if (r?.parentId) {
     mailbox.send({ from: 'system', to: r.parentId, text: `agent ${id} exited (code ${code})` })
@@ -260,6 +285,12 @@ ptyHost.onExit = (id, code) => {
   // pane que morreu congela o valor até o pty:kill correspondente (auto-restart reabre
   // via paneOpened idempotente); ver TelemetryService.paneClosed/paneOpened.
   telemetry.paneClosed(id)
+  // HISTÓRICO §4.2 — ponto de ciclo de vida "exit/erro de pane". Nunca grava TokenUsage
+  // aqui (ver comentário em tokenUsage.ts) — só o log de atividade.
+  history.logActivity({
+    category: 'pane', level: code === 0 ? 'info' : 'warn', missionId, paneId: id,
+    message: `pane "${node?.name ?? id}" encerrado (code ${code})`,
+  })
 }
 const bridge = new RendererBridge(() => win?.webContents ?? null)
 // SquadRuntime depende do bridge (kill do worker) — construído após ele.
@@ -448,6 +479,8 @@ app.whenReady().then(async () => {
       reveal: (id) => mediaProviders.reveal(id),
       defaultFor: (modality) => mediaProviders.defaultFor(modality),
     },
+    // --- HISTÓRICO ---
+    history: { logActivity: history.logActivity },
   }, new QueenAuth(config.getOrCreateQueenToken()), { port: config.get().settings.queenPort })
   // publish url+token for agents/users (the panel references this file)
   try {
@@ -543,6 +576,8 @@ app.whenReady().then(async () => {
       setKey: (id, key) => mediaProviders.setKey(id, key),
       clearKey: (id) => mediaProviders.clearKey(id),
     },
+    // --- HISTÓRICO ---
+    history,
   })
   Menu.setApplicationMenu(null)
   createWindow()
@@ -554,6 +589,25 @@ app.whenReady().then(async () => {
 })
 
 app.on('before-quit', () => {
+  // HISTÓRICO §checkpoint de fechamento — panes que continuam abertos entre sessões do app
+  // (nunca passam por pty:kill) perderiam o acumulado ao fechar; grava um checkpoint com o
+  // total corrente de cada um. Sem risco de dobrar: a próxima sessão do app cria um
+  // TelemetryService NOVO (acumulador zerado) — a linha final de cada pane (gravada no seu
+  // eventual pty:kill futuro) soma só o que acumulou DEPOIS deste checkpoint.
+  for (const [id, t] of Object.entries(telemetry.snapshot())) {
+    if (t.tokensIn === 0 && t.tokensOut === 0 && t.cacheRead === 0 && t.cacheWrite === 0) continue
+    history.recordTokenUsage({
+      paneId: id,
+      model: t.model,
+      missionId: missionIdForPane(id),
+      agentName: agentTree.get(id)?.name,
+      inputTokens: t.tokensIn,
+      outputTokens: t.tokensOut,
+      cacheReadTokens: t.cacheRead,
+      cacheWriteTokens: t.cacheWrite,
+      costUsd: t.costUsd,
+    })
+  }
   squad.dispose(); briefing.dispose(); wake.dispose(); telemetry.stop(); cronService.stop()
   ptyHost.dispose(); project.stop(); discussion.abortAll(); void queen?.close()
   try { rmSync(join(app.getPath('userData'), 'queen.json'), { force: true }) } catch { /* ignore */ }

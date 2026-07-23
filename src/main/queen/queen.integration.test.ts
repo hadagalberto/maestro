@@ -64,6 +64,7 @@ function deps(notify = vi.fn()): Parameters<typeof startQueen>[0] {
     onRecipesChanged: vi.fn(),
     onCronChanged: vi.fn(),
     media: { list: () => [], isReady: () => false, reveal: () => null, defaultFor: () => null },
+    history: { logActivity: vi.fn() },
   }
 }
 

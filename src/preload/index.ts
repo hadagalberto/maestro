@@ -73,6 +73,13 @@ const api = {
     ipcRenderer.on('cron:changed', h)
     return () => ipcRenderer.removeListener('cron:changed', h)
   },
+  // HISTÓRICO — mesmo padrão raw-push de onPinsChanged; disparado a cada gravação em
+  // TokenUsageStore/ActivityLog (ver ipcRouter.ts).
+  onHistoryChanged(cb: () => void): () => void {
+    const h = () => cb()
+    ipcRenderer.on('history:changed', h)
+    return () => ipcRenderer.removeListener('history:changed', h)
+  },
 }
 
 contextBridge.exposeInMainWorld('term', api)

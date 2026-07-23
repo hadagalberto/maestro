@@ -53,6 +53,7 @@ function makeDeps(opts?: {
   spawn: ReturnType<typeof vi.fn>
   open: ReturnType<typeof vi.fn>
   close: ReturnType<typeof vi.fn>
+  get: ReturnType<typeof vi.fn>
   del: ReturnType<typeof vi.fn>
   emitMissionsChanged: ReturnType<typeof vi.fn>
   mcpAugment: ReturnType<typeof vi.fn>
@@ -65,6 +66,7 @@ function makeDeps(opts?: {
   const spawn = vi.fn()
   const open = vi.fn()
   const close = vi.fn()
+  const get = vi.fn(() => undefined)
   const del = vi.fn()
   const emitMissionsChanged = vi.fn()
   const emitSkillsChanged = vi.fn()
@@ -81,7 +83,7 @@ function makeDeps(opts?: {
   const root = opts && 'root' in opts ? opts.root : ROOT
   const deps = {
     ptyHost: { kill, spawn },
-    agentTree: { close, open },
+    agentTree: { close, open, get },
     scrollback: { delete: del, save: vi.fn(), load: vi.fn() },
     isTrustedSender: () => true,
     missions,
@@ -133,8 +135,14 @@ function makeDeps(opts?: {
     emitRecipesChanged: vi.fn(),
     emitCronChanged: vi.fn(),
     inventory: opts?.inventory ?? vi.fn(() => []),
+    history: {
+      tokenUsage: vi.fn(() => ({ rows: [], summary: { byMission: [], byAgent: [], byModel: [], byDay: [], totals: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: 0, count: 0 } } })),
+      activity: vi.fn(() => []),
+      recordTokenUsage: vi.fn(),
+      logActivity: vi.fn(),
+    },
   } as unknown as RouterDeps
-  return { deps, kill, spawn, open, close, del, emitMissionsChanged, mcpAugment, skillsAugment, emitSkillsChanged, missions, worktrees }
+  return { deps, kill, spawn, open, close, get, del, emitMissionsChanged, mcpAugment, skillsAugment, emitSkillsChanged, missions, worktrees }
 }
 
 beforeEach(() => {
@@ -601,6 +609,58 @@ describe('ipcRouter recipes:* / cron:* (F8 §4.10)', () => {
     expect(deps.cron.fire).toHaveBeenCalledWith('j1')
     expect(r).toEqual({ at: 1, ok: true })
     expect(deps.emitCronChanged).not.toHaveBeenCalled()
+  })
+})
+
+describe('ipcRouter HISTÓRICO — pty:kill grava tokenUsage / mission:create-archive logam atividade', () => {
+  it('pty:kill com telemetria com tokens → recordTokenUsage ANTES do cleanup (missionId/agentName ainda vivos)', () => {
+    const { deps, missions, get } = makeDeps()
+    const m = missions.create(ROOT, { name: 'M', mode: 'free', intake: '' })
+    missions.attachPane(ROOT, m.id, 'pane-1')
+    get.mockReturnValue({ id: 'pane-1', name: 'reviewer-1' })
+    ;(deps.telemetry.get as ReturnType<typeof vi.fn>).mockReturnValue({
+      'pane-1': { paneId: 'pane-1', source: 'claude', tokensIn: 100, tokensOut: 50, cacheRead: 5, cacheWrite: 2, costUsd: 0.01, model: 'claude-sonnet-5', updatedAt: 1 },
+    })
+    registerIpc(deps)
+    handlers.get('pty:kill')!({}, { id: 'pane-1' })
+    expect(deps.history.recordTokenUsage).toHaveBeenCalledWith({
+      paneId: 'pane-1', model: 'claude-sonnet-5', missionId: m.id, agentName: 'reviewer-1',
+      inputTokens: 100, outputTokens: 50, cacheReadTokens: 5, cacheWriteTokens: 2, costUsd: 0.01,
+    })
+  })
+
+  it('pty:kill sem tokens (source none/estimate zerado) → NÃO grava tokenUsage', () => {
+    const { deps } = makeDeps()
+    ;(deps.telemetry.get as ReturnType<typeof vi.fn>).mockReturnValue({
+      'pane-1': { paneId: 'pane-1', source: 'none', tokensIn: 0, tokensOut: 0, cacheRead: 0, cacheWrite: 0, costUsd: null, updatedAt: 1 },
+    })
+    registerIpc(deps)
+    handlers.get('pty:kill')!({}, { id: 'pane-1' })
+    expect(deps.history.recordTokenUsage).not.toHaveBeenCalled()
+  })
+
+  it('mission:create ok → history.logActivity registra criação', async () => {
+    const { deps } = makeDeps()
+    registerIpc(deps)
+    await invoke('mission:create', { name: 'Auth', mode: 'free', intake: 'x', useWorktree: false })
+    expect(deps.history.logActivity).toHaveBeenCalledWith(expect.objectContaining({ category: 'mission', level: 'info', message: expect.stringContaining('"Auth" criada') }))
+  })
+
+  it('mission:archive ok → history.logActivity registra arquivamento', async () => {
+    const { deps, missions } = makeDeps()
+    const m = missions.create(ROOT, { name: 'Auth', mode: 'free', intake: '' })
+    registerIpc(deps)
+    await invoke('mission:archive', { id: m.id })
+    expect(deps.history.logActivity).toHaveBeenCalledWith(expect.objectContaining({ category: 'mission', missionId: m.id, message: expect.stringContaining('"Auth" arquivada') }))
+  })
+
+  it('history:tokenUsage / history:activity delegam ao dep com os filtros recebidos', async () => {
+    const { deps } = makeDeps()
+    registerIpc(deps)
+    await invoke('history:tokenUsage', { missionId: 'm1' })
+    expect(deps.history.tokenUsage).toHaveBeenCalledWith({ missionId: 'm1' })
+    await invoke('history:activity', { category: 'pane' })
+    expect(deps.history.activity).toHaveBeenCalledWith({ category: 'pane' })
   })
 })
 

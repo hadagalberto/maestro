@@ -29,6 +29,9 @@ import type { CronService } from './cron/cronService'
 import type { InventoryKind, InventoryItem } from '@shared/inventory'
 import type { CliDetection, RemoteProviderView, RemoteProviderInput } from '@shared/providers'
 import type { MediaProviderId, MediaProviderView } from '@shared/media'
+import type { TokenUsageFilter, TokenUsageQueryResult, ActivityFilter, ActivityRow } from '@shared/history'
+import type { TokenUsageInput } from './history/tokenUsage'
+import type { ActivityInput } from './history/activityLog'
 
 export interface RouterDeps {
   config: ConfigStore
@@ -100,6 +103,16 @@ export interface RouterDeps {
     setKey: (id: MediaProviderId, key: string) => MediaProviderView[]
     clearKey: (id: MediaProviderId) => MediaProviderView[]
   }
+  // --- HISTÓRICO (custo/tokens + log de atividade) ---
+  history: {
+    tokenUsage: (f: TokenUsageFilter) => TokenUsageQueryResult
+    activity: (f: ActivityFilter) => ActivityRow[]
+    // grava + emite history:changed. Chamado no pty:kill ANTES de telemetry.paneRemoved
+    // apagar o estado (é ali que missionId/agentName ainda estão vivos — ver comentário
+    // no handler) — nunca em telemetry.paneClosed (evita dobrar contagem, ver tokenUsage.ts).
+    recordTokenUsage: (input: TokenUsageInput) => void
+    logActivity: (input: ActivityInput) => void
+  }
 }
 
 type Handler<C extends IpcChannel> = (args: IpcRequest[C]['args'], e: IpcMainInvokeEvent) => IpcRequest[C]['result'] | Promise<IpcRequest[C]['result']>
@@ -139,6 +152,27 @@ export function registerIpc(deps: RouterDeps): void {
   // root corrente já é o novo quando o renderer manda pty:kill dos panes antigos.
   handle('pty:kill', (a) => {
     deps.ptyHost.kill(a.id)
+    // HISTÓRICO §anti-double-count: captura o total cumulativo do pane AQUI, antes de
+    // agentTree.close/missions.detachPane apagarem missionId/agentName e antes de
+    // telemetry.paneRemoved apagar o acumulador. Uma única linha por pane, só na remoção
+    // real (não em telemetry.paneClosed — processo pode morrer e reabrir via auto-restart
+    // sem o pane sair do grid; ver tokenUsage.ts).
+    const snap = deps.telemetry.get()[a.id]
+    if (snap && (snap.tokensIn > 0 || snap.tokensOut > 0 || snap.cacheRead > 0 || snap.cacheWrite > 0)) {
+      const root = deps.currentProjectRoot()
+      const missionId = root ? deps.missions.list(root).find((m) => m.paneIds.includes(a.id))?.id ?? null : null
+      deps.history.recordTokenUsage({
+        paneId: a.id,
+        model: snap.model,
+        missionId,
+        agentName: deps.agentTree.get(a.id)?.name,
+        inputTokens: snap.tokensIn,
+        outputTokens: snap.tokensOut,
+        cacheReadTokens: snap.cacheRead,
+        cacheWriteTokens: snap.cacheWrite,
+        costUsd: snap.costUsd,
+      })
+    }
     deps.agentTree.close(a.id)
     if (!a.keepScrollback) deps.scrollback.delete?.(a.id)
     deps.missions.detachPane(a.id)
@@ -239,6 +273,7 @@ export function registerIpc(deps: RouterDeps): void {
         maestroProfileId: a.maestroProfileId,
       })
       deps.emitMissionsChanged()
+      deps.history.logActivity({ category: 'mission', level: 'info', missionId: mission.id, message: `missão "${mission.name}" criada${a.useWorktree ? ' (worktree)' : ''}` })
       return { ok: true as const, mission }
     } catch (e) {
       return { ok: false as const, message: e instanceof Error ? e.message : String(e) }
@@ -274,6 +309,7 @@ export function registerIpc(deps: RouterDeps): void {
     }
     deps.missions.setStatus(r, a.id, 'archived')
     deps.emitMissionsChanged()
+    deps.history.logActivity({ category: 'mission', level: 'info', missionId: a.id, message: `missão "${m.name}" arquivada` })
     return { ok: true as const, paneIds: m.paneIds }
   })
 
@@ -364,6 +400,12 @@ export function registerIpc(deps: RouterDeps): void {
   handle('media:setEnabled', (a) => deps.media.setEnabled(a.id, a.enabled))
   handle('media:setKey', (a) => deps.media.setKey(a.id, a.key))
   handle('media:clearKey', (a) => deps.media.clearKey(a.id))
+
+  // HISTÓRICO — leitura read-only (gravação acontece nos pontos de ciclo de vida: pty:kill
+  // acima, mission:create/archive acima, agent_invoke/handoff_submit/mission_set_status em
+  // queen/tools.ts, exit de pane em index.ts).
+  handle('history:tokenUsage', (a) => deps.history.tokenUsage(a))
+  handle('history:activity', (a) => deps.history.activity(a))
 }
 
 export function makeSenderGuard(devUrl: string, isPackaged: boolean) {

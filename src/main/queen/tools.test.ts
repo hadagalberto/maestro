@@ -68,6 +68,7 @@ function deps(over: Partial<Parameters<typeof registerQueenTools>[1]> = {}) {
       reveal: () => null,
       defaultFor: () => null,
     },
+    history: { logActivity: vi.fn() },
     ...over,
   } as Parameters<typeof registerQueenTools>[1]
 }

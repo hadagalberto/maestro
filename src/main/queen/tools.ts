@@ -25,6 +25,7 @@ import type { CronAction, MissionStartInput, RecipeInput } from '@shared/recipes
 import type { MediaModality, MediaProviderId, MediaProviderView } from '@shared/media'
 import { generateImage, generateAudio, generateVideo } from '../media/providers'
 import { join } from 'node:path'
+import type { ActivityInput } from '../history/activityLog'
 
 export interface QueenToolDeps {
   discussionRunner: { start(a: { topic: string; templateKind: Discussion['templateKind']; orchestratorProfileId: string; participantProfileIds: string[]; autonomous: boolean }): Promise<{ id: string }> }
@@ -84,6 +85,10 @@ export interface QueenToolDeps {
     reveal: (id: MediaProviderId) => string | null
     defaultFor: (modality: MediaModality) => MediaProviderId | null
   }
+  // --- HISTÓRICO (log de atividade) — agent_invoke/handoff_submit/mission_set_status são
+  // pontos de ciclo de vida que já existiam; só passamos a registrar. Grava + emite
+  // history:changed (mesmo objeto usado no ipcRouter — ver index.ts).
+  history: { logActivity: (input: ActivityInput) => void }
 }
 
 type ToolResult = { content: { type: 'text'; text: string }[]; isError?: boolean }
@@ -333,6 +338,10 @@ export function registerQueenTools(mcp: McpServer, deps: QueenToolDeps, caller: 
     if (!m) return err('missão não encontrada')
     // gate: avisa o humano; o maestro fica aguardando (nenhum wake até a decisão via mission:gate)
     if (status === 'gate') deps.notify('Maestro — gate de aprovação', reason || m.name)
+    deps.history.logActivity({
+      category: 'mission', level: status === 'gate' ? 'warn' : 'info', missionId: m.id,
+      message: `missão "${m.name}" → ${status}${reason ? `: ${reason}` : ''}`,
+    })
     return missionsChanged(json(m))
   })
 
@@ -439,6 +448,10 @@ export function registerQueenTools(mcp: McpServer, deps: QueenToolDeps, caller: 
           if (block) briefing = `${briefing}\n\n${block}`
         }
         deps.briefing.inject(workerId, briefing)
+        deps.history.logActivity({
+          category: 'agent', level: 'info', missionId, paneId: workerId,
+          message: `agente "${resolved.agentName}" invocado (pane ${workerId})`,
+        })
         return json({ terminalId: workerId })
       } catch (e) {
         return err(e instanceof Error ? e.message : String(e))
@@ -503,6 +516,10 @@ export function registerQueenTools(mcp: McpServer, deps: QueenToolDeps, caller: 
     deps.wake.wake(to, `[maestro] handoff recebido de "${agentName}" (${payload.status}): ${truncated} — use handoff_list para detalhes.`)
     if (!payload.keepPane) deps.squad.scheduleClose(caller.terminalId)
     deps.onHandoffsChanged()
+    deps.history.logActivity({
+      category: 'handoff', level: payload.status === 'blocked' ? 'warn' : 'info', missionId, paneId: caller.terminalId,
+      message: `entrega de "${agentName}" (${payload.status}): ${truncated}`,
+    })
     return json({ id: handoff.id, accepted: true, paneClosesInMs: payload.keepPane ? null : deps.squad.closeDelayMs })
   })
 
