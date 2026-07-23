@@ -175,6 +175,11 @@ function skillsAugmentImpl(command: string, profileId: string | undefined, paneI
   return computeSkillsAugment(command, allowed, enforcerPaths)
 }
 
+// Gap pré-existente ratificado no parecer da fase Painel (desvio 2): scanned vem de
+// skillScanner.scan(), que só vê diretórios com SKILL.md — agents/*.md e hooks em
+// settings.json não são detectados. Efeito: para type agent/hook o botão do Marketplace
+// sempre mostra "instalar" (nunca "reinstalar"), mesmo já instalado. Backlog: estender o
+// scan em src/main/skills/scanner.ts.
 function installedClisFor(scanned: SkillInfo[], id: string): SkillCli[] {
   const found = scanned.find((s) => s.id.toLowerCase() === id.toLowerCase())
   return found ? [...new Set(found.presences.map((p) => p.cli))] : []
