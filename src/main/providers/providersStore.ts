@@ -16,6 +16,12 @@ export class ProvidersStore {
     return this.raw().map((p) => ({ ...p, hasKey: this.keys.has(p.id) }))
   }
 
+  // Uso interno (main-only, ex.: testRemote precisa do baseUrl cru pra montar a request) —
+  // não confundir com list()/RemoteProviderView, que é o shape exposto ao renderer.
+  get(id: string): RemoteProviderConfig | undefined {
+    return this.raw().find((p) => p.id === id)
+  }
+
   add(input: RemoteProviderInput): RemoteProviderView[] {
     const entry: RemoteProviderConfig = {
       id: randomUUID(),

@@ -52,6 +52,7 @@ import type { InventoryKind } from '@shared/inventory'
 import { detectClis } from './providers/detect'
 import { KeyStore } from './providers/keyStore'
 import { ProvidersStore } from './providers/providersStore'
+import { testConnectivity } from './providers/testRemote'
 
 const DEV_URL = process.env['ELECTRON_RENDERER_URL'] ?? 'http://localhost:5173'
 const scrollbackStore = new ScrollbackStore(join(app.getPath('userData'), 'scrollback'))
@@ -476,7 +477,15 @@ app.whenReady().then(async () => {
       removeRemote: (id) => providersStore.remove(id),
       setKey: (id, key) => providersStore.setKey(id, key),
       clearKey: (id) => providersStore.clearKey(id),
-      testRemote: (id) => providersStore.testPresence(id),
+      // Teste de conectividade real (decisão do consultor F9): testPresence() é a
+      // pré-condição (baseUrl + key configuradas); só então chamamos o endpoint de fato.
+      // Nunca disparado automaticamente — só no clique do botão "testar" no painel.
+      testRemote: async (id: string) => {
+        const pres = providersStore.testPresence(id)
+        if (!pres.ok) return pres
+        const p = providersStore.get(id)!
+        return testConnectivity(p, providerKeys.reveal(id)!, fetch)
+      },
     },
   })
   Menu.setApplicationMenu(null)

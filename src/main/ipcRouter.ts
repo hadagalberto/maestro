@@ -90,7 +90,7 @@ export interface RouterDeps {
     removeRemote: (id: string) => RemoteProviderView[]
     setKey: (id: string, key: string) => RemoteProviderView[]
     clearKey: (id: string) => RemoteProviderView[]
-    testRemote: (id: string) => { ok: boolean; message?: string }
+    testRemote: (id: string) => { ok: boolean; message?: string } | Promise<{ ok: boolean; message?: string }>
   }
 }
 
