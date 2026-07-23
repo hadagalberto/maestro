@@ -104,3 +104,37 @@ test('clicar num item abre o detalhe com descrição, arquivos e CLIs compatíve
   await expect.element(screen.getByTestId('marketplace-detail')).toHaveTextContent('agente revisor')
   await expect.element(screen.getByTestId('marketplace-detail')).toHaveTextContent('agents/reviewer-agent/agent.md')
 })
+
+test('botão atualizar chama catalog:refresh e depois catalog:search com a query corrente', async () => {
+  const screen = await render(<MarketplacePanel onClose={() => {}} />)
+  await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith('catalog:search', { query: '' }))
+
+  await screen.getByTestId('marketplace-search-input').fill('worktree')
+  await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith('catalog:search', { query: 'worktree' }))
+  invoke.mockClear()
+
+  await screen.getByTestId('marketplace-refresh').click()
+  await vi.waitFor(() => {
+    const calls = invoke.mock.calls.map((c) => c[0])
+    expect(calls).toContain('catalog:refresh')
+    expect(calls).toContain('catalog:search')
+  })
+  expect(invoke).toHaveBeenCalledWith('catalog:search', { query: 'worktree' })
+})
+
+test('banner stale some depois que o retry no banner traz dados frescos', async () => {
+  let stale = true
+  invoke = vi.fn(async (ch: string) => {
+    if (ch === 'catalog:refresh') { stale = false; return { ok: true, stale: false } }
+    if (ch === 'catalog:search') return { items: ITEMS, stale }
+    return undefined
+  })
+  ;(window as unknown as { term: unknown }).term = { invoke }
+
+  const screen = await render(<MarketplacePanel onClose={() => {}} />)
+  await expect.element(screen.getByTestId('marketplace-stale-banner')).toBeVisible()
+
+  await screen.getByTestId('marketplace-stale-retry').click()
+  await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith('catalog:refresh', undefined))
+  await expect.element(screen.getByTestId('marketplace-stale-banner')).not.toBeInTheDocument()
+})

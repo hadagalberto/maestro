@@ -45,6 +45,7 @@ export function MarketplacePanel({ onClose }: { onClose: () => void }) {
   const [installingId, setInstallingId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [refreshing, setRefreshing] = useState(false)
 
   const search = useCallback(async (q: string) => {
     try {
@@ -65,6 +66,22 @@ export function MarketplacePanel({ onClose }: { onClose: () => void }) {
     () => items.filter((it) => typeFilter === 'all' || catalogItemType(it) === typeFilter),
     [items, typeFilter],
   )
+
+  // Dúvida 1 do parecer da fase Painel: força catalog:index ignorar TTL (catalog:refresh já
+  // existe ponta a ponta desde a fase anterior, só faltava o consumidor na UI) e re-hidrata
+  // items+stale via search() — é o único jeito do usuário forçar re-busca sem esperar o TTL de 15min.
+  async function refresh() {
+    setRefreshing(true)
+    setError(null)
+    try {
+      await window.term.invoke('catalog:refresh', undefined)
+      await search(query)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setRefreshing(false)
+    }
+  }
 
   async function install(id: string) {
     setInstallingId(id)
@@ -91,13 +108,31 @@ export function MarketplacePanel({ onClose }: { onClose: () => void }) {
           <span className="font-medium" data-testid="marketplace-title">
             Marketplace — {filtered.length} componente{filtered.length === 1 ? '' : 's'}
           </span>
-          <button type="button" onClick={onClose} className="ml-auto text-xs text-zinc-400 hover:text-zinc-200">
+          <button
+            type="button"
+            data-testid="marketplace-refresh"
+            disabled={refreshing}
+            onClick={() => void refresh()}
+            className="ml-auto text-xs text-zinc-400 hover:text-zinc-200 disabled:opacity-50"
+          >
+            {refreshing ? 'atualizando…' : 'atualizar'}
+          </button>
+          <button type="button" onClick={onClose} className="text-xs text-zinc-400 hover:text-zinc-200">
             fechar
           </button>
         </div>
         {stale && (
           <div data-testid="marketplace-stale-banner" className="border-b border-amber-800/60 bg-amber-900/30 px-3 py-1.5 text-[11px] text-amber-300">
-            offline — mostrando cache
+            offline — mostrando cache{' '}
+            <button
+              type="button"
+              data-testid="marketplace-stale-retry"
+              disabled={refreshing}
+              onClick={() => void refresh()}
+              className="underline hover:text-amber-200 disabled:opacity-50"
+            >
+              tentar de novo
+            </button>
           </div>
         )}
         <div className="flex border-b border-zinc-800">
