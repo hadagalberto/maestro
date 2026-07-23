@@ -37,9 +37,11 @@ async function saveArtifact(outDir: string, ext: string, data: Buffer): Promise<
   return full
 }
 
+// gpt-image-1 só aceita 1024x1024 / 1536x1024 / 1024x1536 / auto — os tamanhos 1792x1024 e
+// 1024x1792 são do DALL-E 3 e retornam 400 em gpt-image-1.
 function aspectToOpenAiSize(aspect?: string): string {
-  if (aspect === '16:9') return '1792x1024'
-  if (aspect === '9:16') return '1024x1792'
+  if (aspect === '16:9') return '1536x1024'
+  if (aspect === '9:16') return '1024x1536'
   return '1024x1024'
 }
 
@@ -54,26 +56,33 @@ export async function generateImage(opts: GenerateImageOpts, fetchImpl: FetchImp
       headers: { 'content-type': 'application/json', authorization: `Bearer ${opts.apiKey}` },
       body: JSON.stringify({ model: 'gpt-image-1', prompt: opts.prompt, size: aspectToOpenAiSize(opts.aspect), n: 1 }),
     })
-    if (!res.ok) throw new Error(`OpenAI image HTTP ${res.status}`)
+    if (!res.ok) {
+      const detail = await res.text().catch(() => '')
+      throw new Error(`OpenAI image HTTP ${res.status}: ${detail.slice(0, 300)}`)
+    }
     const body = (await res.json()) as { data?: { b64_json?: string }[] }
     const b64 = body.data?.[0]?.b64_json
     if (!b64) throw new Error('OpenAI image: resposta sem imagem')
     return { path: await saveArtifact(opts.outDir, 'png', Buffer.from(b64, 'base64')) }
   }
 
-  // imageGoogle — Gemini (generateContent com responseModalities incluindo IMAGE)
+  // imageGoogle — Gemini (generateContent com responseModalities incluindo IMAGE). Algumas
+  // versões do modelo rejeitam responseModalities: ['IMAGE'] sozinho — exige TEXT + IMAGE.
   const genConfig = opts.aspect && GEMINI_ASPECTS.has(opts.aspect)
-    ? { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: opts.aspect } }
-    : { responseModalities: ['IMAGE'] }
+    ? { responseModalities: ['TEXT', 'IMAGE'], imageConfig: { aspectRatio: opts.aspect } }
+    : { responseModalities: ['TEXT', 'IMAGE'] }
   const res = await fetchImpl(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent?key=${opts.apiKey}`,
+    'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent',
     {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': opts.apiKey },
       body: JSON.stringify({ contents: [{ parts: [{ text: opts.prompt }] }], generationConfig: genConfig }),
     },
   )
-  if (!res.ok) throw new Error(`Google image HTTP ${res.status}`)
+  if (!res.ok) {
+    const detail = await res.text().catch(() => '')
+    throw new Error(`Google image HTTP ${res.status}: ${detail.slice(0, 300)}`)
+  }
   const body = (await res.json()) as { candidates?: { content?: { parts?: { inlineData?: { data?: string } }[] } }[] }
   const b64 = body.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data)?.inlineData?.data
   if (!b64) throw new Error('Google image: resposta sem imagem')
@@ -87,36 +96,58 @@ interface ReplicatePrediction {
   error?: string
 }
 
-// Replicate roda async: `Prefer: wait` pede ao servidor pra aguardar até ~60s e devolver
-// já resolvido; se ainda estiver `starting`/`processing`, faz poll curto no urls.get.
+// Allowlist de modelos oficiais Replicate para video_generate — o enum na tool (queen/tools.ts)
+// é a allowlist real; isso aqui só resolve o id pro path do modelo. seedance-1-lite é o default
+// (mais barato/rápido, bom para smoke test).
+const REPLICATE_VIDEO_MODELS = {
+  'seedance-1-lite': 'bytedance/seedance-1-lite',
+  'kling-v2.1': 'kwaivgi/kling-v2.1',
+  'wan-2.2-t2v-fast': 'wan-video/wan-2.2-t2v-fast',
+} as const
+
+// Replicate roda async: `Prefer: wait` pede ao servidor pra aguardar até ~60s e devolver já
+// resolvido; se ainda estiver `starting`/`processing`, faz poll no urls.get. Kling/Seedance
+// levam rotineiramente 2-5min — orçamento de ~5min (150 x 2s).
 async function resolveReplicateOutput(
   first: ReplicatePrediction,
   apiKey: string,
   fetchImpl: FetchImpl,
-  maxPolls = 30,
-  delayMs = 1000,
+  maxPolls = 150,
+  delayMs = 2000,
 ): Promise<string | null> {
   let cur = first
   let tries = 0
   while (cur.status !== 'succeeded' && cur.status !== 'failed' && cur.status !== 'canceled' && cur.urls?.get && tries < maxPolls) {
     await new Promise((r) => setTimeout(r, delayMs))
     const poll = await fetchImpl(cur.urls.get, { headers: { authorization: `Bearer ${apiKey}` } })
-    if (!poll.ok) throw new Error(`Replicate poll HTTP ${poll.status}`)
+    if (!poll.ok) {
+      const detail = await poll.text().catch(() => '')
+      throw new Error(`Replicate poll HTTP ${poll.status}: ${detail.slice(0, 300)}`)
+    }
     cur = (await poll.json()) as ReplicatePrediction
     tries++
   }
-  if (cur.status !== 'succeeded') return null
-  const out = cur.output
-  return Array.isArray(out) ? (out[out.length - 1] ?? null) : (out ?? null)
+  if (cur.status === 'succeeded') {
+    const out = cur.output
+    return Array.isArray(out) ? (out[out.length - 1] ?? null) : (out ?? null)
+  }
+  if (cur.status !== 'failed' && cur.status !== 'canceled') {
+    throw new Error('Replicate: timeout aguardando o Replicate')
+  }
+  return null
 }
 
 export async function generateVideo(opts: GenerateVideoOpts, fetchImpl: FetchImpl = fetch): Promise<{ path: string }> {
-  const res = await fetchImpl('https://api.replicate.com/v1/predictions', {
+  const model = REPLICATE_VIDEO_MODELS['seedance-1-lite']
+  const res = await fetchImpl(`https://api.replicate.com/v1/models/${model}/predictions`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${opts.apiKey}`, prefer: 'wait' },
     body: JSON.stringify({ input: { prompt: opts.prompt } }),
   })
-  if (!res.ok) throw new Error(`Replicate HTTP ${res.status}`)
+  if (!res.ok) {
+    const detail = await res.text().catch(() => '')
+    throw new Error(`Replicate HTTP ${res.status}: ${detail.slice(0, 300)}`)
+  }
   const body = (await res.json()) as ReplicatePrediction
   const output = await resolveReplicateOutput(body, opts.apiKey, fetchImpl)
   if (!output) throw new Error(body.error ?? 'Replicate: geração sem output')
@@ -133,7 +164,10 @@ export async function generateAudio(opts: GenerateAudioOpts, fetchImpl: FetchImp
     headers: { 'content-type': 'application/json', 'xi-api-key': opts.apiKey },
     body: JSON.stringify({ text: opts.text, model_id: 'eleven_multilingual_v2' }),
   })
-  if (!res.ok) throw new Error(`ElevenLabs HTTP ${res.status}`)
+  if (!res.ok) {
+    const detail = await res.text().catch(() => '')
+    throw new Error(`ElevenLabs HTTP ${res.status}: ${detail.slice(0, 300)}`)
+  }
   const buf = Buffer.from(await res.arrayBuffer())
   return { path: await saveArtifact(opts.outDir, 'mp3', buf) }
 }

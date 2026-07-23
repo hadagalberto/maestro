@@ -1099,7 +1099,7 @@ describe('registerQueenTools', () => {
     it('video_generate com fetch mockado (Replicate síncrono) grava o arquivo mp4', async () => {
       fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url: unknown) => {
         const u = String(url)
-        if (u.includes('replicate.com/v1/predictions')) {
+        if (u.includes('/models/bytedance/seedance-1-lite/predictions')) {
           return { ok: true, json: async () => ({ status: 'succeeded', output: 'https://cdn.example/vid.mp4' }) } as Response
         }
         return { ok: true, arrayBuffer: async () => new TextEncoder().encode('fake-mp4-bytes').buffer } as Response

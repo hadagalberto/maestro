@@ -5,10 +5,10 @@ import { join } from 'node:path'
 import { generateImage, generateVideo, generateAudio, type FetchImpl } from './providers'
 
 function jsonRes(body: unknown, ok = true): Response {
-  return { ok, status: ok ? 200 : 500, json: async () => body } as unknown as Response
+  return { ok, status: ok ? 200 : 500, json: async () => body, text: async () => JSON.stringify(body) } as unknown as Response
 }
 function binRes(bytes: string, ok = true): Response {
-  return { ok, status: ok ? 200 : 500, arrayBuffer: async () => new TextEncoder().encode(bytes).buffer } as unknown as Response
+  return { ok, status: ok ? 200 : 500, arrayBuffer: async () => new TextEncoder().encode(bytes).buffer, text: async () => bytes } as unknown as Response
 }
 
 describe('media/providers', () => {
@@ -39,6 +39,17 @@ describe('media/providers', () => {
       .rejects.toThrow(/sem imagem/)
   })
 
+  it('generateImage(imageGoogle) manda a key no header x-goog-api-key, nunca na query string', async () => {
+    const b64 = Buffer.from('fake-png-2').toString('base64')
+    const fetchImpl: FetchImpl = (async (url: string, init?: RequestInit) => {
+      expect(url).not.toContain('key=')
+      expect((init?.headers as Record<string, string>)?.['x-goog-api-key']).toBe('minha-key-secreta')
+      return jsonRes({ candidates: [{ content: { parts: [{ inlineData: { data: b64 } }] } }] })
+    }) as FetchImpl
+    const dir = outDir()
+    await generateImage({ provider: 'imageGoogle', prompt: 'x', apiKey: 'minha-key-secreta', outDir: dir }, fetchImpl)
+  })
+
   it('generateImage(imageGoogle) HTTP não-ok → rejeita com o status', async () => {
     const fetchImpl: FetchImpl = (async () => jsonRes({}, false)) as FetchImpl
     await expect(generateImage({ provider: 'imageGoogle', prompt: 'x', apiKey: 'k', outDir: outDir() }, fetchImpl))
@@ -56,14 +67,14 @@ describe('media/providers', () => {
     const dir = outDir()
     const { path } = await generateImage({ provider: 'imageOpenai', prompt: 'um cão', aspect: '16:9', apiKey: 'k', outDir: dir }, fetchImpl)
     expect(readFileSync(path).toString()).toBe('fake-openai-png')
-    expect(sentBody.size).toBe('1792x1024')
+    expect(sentBody.size).toBe('1536x1024')
   })
 
   it('generateVideo(videoReplicate) síncrono (status já succeeded) baixa e grava mp4', async () => {
     const calls: string[] = []
     const fetchImpl: FetchImpl = (async (url: string) => {
       calls.push(String(url))
-      if (String(url).includes('replicate.com/v1/predictions')) {
+      if (String(url).includes('/models/bytedance/seedance-1-lite/predictions')) {
         return jsonRes({ status: 'succeeded', output: 'https://cdn.example/vid.mp4' })
       }
       return binRes('fake-mp4')
@@ -79,7 +90,7 @@ describe('media/providers', () => {
     let polled = 0
     const fetchImpl: FetchImpl = (async (url: string) => {
       const u = String(url)
-      if (u.includes('/predictions') && !u.includes('/poll')) {
+      if (u.includes('/models/') && u.includes('/predictions') && !u.includes('/poll')) {
         return jsonRes({ status: 'starting', urls: { get: 'https://api.replicate.com/v1/predictions/poll' } })
       }
       if (u.includes('/poll')) {
