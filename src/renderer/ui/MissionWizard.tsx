@@ -9,6 +9,11 @@ import { useGrid } from '../store/gridStore'
 import { useSettings } from '../store/settingsStore'
 import { paneFromProfile } from '../missions/paneFromProfile'
 import { basename } from '../util/basename'
+// F8 (Harness automático) §3.4 ponto 3 — classificador local + tabela efetiva para o chip
+// explicável do passo 2 (tipo · complexidade · confiança, com pré-preenchimento editável).
+import { classify, type Classification } from '@shared/taskClassifier'
+import { TASK_TYPES, COMPLEXITIES, type TaskType, type Complexity } from '@shared/taskTypes'
+import { effectiveHarness } from '@shared/harnessTable'
 
 /**
  * F8 §4.14 — resolve um roster entry de receita contra os perfis efetivos do projeto:
@@ -48,6 +53,10 @@ export function squadPreamble(roster: MissionRosterEntry[], intake: string): str
     'devolve via handoff_submit e você acompanha com handoff_list. Ao concluir uma etapa',
     'Reparta por complexidade: tarefa simples/repetitiva → passe um model mais barato/rápido',
     '(ex.: haiku, sonnet) e effort baixo; reserve o modelo forte (default) só para o trabalho difícil.',
+    'Harness automático: se model/effort ficarem de fora, agent_invoke também aceita taskType',
+    '(fix/feature/refactor/investigate/review/test/docs/design/ops) e complexity',
+    '(trivial/simples/media/complexa/fronteira) — quando o harness automático está ligado nas',
+    'configurações, esses dois campos resolvem model/effort pela tabela em vez do default.',
     'que precise de aprovação humana, chame mission_set_status(status:"gate", reason).',
     'Se você foi reiniciado, re-sincronize o estado com handoff_list antes de delegar de novo — workers órfãos podem estar abertos.',
     'Worker travado ou que nunca entrega: cobre via read_terminal/write_terminal e, se necessário, feche com kill_terminal.',
@@ -125,6 +134,44 @@ export function MissionWizard({ onClose, initialRecipeId }: { onClose: () => voi
 
   // maestro = agentes role orchestrator do catálogo (F3); roster = qualquer agente
   const orchestrators = useMemo(() => profiles.filter((p) => p.role === 'orchestrator'), [profiles])
+
+  // F8 (Harness automático) §3.4 ponto 3 — chip explicável do intake. Debounce 300ms (mesmo
+  // molde de MarketplacePanel.tsx). `chipTouched` trava o pré-preenchimento automático assim
+  // que o usuário editar um dos selects manualmente — nunca sobrescreve escolha manual.
+  const harnessOverride = useSettings((s) => s.settings.harnessOverride)
+  const harnessTable = useMemo(() => effectiveHarness(harnessOverride), [harnessOverride])
+  const [classification, setClassification] = useState<Classification | null>(null)
+  const [chipType, setChipType] = useState<TaskType | ''>('')
+  const [chipComplexity, setChipComplexity] = useState<Complexity>('media')
+  const [chipTouched, setChipTouched] = useState(false)
+
+  useEffect(() => {
+    if (selectedRecipe || !intake.trim()) {
+      setClassification(null)
+      return
+    }
+    const t = setTimeout(() => {
+      const c = classify(intake)
+      setClassification(c)
+      // confiança < 0.5 (ou tipo null) não aplica nada — só informa (design §4.2)
+      if (!chipTouched && c.type && c.confidence >= 0.5) {
+        setChipType(c.type)
+        setChipComplexity(c.complexity)
+      }
+    }, 300)
+    return () => clearTimeout(t)
+  }, [intake, selectedRecipe, chipTouched])
+
+  const chipLabel = classification
+    ? classification.type && classification.confidence >= 0.5
+      ? `${classification.type} · ${classification.complexity} · ${classification.confidence.toFixed(2)}`
+      : 'não classificado'
+    : ''
+
+  function signalTooltip(c: Classification): string {
+    if (c.signals.length === 0) return 'sem sinal — texto curto ou vago demais'
+    return c.signals.slice(0, 3).map((s) => `${s.id}: "${s.evidence}" (peso ${s.weight})`).join('\n')
+  }
 
   useEffect(() => {
     let cancelled = false
@@ -283,9 +330,16 @@ export function MissionWizard({ onClose, initialRecipeId }: { onClose: () => voi
           const gatesText = selectedRecipe && selectedRecipe.gates.length > 0
             ? `\n\nGates de aprovação da receita:\n${selectedRecipe.gates.map((g) => `- ${g.label}`).join('\n')}`
             : ''
+          // F8 (Harness automático) §3.4 ponto 3 — chip aceito (ou corrigido) no passo 2 vira
+          // contexto explícito para o maestro logo de cara. Só quando há intake livre (não
+          // receita — o chip fica escondido nesse caminho, ver JSX) e um tipo foi definido.
+          const classificationText = !selectedRecipe && chipType
+            ? `\n\nClassificação sugerida da missão: tipo=${chipType}, complexidade=${chipComplexity} ` +
+              '(heurística local — reclassifique cada agent_invoke individualmente via taskType/complexity se fizer mais sentido).'
+            : ''
           void window.term.invoke('mission:injectBriefing', {
             paneId: pane.id,
-            briefing: squadPreamble(roster, finalIntake) + gatesText,
+            briefing: squadPreamble(roster, finalIntake) + gatesText + classificationText,
           })
         }
       }
@@ -422,10 +476,55 @@ export function MissionWizard({ onClose, initialRecipeId }: { onClose: () => voi
                   value={intake}
                   onChange={(e) => setIntake(e.target.value)}
                   rows={4}
-                  className="mb-4 w-full rounded bg-zinc-800 p-2"
+                  className="mb-2 w-full rounded bg-zinc-800 p-2"
                   placeholder="Contexto para os agentes…"
                   data-testid="mission-intake"
                 />
+                {intake.trim().length > 0 && (
+                  <div
+                    className="mb-4 rounded border border-zinc-800 bg-zinc-950/40 p-2 text-[11px]"
+                    data-testid="harness-chip-box"
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className="rounded bg-zinc-800 px-2 py-0.5 font-mono text-zinc-200"
+                        data-testid="harness-chip"
+                        title={classification ? signalTooltip(classification) : ''}
+                      >
+                        {chipLabel || 'classificando…'}
+                      </span>
+                      <select
+                        aria-label="harness-type"
+                        data-testid="harness-type-select"
+                        value={chipType}
+                        onChange={(e) => { setChipTouched(true); setChipType(e.target.value as TaskType | '') }}
+                        className="rounded bg-zinc-800 px-1 py-0.5"
+                      >
+                        <option value="">— não classificado —</option>
+                        {TASK_TYPES.map((t) => (
+                          <option key={t} value={t}>{t}</option>
+                        ))}
+                      </select>
+                      <select
+                        aria-label="harness-complexity"
+                        data-testid="harness-complexity-select"
+                        value={chipComplexity}
+                        onChange={(e) => { setChipTouched(true); setChipComplexity(e.target.value as Complexity) }}
+                        className="rounded bg-zinc-800 px-1 py-0.5"
+                      >
+                        {COMPLEXITIES.map((c) => (
+                          <option key={c} value={c}>{c}</option>
+                        ))}
+                      </select>
+                    </div>
+                    {chipType && (
+                      <div className="mt-1 text-zinc-500" data-testid="harness-suggestion">
+                        skills sugeridas: {harnessTable[chipType].skills.join(', ') || '—'} · gates sugeridos:{' '}
+                        {harnessTable[chipType].gates.map((g) => g.label).join(', ') || '—'}
+                      </div>
+                    )}
+                  </div>
+                )}
               </>
             )}
 

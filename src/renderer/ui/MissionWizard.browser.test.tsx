@@ -446,3 +446,136 @@ test('cria com receita: intake materializado + gates anexados ao briefing', asyn
   expect(briefingCall).toBeTruthy()
   expect((briefingCall![1] as { briefing: string }).briefing).toContain('Aprovar styleboard')
 })
+
+// --- F8 (Harness automático) §3.4 ponto 3 — chip explicável do intake ---
+
+test('squadPreamble documenta taskType/complexity de agent_invoke', () => {
+  const s = squadPreamble([{ agent: 'Coder', profileId: 'coder', role: 'executor' }], 'faça X')
+  expect(s).toMatch(/taskType/)
+  expect(s).toMatch(/complexity/)
+})
+
+test('chip aparece ao digitar intake e some com o campo vazio', async () => {
+  mockTerm({ isRepo: true })
+  const screen = await render(<MissionWizard onClose={() => {}} />)
+  await screen.getByRole('button', { name: 'Continuar' }).click()
+  await expect.element(screen.getByTestId('harness-chip-box')).not.toBeInTheDocument()
+
+  await screen.getByPlaceholder('Contexto para os agentes…').fill('Corrigir o bug que quebra o login')
+  await expect.element(screen.getByTestId('harness-chip-box')).toBeVisible()
+
+  await screen.getByPlaceholder('Contexto para os agentes…').fill('')
+  await expect.element(screen.getByTestId('harness-chip-box')).not.toBeInTheDocument()
+})
+
+test('confiança >= 0.5 pré-preenche os selects de tipo/complexidade (editável)', async () => {
+  mockTerm({ isRepo: true })
+  const screen = await render(<MissionWizard onClose={() => {}} />)
+  await screen.getByRole('button', { name: 'Continuar' }).click()
+
+  await screen.getByPlaceholder('Contexto para os agentes…')
+    .fill('Corrigir o bug que quebra o login quando a senha tem caractere especial')
+
+  await vi.waitFor(() => {
+    const el = screen.getByTestId('harness-chip').element() as HTMLElement
+    expect(el.textContent).toMatch(/^fix ·/)
+  })
+  await expect.element(screen.getByTestId('harness-type-select')).toHaveValue('fix')
+
+  // corrige manualmente — 1 clique, e nunca mais volta a ser sobrescrito pela heurística
+  await screen.getByTestId('harness-type-select').selectOptions('refactor')
+  await expect.element(screen.getByTestId('harness-type-select')).toHaveValue('refactor')
+
+  await screen.getByPlaceholder('Contexto para os agentes…')
+    .fill('Corrigir o bug que quebra o login quando a senha tem caractere especial - editado')
+  await new Promise((resolve) => setTimeout(resolve, 400)) // espera passar a janela de debounce (300ms)
+  await expect.element(screen.getByTestId('harness-type-select')).toHaveValue('refactor')
+})
+
+test('tooltip do chip lista os 3 sinais de maior peso com o trecho casado', async () => {
+  mockTerm({ isRepo: true })
+  const screen = await render(<MissionWizard onClose={() => {}} />)
+  await screen.getByRole('button', { name: 'Continuar' }).click()
+  await screen.getByPlaceholder('Contexto para os agentes…')
+    .fill('Corrigir o bug que quebra o login quando a senha tem caractere especial')
+
+  await vi.waitFor(() => {
+    const el = screen.getByTestId('harness-chip').element() as HTMLElement
+    expect(el.getAttribute('title')).toBeTruthy()
+  })
+  const title = (screen.getByTestId('harness-chip').element() as HTMLElement).getAttribute('title')!
+  expect(title.split('\n').length).toBeLessThanOrEqual(3)
+  expect(title).toMatch(/corrig/i)
+})
+
+test('confiança baixa (texto vago/curto) não aplica nada — chip fica "não classificado"', async () => {
+  mockTerm({ isRepo: true })
+  const screen = await render(<MissionWizard onClose={() => {}} />)
+  await screen.getByRole('button', { name: 'Continuar' }).click()
+  await screen.getByPlaceholder('Contexto para os agentes…').fill('oi tudo bem')
+
+  await vi.waitFor(() => {
+    const el = screen.getByTestId('harness-chip').element() as HTMLElement
+    expect(el.textContent).toBe('não classificado')
+  })
+  await expect.element(screen.getByTestId('harness-type-select')).toHaveValue('')
+})
+
+test('skills/gates sugeridos aparecem quando um tipo está selecionado', async () => {
+  mockTerm({ isRepo: true })
+  const screen = await render(<MissionWizard onClose={() => {}} />)
+  await screen.getByRole('button', { name: 'Continuar' }).click()
+  await screen.getByPlaceholder('Contexto para os agentes…')
+    .fill('Documentar o processo de deploy no README.md')
+
+  await vi.waitFor(() => {
+    const el = screen.getByTestId('harness-chip').element() as HTMLElement
+    expect(el.textContent).toMatch(/^docs ·/)
+  })
+  await expect.element(screen.getByTestId('harness-suggestion')).toBeVisible()
+  await expect.element(screen.getByTestId('harness-suggestion')).toHaveTextContent('readme-updater')
+})
+
+test('receita ativa esconde o chip (intake não é texto livre)', async () => {
+  useProject.setState({ ...emptyProject, currentProject: '/repos/app', profiles: SQUAD_PROFILES as never })
+  mockTerm({ isRepo: false, recipes: [RECIPE] })
+  const screen = await render(<MissionWizard onClose={() => {}} />)
+  await screen.getByTestId('wizard-recipe-select').selectOptions('Site Factory (da casa)')
+  await screen.getByRole('button', { name: 'Continuar' }).click()
+  await expect.element(screen.getByTestId('harness-chip-box')).not.toBeInTheDocument()
+})
+
+test('squad: chip aceito entra como contexto extra no briefing do maestro', async () => {
+  useProject.setState({ ...emptyProject, currentProject: '/repos/app', profiles: SQUAD_PROFILES as never })
+  useGrid.setState({ panes: [], activePaneId: null, exited: {}, status: {}, maximizedId: null })
+  const invoke = mockTerm({
+    isRepo: false,
+    create: async (args) => ({
+      ok: true,
+      mission: {
+        id: 'm-chip', name: (args as { name: string }).name, mode: 'squad', status: 'draft',
+        intake: (args as { intake: string }).intake, paneIds: [], createdAt: 1,
+      },
+    }),
+  })
+  const screen = await render(<MissionWizard onClose={() => {}} />)
+
+  await screen.getByTestId('mode-squad').click()
+  await screen.getByRole('button', { name: 'Continuar' }).click()
+  await screen.getByPlaceholder('ex: fix auth').fill('squad com harness')
+  await screen.getByPlaceholder('Contexto para os agentes…')
+    .fill('Corrigir o bug que quebra o login quando a senha tem caractere especial')
+  await vi.waitFor(() => {
+    const el = screen.getByTestId('harness-chip').element() as HTMLElement
+    expect(el.textContent).toMatch(/^fix ·/)
+  })
+  await screen.getByTestId('maestro-select').selectOptions('Maestro')
+  await screen.getByTestId('roster-chip-coder').click()
+  await screen.getByRole('button', { name: 'Continuar' }).click()
+  await screen.getByTestId('create-mission').click()
+
+  await vi.waitFor(() => { expect(useMissions.getState().activeMissionId).toBe('m-chip') })
+  const briefingCall = invoke.mock.calls.find((c) => c[0] === 'mission:injectBriefing')
+  expect(briefingCall).toBeTruthy()
+  expect((briefingCall![1] as { briefing: string }).briefing).toContain('Classificação sugerida da missão: tipo=fix')
+})
