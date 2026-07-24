@@ -75,6 +75,17 @@ const settingsPatchSchema = z.object({
     baseUrl: z.string().min(1),
     models: z.array(z.string()),
   })),
+  // F8 (Harness automático) — tier → model concreto, por CLI. Aditivo/opcional em todos os
+  // níveis: chave de CLI ausente ou tier ausente = sem override (ver types.ts).
+  modelTiers: z.record(
+    z.string(),
+    z.object({ barato: z.string(), medio: z.string(), forte: z.string() }).partial(),
+  ),
+  // F8 (Harness automático) — liga classificação automática + escolhe classificador.
+  autoHarness: z.object({
+    enabled: z.boolean(),
+    classifier: z.enum(['heuristica', 'llm']),
+  }).partial(),
 }).partial()
 export const configSet = z.object({
   patch: z.object({

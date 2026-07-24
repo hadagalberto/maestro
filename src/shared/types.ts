@@ -104,6 +104,16 @@ export interface AppConfig {
     // F8 (App schema+multi) — fontes do catálogo (MultiRegistry). Ausente/vazio = usa o
     // singular registryUrl acima (ver registriesConfig.effectiveRegistrySources).
     registries?: RegistrySourceConfig[]
+    // F8 (Harness automático) — tier abstrato ('barato'|'medio'|'forte') → id de modelo
+    // concreto, por CLI (chave = kind(command), mesma função de renderer/cli/harness.ts).
+    // Aditivo: ausente → tier não força model nenhum, cadeia atual (invocação → profile →
+    // orchestratorModel → default do CLI) fica idêntica. Ver @shared/harnessTable.
+    modelTiers?: Partial<Record<string, Partial<Record<'barato' | 'medio' | 'forte', string>>>>
+    // F8 (Harness automático) — liga a classificação automática de tarefa (§4 do design) e
+    // escolhe o classificador. Aditivo, default desligado/heurística: comportamento atual
+    // idêntico enquanto ausente. 'llm' só é consultado quando a heurística tem baixa
+    // confiança (ver @shared/classifyWithLlm no main).
+    autoHarness?: { enabled?: boolean; classifier?: 'heuristica' | 'llm' }
   }
   globalProfiles: Record<string, ProfileEntry>
   recentProjects: string[]
