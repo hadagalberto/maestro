@@ -3,6 +3,7 @@ import { expect, test, beforeEach, vi } from 'vitest'
 import type { MissionTask, MissionView } from '@shared/missions'
 import { MissionSidebar, missionStatusColor } from './MissionSidebar'
 import { useMissions } from '../store/missionStore'
+import { useStatus } from '../store/statusStore'
 
 const mission = (partial: Partial<MissionView> & { id: string; name: string }): MissionView => ({
   mode: 'free',
@@ -64,6 +65,39 @@ beforeEach(() => {
       task({ id: 't3', missionId: 'm-run', estado: 'todo' }),
     ],
     activeMissionId: null,
+  })
+  useStatus.setState({ snapshot: { missions: [], orphanPanes: [] } })
+})
+
+test('barra fina de progresso reflete done/total da missão', async () => {
+  const screen = await render(<MissionSidebar />)
+  await vi.waitFor(() => {
+    const bar = screen.getByTestId('mission-progress-bar-m-run').element() as HTMLElement
+    expect(bar.getAttribute('data-done')).toBe('1')
+    expect(bar.getAttribute('data-total')).toBe('3')
+    const fill = bar.firstElementChild as HTMLElement
+    expect(fill.style.width).toBe('33%')
+  })
+  // missão sem tasks não desenha a barra
+  expect(document.querySelector('[data-testid="mission-progress-bar-m-draft"]')).toBeNull()
+})
+
+test('barra de progresso prefere o snapshot do StatusService quando disponível', async () => {
+  useStatus.setState({
+    snapshot: {
+      missions: [{
+        id: 'm-run', name: 'Em curso', status: 'running', tasks: { done: 2, total: 4 },
+        custoTotal: 0, panes: [], handoffsRecentes: [],
+      }],
+      orphanPanes: [],
+    },
+  })
+  const screen = await render(<MissionSidebar />)
+  await vi.waitFor(() => {
+    expect(screen.getByText('2/4').element()).toBeTruthy()
+    const bar = screen.getByTestId('mission-progress-bar-m-run').element() as HTMLElement
+    expect(bar.getAttribute('data-done')).toBe('2')
+    expect(bar.getAttribute('data-total')).toBe('4')
   })
 })
 

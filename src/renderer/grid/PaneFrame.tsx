@@ -2,12 +2,53 @@ import { useState } from 'react'
 import type { PaneConfig } from '@shared/types'
 import { useGrid } from '../store/gridStore'
 import { useTelemetry } from '../store/telemetryStore'
+import { useStatus, findPaneStatus } from '../store/statusStore'
+import { useSettings } from '../store/settingsStore'
 import { TelemetryBadge } from '../ui/TelemetryBadge'
 import { TelemetryDetail } from '../ui/TelemetryDetail'
 import { RoleBadge } from '../ui/RoleBadge'
 import { TerminalPane } from '../term/TerminalPane'
 import { HibernatedPane } from './HibernatedPane'
 import { statusColor, statusLabel, type PaneStatus } from '../state/paneLifecycle'
+
+// F8 (Painel + badge) — chip de progresso "3/15" (fiel, quando o StatusService vê tasks
+// atribuídas ao pane via paneId) + tooltip com o currentStep heurístico. Sem poluir: some
+// quando não há nem tasks nem currentStep detectado (pane comum, sem orquestração por trás).
+function PaneProgressBadge({ paneId }: { paneId: string }) {
+  const view = useStatus((s) => findPaneStatus(s.snapshot, paneId))
+  if (!view) return null
+  const hasTasks = view.progress.source === 'tasks' && view.progress.total > 0
+  const hasStep = Boolean(view.currentStep)
+  if (!hasTasks && !hasStep) return null
+  const label = hasTasks ? `${view.progress.done}/${view.progress.total}` : '⋯'
+  const title = view.currentStep ? `passo atual: ${view.currentStep}` : 'sem passo atual detectado ainda'
+  return (
+    <span
+      data-testid={`pane-progress-${paneId}`}
+      title={title}
+      className="shrink-0 rounded-sm bg-zinc-800/70 px-1 text-[10px] tabular-nums text-zinc-400"
+    >
+      {label}
+    </span>
+  )
+}
+
+// F8 (Painel + badge) — faixa fina (1 linha, truncada) do currentStep no rodapé do pane,
+// estilo status bar do Overclock. Toggle em Settings (showStepBar, ligado por padrão).
+function PaneStepBar({ paneId }: { paneId: string }) {
+  const enabled = useSettings((s) => s.settings.showStepBar ?? true)
+  const view = useStatus((s) => findPaneStatus(s.snapshot, paneId))
+  if (!enabled || !view?.currentStep) return null
+  return (
+    <div
+      data-testid={`pane-step-${paneId}`}
+      title={view.currentStep}
+      className="shrink-0 truncate border-t border-zinc-800 bg-zinc-950/80 px-2 py-0.5 text-[10px] text-zinc-500"
+    >
+      {view.currentStep}
+    </div>
+  )
+}
 
 const DND_TYPE = 'text/maestro-pane'
 
@@ -58,6 +99,7 @@ export function PaneFrame({ pane, hidden }: { pane: PaneConfig; hidden: boolean 
       >
         <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: statusColor(st) }} title={dotTitle} />
         <RoleBadge role={pane.role} />
+        <PaneProgressBadge paneId={pane.id} />
         <span className="flex-1 truncate text-zinc-300">{pane.name}</span>
         {ordinal > 0 && (
           <span
@@ -95,6 +137,7 @@ export function PaneFrame({ pane, hidden }: { pane: PaneConfig; hidden: boolean 
       <div className="min-h-0 min-w-0 flex-1">
         {pane.hibernated ? <HibernatedPane pane={pane} /> : <TerminalPane pane={pane} />}
       </div>
+      {!pane.hibernated && <PaneStepBar paneId={pane.id} />}
     </div>
   )
 }

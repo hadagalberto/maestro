@@ -3,6 +3,7 @@ import type { MissionStatus, MissionView } from '@shared/missions'
 import { useMissions } from '../store/missionStore'
 import { useGrid } from '../store/gridStore'
 import { useProject } from '../store/projectStore'
+import { useStatus } from '../store/statusStore'
 import { closePaneTree } from '../grid/PaneFrame'
 import { paneFromProfile } from '../missions/paneFromProfile'
 import { MissionWizard, squadPreamble } from './MissionWizard'
@@ -38,6 +39,7 @@ export function MissionSidebar() {
   const activeMissionId = useMissions((s) => s.activeMissionId)
   const setActive = useMissions((s) => s.setActive)
   const refresh = useMissions((s) => s.refresh)
+  const statusSnapshot = useStatus((s) => s.snapshot)
 
   const [showArchived, setShowArchived] = useState(false)
   const [showWizard, setShowWizard] = useState(false)
@@ -66,7 +68,12 @@ export function MissionSidebar() {
 
   const visible = missions.filter((m) => showArchived || m.status !== 'archived')
 
+  // F8 (Painel + badge) — prefere o snapshot do StatusService (fonte única já usada pelo
+  // painel Orquestração); fallback pro cálculo local se a missão ainda não aparece nele
+  // (ex.: hidratação em ordens diferentes, ou missão sem pane vivo ainda).
   function taskCounts(missionId: string): { done: number; total: number } {
+    const fromStatus = statusSnapshot.missions.find((m) => m.id === missionId)
+    if (fromStatus) return fromStatus.tasks
     const mt = tasks.filter((t) => t.missionId === missionId)
     return { done: mt.filter((t) => t.estado === 'done').length, total: mt.length }
   }
@@ -201,6 +208,16 @@ export function MissionSidebar() {
                   </button>
                 )}
               </div>
+              {total > 0 && (
+                <div
+                  className="mx-1.5 mb-1 h-0.5 overflow-hidden rounded-full bg-zinc-800"
+                  data-testid={`mission-progress-bar-${m.id}`}
+                  data-done={done}
+                  data-total={total}
+                >
+                  <div className="h-full bg-sky-600" style={{ width: `${Math.round((done / total) * 100)}%` }} />
+                </div>
+              )}
               {menuId === m.id && (
                 <div className="absolute right-0 z-20 mt-0.5 min-w-[7rem] rounded border border-zinc-700 bg-zinc-900 py-0.5 shadow-lg">
                   {m.mode === 'squad' && !hasLiveMaestro(m) && (

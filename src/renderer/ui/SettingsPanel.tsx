@@ -17,6 +17,8 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
   // F9 (Config Geral): LLM padrão do orquestrador + low-gpu — opcionais, sem default (vazio = sem override).
   const [orchestratorModel, setOrchestratorModel] = useState(settings.orchestratorModel ?? '')
   const [lowGpu, setLowGpu] = useState(settings.lowGpu ?? false)
+  // F8 (Painel + badge): faixa de currentStep no rodapé do pane — ligada por padrão.
+  const [showStepBar, setShowStepBar] = useState(settings.showStepBar ?? true)
 
   async function save() {
     await patch({
@@ -29,6 +31,7 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
       telemetry,
       orchestratorModel: orchestratorModel.trim(),
       lowGpu,
+      showStepBar,
     })
     onClose()
   }
@@ -115,6 +118,16 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
             onChange={(e) => setLowGpu(e.target.checked)}
           />
           <span className="text-[10px] text-zinc-500">máquinas fracas/sem GPU</span>
+        </div>
+        <div className={row} title="faixa fina no rodapé do pane com o passo atual detectado (heurístico)">
+          <span className={lbl}>Faixa de passo</span>
+          <input
+            aria-label="showStepBar"
+            type="checkbox"
+            checked={showStepBar}
+            onChange={(e) => setShowStepBar(e.target.checked)}
+          />
+          <span className="text-[10px] text-zinc-500">rodapé do pane</span>
         </div>
 
         <div className="mt-3 border-t border-zinc-800 pt-2">

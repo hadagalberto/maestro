@@ -94,6 +94,9 @@ export interface AppConfig {
     // define os ids canônicos de CLI/API/local; adicionar a chave aqui só quando houver consumidor.
     // F9: desliga WebGL nos terminais + animações de fundo da UI (máquinas fracas/sem GPU).
     lowGpu?: boolean
+    // F8 (Painel + badge): faixa fina de currentStep no rodapé do pane (PaneFrame) — liga por
+    // padrão (undefined = ligado, mesma convenção de telemetry acima); quem achar ruidoso desliga.
+    showStepBar?: boolean
     // F9 (Providers): metadados dos providers remotos/API (sem key — ver comentário acima).
     remoteProviders?: RemoteProviderConfig[]
     // Mídia: flag de habilitado por provider de geração — sem key (ver comentário acima).
