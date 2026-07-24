@@ -37,6 +37,13 @@ const baseHook: CatalogSearchResult = {
   tags: [], clis: ['claude'], dir: 'hooks/mst-handoff-reminder', files: ['hook.json'],
   type: 'hook', installed: ['claude'],
 }
+// receita instalada não pertence a nenhum CLI específico (RecipesStore é único por id) —
+// `installed` reflete todos os clis selecionados no marketplace, não uma instalação por CLI.
+const baseRecipe: CatalogSearchResult = {
+  id: 'mst-onboarding-flow', name: 'Onboarding Flow', description: 'receita de onboarding', version: '1.0.0',
+  tags: [], clis: ['claude', 'codex', 'gemini'], dir: 'recipes/mst-onboarding-flow', files: ['recipe.json'],
+  type: 'recipe', installed: ['claude', 'codex', 'gemini'],
+}
 
 let invoke: ReturnType<typeof vi.fn>
 
@@ -49,7 +56,11 @@ beforeEach(() => {
     if (ch === 'catalog:uninstall') {
       const a = args as { id: string; type: string; cli: string }
       catalogItems = catalogItems.map((it) =>
-        it.id === a.id ? { ...it, installed: it.installed.filter((c) => c !== a.cli) } : it,
+        it.id === a.id
+          // recipe ignora `cli` de fato (installByType.ts: uninstallRecipeItem só usa o id,
+          // RecipesStore é único por receita) — remove todos os clis de uma vez.
+          ? { ...it, installed: a.type === 'recipe' ? [] : it.installed.filter((c) => c !== a.cli) }
+          : it,
       )
       return { ok: true }
     }
@@ -129,4 +140,21 @@ test('cancelar a confirmação de remoção de hook não chama catalog:uninstall
   await screen.getByTestId('catalog-cancel-mst-handoff-reminder-claude').click()
   await expect.element(screen.getByTestId('catalog-installed-mst-handoff-reminder')).toBeVisible()
   expect(invoke).not.toHaveBeenCalledWith('catalog:uninstall', expect.anything())
+})
+
+test('receita instalada mostra 1 único botão remover (não 1 por CLI, que seriam no-ops)', async () => {
+  catalogItems = [baseAgent, baseHook, baseRecipe]
+  const screen = await render(<SkillsPanel onClose={() => {}} />)
+  const row = screen.getByTestId('catalog-installed-mst-onboarding-flow')
+  await expect.element(row).toHaveTextContent('Onboarding Flow')
+  await expect.element(row).toHaveTextContent('Maestro')
+  // nem um botão por CLI (claude/codex/gemini) — só o único data-testid sem sufixo de cli.
+  await expect.element(screen.getByTestId('catalog-remove-mst-onboarding-flow')).toBeVisible()
+  expect(row.query()?.querySelectorAll('button').length).toBe(1)
+
+  await screen.getByTestId('catalog-remove-mst-onboarding-flow').click()
+  await vi.waitFor(() => {
+    expect(invoke).toHaveBeenCalledWith('catalog:uninstall', { id: 'mst-onboarding-flow', type: 'recipe', cli: 'claude' })
+  })
+  await expect.element(screen.getByTestId('catalog-installed-mst-onboarding-flow')).not.toBeInTheDocument()
 })

@@ -179,34 +179,58 @@ export function SkillsPanel({ onClose }: { onClose: () => void }) {
                 <span className="rounded bg-zinc-800 px-1 text-[10px] text-zinc-400">{CATALOG_TYPE_LABEL[type]}</span>
                 <span className="truncate text-xs text-zinc-100">{it.name}</span>
                 <div className="ml-auto flex items-center gap-1.5">
-                  {it.installed.map((cli) => {
-                    const key = `${it.id}-${cli}`
-                    const confirming = type === 'hook' && confirmKey === key
-                    return (
-                      <span key={cli} className="flex items-center gap-1">
-                        <span className="rounded bg-zinc-800 px-1 text-[10px] text-zinc-300">{CLI_LABEL[cli]}</span>
-                        <button
-                          type="button"
-                          data-testid={`catalog-remove-${it.id}-${cli}`}
-                          disabled={removingKey === key}
-                          onClick={() => void removeCatalogItem(it, cli)}
-                          className="shrink-0 text-[10px] text-zinc-500 hover:text-red-400 disabled:opacity-50"
-                        >
-                          {removingKey === key ? 'removendo…' : confirming ? 'confirmar remoção' : 'remover'}
-                        </button>
-                        {confirming && (
+                  {type === 'recipe' ? (
+                    // recipe não pertence a nenhum CLI (installByType.ts: uninstallRecipeItem
+                    // ignora `cli`, RecipesStore é único por id) — 1 chip + 1 botão só, em vez
+                    // de 1 por CLI selecionado (que viraria N botões "remover" no-op).
+                    (() => {
+                      const key = `${it.id}-${it.installed[0]}`
+                      const removing = removingKey === key
+                      return (
+                        <span className="flex items-center gap-1">
+                          <span className="rounded bg-zinc-800 px-1 text-[10px] text-zinc-300">Maestro</span>
                           <button
                             type="button"
-                            data-testid={`catalog-cancel-${it.id}-${cli}`}
-                            onClick={() => setConfirmKey(null)}
-                            className="shrink-0 text-[10px] text-zinc-600 hover:text-zinc-400"
+                            data-testid={`catalog-remove-${it.id}`}
+                            disabled={removing}
+                            onClick={() => void removeCatalogItem(it, it.installed[0])}
+                            className="shrink-0 text-[10px] text-zinc-500 hover:text-red-400 disabled:opacity-50"
                           >
-                            cancelar
+                            {removing ? 'removendo…' : 'remover'}
                           </button>
-                        )}
-                      </span>
-                    )
-                  })}
+                        </span>
+                      )
+                    })()
+                  ) : (
+                    it.installed.map((cli) => {
+                      const key = `${it.id}-${cli}`
+                      const confirming = type === 'hook' && confirmKey === key
+                      return (
+                        <span key={cli} className="flex items-center gap-1">
+                          <span className="rounded bg-zinc-800 px-1 text-[10px] text-zinc-300">{CLI_LABEL[cli]}</span>
+                          <button
+                            type="button"
+                            data-testid={`catalog-remove-${it.id}-${cli}`}
+                            disabled={removingKey === key}
+                            onClick={() => void removeCatalogItem(it, cli)}
+                            className="shrink-0 text-[10px] text-zinc-500 hover:text-red-400 disabled:opacity-50"
+                          >
+                            {removingKey === key ? 'removendo…' : confirming ? 'confirmar remoção' : 'remover'}
+                          </button>
+                          {confirming && (
+                            <button
+                              type="button"
+                              data-testid={`catalog-cancel-${it.id}-${cli}`}
+                              onClick={() => setConfirmKey(null)}
+                              className="shrink-0 text-[10px] text-zinc-600 hover:text-zinc-400"
+                            >
+                              cancelar
+                            </button>
+                          )}
+                        </span>
+                      )
+                    })
+                  )}
                 </div>
               </div>
             )
