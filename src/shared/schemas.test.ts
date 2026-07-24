@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { ptyCreate, shellOpen, configSet, catalogItemSchema, catalogIndexSchema } from './schemas'
+import { ptyCreate, shellOpen, configSet, catalogItemSchema, catalogIndexSchema, taskTypeSchema, complexitySchema } from './schemas'
 
 describe('schemas', () => {
   it('aceita payload pty:create válido', () => {
@@ -46,6 +46,49 @@ describe('schemas', () => {
   })
   it('config:set com settings vazio (todos os campos opcionais) ainda é válido', () => {
     expect(configSet.safeParse({ patch: { settings: {} } }).success).toBe(true)
+  })
+
+  // F8 (Harness automático) — taskTypeSchema/complexitySchema (usados também em agent_invoke).
+  it('taskTypeSchema aceita os 9 tipos e rejeita lixo', () => {
+    for (const t of ['fix', 'feature', 'refactor', 'investigate', 'review', 'test', 'docs', 'design', 'ops']) {
+      expect(taskTypeSchema.safeParse(t).success).toBe(true)
+    }
+    expect(taskTypeSchema.safeParse('security').success).toBe(false)
+  })
+  it('complexitySchema aceita as 5 faixas e rejeita lixo', () => {
+    for (const c of ['trivial', 'simples', 'media', 'complexa', 'fronteira']) {
+      expect(complexitySchema.safeParse(c).success).toBe(true)
+    }
+    expect(complexitySchema.safeParse('extrema').success).toBe(false)
+  })
+
+  // F8 (Harness automático) — autoHarness + harnessOverride (config:set/Settings, H6).
+  it('config:set aceita autoHarness parcial (só enabled, ou só classifier)', () => {
+    expect(configSet.safeParse({ patch: { settings: { autoHarness: { enabled: true } } } }).success).toBe(true)
+    expect(configSet.safeParse({ patch: { settings: { autoHarness: { classifier: 'llm' } } } }).success).toBe(true)
+  })
+  it('config:set rejeita autoHarness.classifier fora do enum', () => {
+    expect(configSet.safeParse({ patch: { settings: { autoHarness: { classifier: 'gpt5' } } } }).success).toBe(false)
+  })
+  it('config:set aceita harnessOverride com patch parcial por tipo', () => {
+    const r = configSet.safeParse({
+      patch: { settings: { harnessOverride: { docs: { tier: 'forte' }, fix: { skills: ['x', 'y'] } } } },
+    })
+    expect(r.success).toBe(true)
+  })
+  it('config:set aceita harnessOverride com briefingProfile parcial (merge campo a campo)', () => {
+    const r = configSet.safeParse({
+      patch: { settings: { harnessOverride: { fix: { briefingProfile: { verificacao: 'novo texto' } } } } },
+    })
+    expect(r.success).toBe(true)
+  })
+  it('config:set rejeita harnessOverride com tier fora do enum', () => {
+    const r = configSet.safeParse({ patch: { settings: { harnessOverride: { docs: { tier: 'premium' } } } } })
+    expect(r.success).toBe(false)
+  })
+  it('config:set rejeita harnessOverride com chave de tipo desconhecida', () => {
+    const r = configSet.safeParse({ patch: { settings: { harnessOverride: { seguranca: { tier: 'forte' } } } } })
+    expect(r.success).toBe(false)
   })
 
   // core (marketplace unificado): item de catálogo pode ser skill/agent/hook; ausente no

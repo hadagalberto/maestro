@@ -1,8 +1,13 @@
 import { z } from 'zod'
+import { TASK_TYPES, COMPLEXITIES } from './taskTypes'
 
 // Roles canônicos e effort (F3) — reusados por profile, pane e pty:create.
 export const agentRoleSchema = z.enum(['orchestrator', 'executor', 'scout', 'reviewer'])
 export const effortSchema = z.enum(['minimal', 'low', 'medium', 'high', 'xhigh'])
+// F8 (Harness automático) — tipo de tarefa/complexidade (design §2, §4.3). Mesmo molde de
+// classifyWithLlm.ts (z.enum a partir do array puro de taskTypes.ts).
+export const taskTypeSchema = z.enum(TASK_TYPES as [string, ...string[]])
+export const complexitySchema = z.enum(COMPLEXITIES as [string, ...string[]])
 
 export const ptyCreate = z.object({
   id: z.string().min(1),
@@ -86,6 +91,27 @@ const settingsPatchSchema = z.object({
     enabled: z.boolean(),
     classifier: z.enum(['heuristica', 'llm']),
   }).partial(),
+  // F8 (Harness automático) — override do usuário da tabela tipo→harness (Settings, H6).
+  // Aditivo: tipo ausente ou campo ausente = usa o builtin (ver harnessTable.effectiveHarness,
+  // que faz o merge raso campo a campo e ignora valor fora do enum — config podre não quebra).
+  // z.partialRecord (não z.record): com chave enum, z.record exige TODAS as chaves presentes —
+  // partialRecord é o que torna cada tipo opcional (zod v4).
+  harnessOverride: z.partialRecord(
+    taskTypeSchema,
+    z.object({
+      role: agentRoleSchema,
+      tier: z.enum(['barato', 'medio', 'forte']),
+      effortFloor: effortSchema,
+      effortCeil: effortSchema,
+      skills: z.array(z.string()),
+      gates: z.array(z.object({ id: z.string(), label: z.string(), afterPhase: z.string().optional() })),
+      briefingProfile: z.object({
+        verificacao: z.string(),
+        entregavel: z.string(),
+        enfase: z.string(),
+      }).partial(),
+    }).partial(),
+  ),
 }).partial()
 export const configSet = z.object({
   patch: z.object({

@@ -6,6 +6,11 @@ import type { RemoteProviderConfig } from './providers'
 import type { MediaProviderConfig, MediaProviderId } from './media'
 // F8 (App schema+multi) — fontes do catálogo (MultiRegistry). Ver @shared/registries.
 import type { RegistrySourceConfig } from './registries'
+// F8 (Harness automático) — override do usuário da tabela tipo→harness (Settings, H6).
+// import type: harnessTable.ts também importa type-only daqui (AgentRole/EffortLevel) — ciclo
+// só em tipos, apagado na compilação, sem efeito em runtime.
+import type { TaskType } from './taskTypes'
+import type { HarnessEntryOverride } from './harnessTable'
 
 // Ciclo de vida visível de um pane; vive aqui (não re-export do renderer) por
 // ser usado pelo gridStore e por fases futuras (F2 referencia panes por status).
@@ -114,6 +119,10 @@ export interface AppConfig {
     // idêntico enquanto ausente. 'llm' só é consultado quando a heurística tem baixa
     // confiança (ver @shared/classifyWithLlm no main).
     autoHarness?: { enabled?: boolean; classifier?: 'heuristica' | 'llm' }
+    // F8 (Harness automático) — override do usuário da tabela tipo→harness, editado no painel
+    // Settings (H6). Aditivo/parcial: type ausente ou campo ausente = usa o builtin (ver
+    // harnessTable.effectiveHarness, merge raso campo a campo).
+    harnessOverride?: Partial<Record<TaskType, HarnessEntryOverride>>
   }
   globalProfiles: Record<string, ProfileEntry>
   recentProjects: string[]
