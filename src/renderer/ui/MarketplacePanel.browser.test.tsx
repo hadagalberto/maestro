@@ -249,6 +249,39 @@ test('aba Fontes: registries:add com erro mostra a mensagem sem limpar o formul�
   await expect.element(screen.getByTestId('registries-error')).toHaveTextContent('já existe uma fonte com essa url')
 })
 
+// F8 (Harness automático §7.1) — type=recipe instala no RecipesStore, não num CLI: badge
+// "instala no Maestro" no lugar dos badges por CLI, e o detalhe não lista "CLIs compatíveis".
+test('filtro por receita mostra o badge "instala no Maestro" e o detalhe some com CLIs compatíveis', async () => {
+  const recipeItem: CatalogSearchResult = {
+    id: 'mst-triagem-bug', name: 'Triagem de Bug', description: 'squad de repro + correção', version: '1.0.0',
+    tags: ['fix'], clis: ['claude', 'codex', 'gemini'], dir: 'recipes/mst-triagem-bug', files: ['recipe.json'],
+    type: 'recipe', installed: [],
+  }
+  invoke = vi.fn(async (ch: string, args?: unknown) => {
+    if (ch === 'catalog:search') return { items: [...ITEMS, recipeItem], stale: false }
+    if (ch === 'catalog:install') return { ok: true, skills: [] }
+    void args
+    return undefined
+  })
+  ;(window as unknown as { term: unknown }).term = { invoke }
+
+  const screen = await render(<MarketplacePanel onClose={() => {}} />)
+  await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith('catalog:search', { query: '' }))
+
+  await screen.getByTestId('marketplace-filter-recipe').click()
+  await expect.element(screen.getByTestId('marketplace-title')).toHaveTextContent('Marketplace — 1 componente')
+  await expect.element(screen.getByTestId('marketplace-item-mst-triagem-bug')).toBeVisible()
+  await expect.element(screen.getByTestId('recipe-target-mst-triagem-bug')).toHaveTextContent('instala no Maestro')
+
+  await screen.getByTestId('marketplace-item-mst-triagem-bug').click()
+  await expect.element(screen.getByTestId('marketplace-detail-recipe-note')).toBeVisible()
+
+  await screen.getByTestId('install-mst-triagem-bug').click()
+  await vi.waitFor(() => {
+    expect(invoke).toHaveBeenCalledWith('catalog:install', { id: 'mst-triagem-bug', cli: 'claude' })
+  })
+})
+
 test('aba Fontes: toggle chama registries:toggle e remover chama registries:remove', async () => {
   const disabled: RegistrySourceConfig[] = [{ ...REGISTRIES[0]!, enabled: false }]
   invoke = vi.fn(async (ch: string, args?: unknown) => {

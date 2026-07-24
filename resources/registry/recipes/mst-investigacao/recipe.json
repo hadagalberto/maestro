@@ -1,0 +1,18 @@
+{
+  "name": "Investigação",
+  "description": "Squad para responder uma pergunta técnica com evidência antes de qualquer decisão de código: dois scouts investigam em paralelo (nunca editam) e o orquestrador sintetiza um relatório com fontes reais.",
+  "mode": "squad",
+  "roster": [
+    { "role": "orchestrator", "profileHint": "claude", "name": "maestro" },
+    { "role": "scout", "profileHint": "claude", "name": "scout-a" },
+    { "role": "scout", "profileHint": "claude", "name": "scout-b" }
+  ],
+  "intake": [
+    { "id": "pergunta", "label": "Pergunta exata a responder" },
+    { "id": "hipoteses", "label": "Hipóteses já cogitadas, se houver" },
+    { "id": "decisao-pendente", "label": "Que decisão depende dessa resposta" }
+  ],
+  "gates": [
+    { "id": "relatorio-aprovado", "label": "Aprovar o relatório (com evidência) antes de qualquer edição de código" }
+  ]
+}

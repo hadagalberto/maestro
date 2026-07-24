@@ -21,9 +21,10 @@ const enforcementFor = (cli: SkillCli): string => ENFORCEMENT_LABEL[SKILL_ENFORC
 // de "instalado" pra esses dois tipos é o próprio catálogo (catalog:search já resolve
 // `installed` por tipo via installedClisForCatalogItem, ver installByType.ts). Reusamos o
 // mesmo canal do Marketplace com query vazia, filtrando pra type!=skill && installed.length>0.
-// 'mcp' listado por completude do Record (schema F8 aceita o tipo); sem instalador ainda
-// (installByType.ts), então nunca aparece de fato aqui — ver comentário lá.
-const CATALOG_TYPE_LABEL: Record<CatalogItemType, string> = { skill: 'skill', agent: 'agent', hook: 'hook', mcp: 'mcp' }
+// 'mcp'/'recipe' listados por completude do Record (schema F8 aceita os tipos) — ambos têm
+// instalador (installByType.ts) e por isso PODEM aparecer aqui de fato (ex.: uma receita
+// instalada do marketplace, antes de existir um cardápio dedicado de Receitas na UI).
+const CATALOG_TYPE_LABEL: Record<CatalogItemType, string> = { skill: 'skill', agent: 'agent', hook: 'hook', mcp: 'mcp', recipe: 'receita' }
 
 export function SkillsPanel({ onClose }: { onClose: () => void }) {
   const [skills, setSkills] = useState<SkillInfo[]>([])

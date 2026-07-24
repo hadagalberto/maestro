@@ -275,7 +275,7 @@ async function catalogSearch(query: string, cli?: SkillCli): Promise<{ items: Ca
       // skill → scanner (SKILL.md); agent/hook → checagem por tipo (arquivo com marker / _maestroId no settings.json)
       installed: (it.type ?? 'skill') === 'skill'
         ? installedClisFor(scanned, it.id)
-        : installedClisForCatalogItem(it, homedir()),
+        : installedClisForCatalogItem(it, homedir(), recipes),
     }))
   return { items, stale }
 }
@@ -290,7 +290,7 @@ async function installFromRegistry(id: string, cli: SkillCli): Promise<{ path: s
   const item = index.items.find((it) => it.id === id)
   if (!item) throw new Error(`item "${id}" não encontrado no catálogo`)
   const files = await multiRegistry.fetchItemFiles(item)
-  const r = installCatalogItem({ item, files, cli, home: homedir() })
+  const r = installCatalogItem({ item, files, cli, home: homedir(), recipes })
   catalogStore.pushInstall(item.id, cli)
   emitSkillsChanged()
   return r
@@ -314,7 +314,7 @@ async function catalogInstall(id: string, cli: SkillCli): Promise<{ ok: boolean;
 // catálogo selecionado no painel (SkillsPanel só sabe disso pelo catalog:search).
 function catalogUninstall(id: string, type: CatalogItemType, cli: SkillCli): { ok: boolean; message?: string } {
   try {
-    uninstallCatalogItem({ type, id, cli, home: homedir() })
+    uninstallCatalogItem({ type, id, cli, home: homedir(), recipes })
     return { ok: true }
   } catch (e) {
     return { ok: false, message: e instanceof Error ? e.message : String(e) }

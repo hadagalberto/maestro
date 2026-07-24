@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-07-22",
+  "updatedAt": "2026-07-24",
   "items": [
     {
       "id": "commit-message-helper",
@@ -287,6 +287,97 @@
       "dir": "hooks/mst-handoff-reminder",
       "files": ["hook.json"],
       "type": "hook"
+    },
+    {
+      "id": "mst-acceptance-criteria",
+      "name": "Acceptance Criteria Writer",
+      "description": "Transforma um objetivo vago em critérios de aceite verificáveis — Dado/Quando/Então com pelo menos um caso de borda.",
+      "version": "1.0.0",
+      "tags": ["writing", "quality", "prompt-craft"],
+      "clis": ["claude", "codex", "gemini"],
+      "dir": "skills/mst-acceptance-criteria",
+      "files": ["SKILL.md"],
+      "type": "skill",
+      "license": "MIT",
+      "author": "Maestro"
+    },
+    {
+      "id": "mst-delegation-briefing",
+      "name": "Delegation Briefing Writer",
+      "description": "Escreve um briefing de delegação completo para outro agente — objetivo, escopo, verificação e entregável — em vez de repassar o pedido bruto.",
+      "version": "1.0.0",
+      "tags": ["writing", "delegation", "prompt-craft"],
+      "clis": ["claude", "codex", "gemini"],
+      "dir": "skills/mst-delegation-briefing",
+      "files": ["SKILL.md"],
+      "type": "skill",
+      "license": "MIT",
+      "author": "Maestro"
+    },
+    {
+      "id": "mst-investigation-report",
+      "name": "Investigation Report Writer",
+      "description": "Escreve um relatório de investigação com evidência real (arquivo:linha, saída de comando) em vez de afirmação sem prova.",
+      "version": "1.0.0",
+      "tags": ["writing", "investigation", "prompt-craft"],
+      "clis": ["claude", "codex", "gemini"],
+      "dir": "skills/mst-investigation-report",
+      "files": ["SKILL.md"],
+      "type": "skill",
+      "license": "MIT",
+      "author": "Maestro"
+    },
+    {
+      "id": "mst-triagem-bug",
+      "name": "Triagem de Bug",
+      "description": "Receita de missão: squad reproduz o defeito antes de corrigir, corrige com teste que falha antes e passa depois, e entrega revisado.",
+      "version": "1.0.0",
+      "tags": ["recipe", "fix", "squad"],
+      "clis": ["claude", "codex", "gemini"],
+      "dir": "recipes/mst-triagem-bug",
+      "files": ["recipe.json"],
+      "type": "recipe",
+      "license": "MIT",
+      "author": "Maestro"
+    },
+    {
+      "id": "mst-feature-vertical",
+      "name": "Feature Vertical",
+      "description": "Receita de missão: squad mapeia, trava o contrato antes de codar, implementa e revisa contra o contrato combinado.",
+      "version": "1.0.0",
+      "tags": ["recipe", "feature", "squad"],
+      "clis": ["claude", "codex", "gemini"],
+      "dir": "recipes/mst-feature-vertical",
+      "files": ["recipe.json"],
+      "type": "recipe",
+      "license": "MIT",
+      "author": "Maestro"
+    },
+    {
+      "id": "mst-investigacao",
+      "name": "Investigação",
+      "description": "Receita de missão: dois scouts investigam em paralelo (nunca editam) e o orquestrador sintetiza um relatório com evidência.",
+      "version": "1.0.0",
+      "tags": ["recipe", "investigate", "squad"],
+      "clis": ["claude", "codex", "gemini"],
+      "dir": "recipes/mst-investigacao",
+      "files": ["recipe.json"],
+      "type": "recipe",
+      "license": "MIT",
+      "author": "Maestro"
+    },
+    {
+      "id": "mst-review-pr",
+      "name": "Auditoria de Review",
+      "description": "Receita de missão: dois reviewers avaliam correção e segurança em paralelo e emitem um veredito único antes do merge.",
+      "version": "1.0.0",
+      "tags": ["recipe", "review", "squad"],
+      "clis": ["claude", "codex", "gemini"],
+      "dir": "recipes/mst-review-pr",
+      "files": ["recipe.json"],
+      "type": "recipe",
+      "license": "MIT",
+      "author": "Maestro"
     }
   ]
 }

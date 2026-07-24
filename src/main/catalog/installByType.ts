@@ -14,15 +14,29 @@ import { dirname, join } from 'node:path'
 import { z } from 'zod'
 import type { CatalogItem, CatalogItemType, SkillCli } from '@shared/skills'
 import { catalogItemType } from '@shared/skills'
+import type { Recipe, RecipeInput } from '@shared/recipes'
+import { recipeInputSchema } from '@shared/schemas'
 import { adapterFor } from '../skills/cliAdapters'
 import { installSkill, uninstallSkill, safeRel, injectMarker } from '../skills/installer'
 import { hasMaestroMarker } from '../skills/scanner'
+
+// F8 (Harness automático §7.1) — receita não pertence a um CLI (é dado que o Maestro
+// executa, não config de um CLI). A store concreta (electron-store, main/recipes/
+// recipesStore.ts) é injetada pelo caller (main/index.ts já tem um singleton `recipes`) —
+// installByType.ts continua testável sem Electron: os testes passam um fake em memória que
+// satisfaz esta interface estrutural (mesmo formato de RecipesStore.get/save/delete).
+export interface RecipesStoreLike {
+  get(id: string): Recipe | null
+  save(input: RecipeInput): Recipe
+  delete(id: string): boolean
+}
 
 export interface InstallCatalogItemInput {
   item: CatalogItem
   files: { rel: string; content: Buffer }[]
   cli: SkillCli
   home: string
+  recipes?: RecipesStoreLike
 }
 
 export interface InstallCatalogItemResult { path: string }
@@ -34,10 +48,11 @@ export function installCatalogItem(input: InstallCatalogItemInput): InstallCatal
     case 'agent': return installAgentItem(input)
     case 'hook': return installHookItem(input)
     case 'mcp': return installMcpItem(input)
+    case 'recipe': return installRecipeItem(input)
   }
 }
 
-export function uninstallCatalogItem(input: { type: CatalogItemType | undefined; id: string; cli: SkillCli; home: string }): void {
+export function uninstallCatalogItem(input: { type: CatalogItemType | undefined; id: string; cli: SkillCli; home: string; recipes?: RecipesStoreLike }): void {
   const type = input.type ?? 'skill'
   switch (type) {
     case 'skill':
@@ -54,6 +69,9 @@ export function uninstallCatalogItem(input: { type: CatalogItemType | undefined;
     case 'mcp':
       uninstallMcpItem(input.id, input.cli, input.home)
       return
+    case 'recipe':
+      uninstallRecipeItem(input.id, input.recipes)
+      return
   }
 }
 
@@ -63,9 +81,13 @@ export function uninstallCatalogItem(input: { type: CatalogItemType | undefined;
 // no settings.json; mcp = servidor com marker _maestroId no config MCP do CLI (JSON para
 // claude/gemini, bloco TOML marcado por comentário para codex). Só checa os CLIs declarados
 // como compatíveis pelo item.
-export function installedClisForCatalogItem(item: CatalogItem, home: string): SkillCli[] {
+export function installedClisForCatalogItem(item: CatalogItem, home: string, recipes?: RecipesStoreLike): SkillCli[] {
   const type = catalogItemType(item)
   if (type === 'skill') return [] // resolvido pelo scanner (index.ts)
+  // recipe não pertence a nenhum CLI (ver installRecipeItem) — "instalado" é uma pergunta
+  // pro RecipesStore, não por CLI; devolve todos os clis declarados quando presente, para
+  // o badge acender independente de qual CLI o painel tem selecionado como alvo.
+  if (type === 'recipe') return recipeInstalled(item.id, recipes) ? [...item.clis] : []
   const out: SkillCli[] = []
   for (const cli of item.clis) {
     if (type === 'agent') {
@@ -531,4 +553,57 @@ function mcpInstalledFor(itemId: string, cli: SkillCli, home: string): boolean {
   if (cli === 'claude') return jsonMcpHasMarker(claudeMcpConfigPath(home), itemId)
   if (cli === 'gemini') return jsonMcpHasMarker(geminiMcpConfigPath(home), itemId)
   return codexMcpHasMarker(codexMcpConfigPath(home), itemId) // codex
+}
+
+// ============================== recipe ==============================
+// Instalar type=recipe grava a receita no RecipesStore do usuário (não é config de CLI —
+// `cli`/`home` são ignorados aqui, ver InstallCatalogItemInput). Formato do item: um único
+// arquivo <algo>.json na raiz do item, validado por recipeInputSchema (mesmo schema do
+// canal recipe:save — um recipe.json de marketplace é o mesmo shape que o usuário edita no
+// wizard). Idempotência/undo sem marker dedicado: o id gravado no RecipesStore é sempre
+// `mkt-<item.id>` — prefixo determinístico que nunca colide com `builtin-*` (receitas da
+// casa) nem com o randomUUID() das receitas próprias do usuário (RecipesStore.save), então
+// reinstalar (upsert pelo mesmo id) e desinstalar (delete pelo mesmo id) são simétricos e
+// nunca tocam numa receita que o usuário criou à mão.
+//
+// Desvio do design (§7.1, "id prefixado pela fonte <registryId>-<itemId>"): o índice
+// mesclado do MultiRegistry (multiRegistry.ts) não carrega o id da fonte de origem por item
+// (dedup por id plano, "primeira fonte declarada vence") — não há `registryId` disponível
+// aqui para compor o prefixo. `mkt-` cumpre a mesma garantia de não-colisão com um dado que
+// de fato existe neste ponto do pipeline.
+
+function recipeMarketplaceId(itemId: string): string { return `mkt-${itemId}` }
+
+function pickRecipeDefInput(item: CatalogItem, files: { rel: string; content: Buffer }[]): RecipeInput {
+  const jsonFile = files.find((f) => safeRel(f.rel) != null && f.rel.toLowerCase().endsWith('.json'))
+  if (!jsonFile) throw new Error(`item de receita "${item.id}" não tem um arquivo .json de definição`)
+  let raw: unknown
+  try {
+    raw = JSON.parse(jsonFile.content.toString('utf8'))
+  } catch {
+    throw new Error(`item de receita "${item.id}": JSON de definição inválido`)
+  }
+  const parsed = recipeInputSchema.safeParse(raw)
+  if (!parsed.success) throw new Error(`item de receita "${item.id}": definição inválida — ${parsed.error.issues[0]?.message ?? 'formato inesperado'}`)
+  return parsed.data
+}
+
+function installRecipeItem({ item, files, recipes }: InstallCatalogItemInput): InstallCatalogItemResult {
+  if (!recipes) throw new Error(`instalação de receita "${item.id}" requer acesso ao RecipesStore do usuário`)
+  const input = pickRecipeDefInput(item, files)
+  const id = recipeMarketplaceId(item.id)
+  const saved = recipes.save({ ...input, id })
+  // "path" não é um caminho de arquivo aqui (não há fs por trás) — devolve o id efetivo no
+  // RecipesStore, único dado útil pro chamador confirmar onde a receita foi parar.
+  return { path: `recipe:${saved.id}` }
+}
+
+function uninstallRecipeItem(id: string, recipes: RecipesStoreLike | undefined): void {
+  if (!recipes) return
+  recipes.delete(recipeMarketplaceId(id))
+}
+
+function recipeInstalled(itemId: string, recipes: RecipesStoreLike | undefined): boolean {
+  if (!recipes) return false
+  return recipes.get(recipeMarketplaceId(itemId)) != null
 }

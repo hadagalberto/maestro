@@ -1,0 +1,20 @@
+{
+  "name": "Feature Vertical",
+  "description": "Squad para entregar uma capacidade nova de ponta a ponta: mapeia o que já existe, propõe e trava o contrato antes de codar, implementa, e revisa contra o contrato combinado.",
+  "mode": "squad",
+  "roster": [
+    { "role": "orchestrator", "profileHint": "claude", "name": "maestro" },
+    { "role": "scout", "profileHint": "claude", "name": "mapeador" },
+    { "role": "executor", "profileHint": "claude", "name": "implementador" },
+    { "role": "reviewer", "profileHint": "claude", "name": "revisor" }
+  ],
+  "intake": [
+    { "id": "objetivo", "label": "Resultado observável quando a feature estiver pronta" },
+    { "id": "contrato", "label": "Contrato esperado (rota/payload/schema/UI), se já tiver forma" },
+    { "id": "fora-de-escopo", "label": "O que NÃO entra nesta entrega" }
+  ],
+  "gates": [
+    { "id": "plano", "label": "Aprovar plano e contrato antes de codar", "afterPhase": "plano" },
+    { "id": "revisao-contrato", "label": "Aprovar revisão do diff contra o contrato combinado" }
+  ]
+}

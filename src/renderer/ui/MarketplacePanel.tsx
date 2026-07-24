@@ -20,17 +20,21 @@ const TYPE_FILTERS: { value: TypeFilter; label: string }[] = [
   { value: 'skill', label: 'SKILLS' },
   { value: 'hook', label: 'HOOKS' },
   { value: 'mcp', label: 'MCP' },
+  { value: 'recipe', label: 'RECEITAS' },
 ]
 
 // badge colorido por tipo (molde dos badges de role do AgentCatalog). 'mcp' (F8, MCP
 // install): agora tem instalador (ver installByType.ts) — instalar exige confirmação extra
 // (ver mcpConfirmId abaixo), já que registra um processo/endpoint externo.
-const TYPE_LABEL: Record<CatalogItemType, string> = { skill: 'skill', agent: 'agent', hook: 'hook', mcp: 'mcp' }
+// 'recipe' (F8, Harness automático §7.1): instala no Maestro, não num CLI — ver badge
+// "instala no Maestro" abaixo, no lugar do seletor de CLI alvo.
+const TYPE_LABEL: Record<CatalogItemType, string> = { skill: 'skill', agent: 'agent', hook: 'hook', mcp: 'mcp', recipe: 'receita' }
 const TYPE_BADGE_CLASS: Record<CatalogItemType, string> = {
   skill: 'bg-sky-900/60 text-sky-300',
   agent: 'bg-violet-900/60 text-violet-300',
   hook: 'bg-amber-900/60 text-amber-300',
   mcp: 'bg-rose-900/60 text-rose-300',
+  recipe: 'bg-emerald-900/60 text-emerald-300',
 }
 
 function TypeBadge({ type }: { type: CatalogItemType }) {
@@ -351,6 +355,11 @@ export function MarketplacePanel({ onClose }: { onClose: () => void }) {
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="truncate text-xs font-medium text-zinc-100">{it.name}</span>
                       <TypeBadge type={type} />
+                      {type === 'recipe' && (
+                        <span data-testid={`recipe-target-${it.id}`} className="rounded bg-zinc-800 px-1 text-[10px] text-zinc-400">
+                          instala no Maestro
+                        </span>
+                      )}
                       {installed && (
                         <span data-testid={`installed-${it.id}`} className="rounded bg-emerald-900/60 px-1 text-[10px] text-emerald-300">
                           instalado
@@ -434,14 +443,21 @@ export function MarketplacePanel({ onClose }: { onClose: () => void }) {
                   </div>
                 )}
                 <div className="whitespace-pre-wrap text-xs text-zinc-400">{selected.description || '(sem descrição)'}</div>
-                <div>
-                  <div className="pb-0.5 text-[10px] uppercase tracking-wide text-zinc-600">CLIs compatíveis</div>
-                  <div className="flex flex-wrap gap-1">
-                    {selected.clis.map((c) => (
-                      <span key={c} className="rounded bg-zinc-800 px-1 text-[10px] text-zinc-300">{CLI_LABEL[c]}</span>
-                    ))}
+                {catalogItemType(selected) === 'recipe' ? (
+                  <div className="text-[11px] text-zinc-500" data-testid="marketplace-detail-recipe-note">
+                    Receita — instala direto no Maestro (RecipesStore), não em um CLI específico. Depois de instalada,
+                    aparece no cardápio de Receitas para iniciar uma missão.
                   </div>
-                </div>
+                ) : (
+                  <div>
+                    <div className="pb-0.5 text-[10px] uppercase tracking-wide text-zinc-600">CLIs compatíveis</div>
+                    <div className="flex flex-wrap gap-1">
+                      {selected.clis.map((c) => (
+                        <span key={c} className="rounded bg-zinc-800 px-1 text-[10px] text-zinc-300">{CLI_LABEL[c]}</span>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 <div>
                   <div className="pb-0.5 text-[10px] uppercase tracking-wide text-zinc-600">arquivos</div>
                   <div className="space-y-0.5">

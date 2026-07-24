@@ -3,7 +3,9 @@ import { mkdtempSync, rmSync, existsSync, readFileSync, mkdirSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { installCatalogItem, uninstallCatalogItem, installedClisForCatalogItem } from './installByType'
+import type { RecipesStoreLike } from './installByType'
 import type { CatalogItem } from '@shared/skills'
+import type { Recipe, RecipeInput } from '@shared/recipes'
 
 let home: string
 beforeEach(() => { home = mkdtempSync(join(tmpdir(), 'maestro-installbytype-')) })
@@ -437,6 +439,138 @@ describe('installCatalogItem — mcp', () => {
 
     const badSchema = [{ rel: 'mcp.json', content: Buffer.from(JSON.stringify({ transport: 'stdio' })) }]
     expect(() => installCatalogItem({ item: stdioItem, files: badSchema, cli: 'claude', home }))
+      .toThrow(/definição inválida/)
+  })
+})
+
+describe('installCatalogItem — recipe', () => {
+  // fake em memória com o mesmo formato estrutural de RecipesStore (get/save/delete) —
+  // installByType.ts não depende de electron-store, só da interface RecipesStoreLike.
+  function fakeRecipesStore(builtinIds: string[] = []): RecipesStoreLike {
+    const data = new Map<string, Recipe>()
+    return {
+      get: (id) => data.get(id) ?? null,
+      save: (input: RecipeInput) => {
+        if (input.id && builtinIds.includes(input.id)) throw new Error('receita da casa é somente leitura')
+        const id = input.id ?? `gen-${data.size + 1}`
+        const now = Date.now()
+        const recipe: Recipe = {
+          id,
+          name: input.name,
+          description: input.description,
+          mode: input.mode,
+          roster: input.roster,
+          intake: input.intake,
+          gates: input.gates,
+          createdAt: data.get(id)?.createdAt ?? now,
+          updatedAt: now,
+        }
+        data.set(id, recipe)
+        return recipe
+      },
+      delete: (id) => data.delete(id),
+    }
+  }
+
+  const recipeItem = baseItem({
+    id: 'mst-triagem-bug', type: 'recipe', dir: 'recipes/mst-triagem-bug', files: ['recipe.json'],
+    clis: ['claude', 'codex', 'gemini'],
+  })
+  const recipeFiles = [{
+    rel: 'recipe.json',
+    content: Buffer.from(JSON.stringify({
+      name: 'Triagem de Bug',
+      description: 'squad de repro + correção',
+      mode: 'squad',
+      roster: [{ role: 'orchestrator' }, { role: 'scout' }, { role: 'executor' }],
+      intake: [{ id: 'sintoma', label: 'Sintoma observado' }],
+      gates: [{ id: 'repro', label: 'Repro confirmada antes de corrigir' }],
+    })),
+  }]
+
+  it('grava a receita no RecipesStore com id prefixado mkt-<item.id>', () => {
+    const recipes = fakeRecipesStore()
+    const r = installCatalogItem({ item: recipeItem, files: recipeFiles, cli: 'claude', home, recipes })
+    expect(r.path).toBe('recipe:mkt-mst-triagem-bug')
+    const saved = recipes.get('mkt-mst-triagem-bug')
+    expect(saved?.name).toBe('Triagem de Bug')
+    expect(saved?.roster).toHaveLength(3)
+  })
+
+  it('cli passado é ignorado — receita não pertence a nenhum CLI', () => {
+    const recipes = fakeRecipesStore()
+    installCatalogItem({ item: recipeItem, files: recipeFiles, cli: 'gemini', home, recipes })
+    expect(recipes.get('mkt-mst-triagem-bug')).not.toBeNull()
+  })
+
+  it('reinstalar substitui o conteúdo (upsert pelo mesmo id, sem duplicar)', () => {
+    const recipes = fakeRecipesStore()
+    installCatalogItem({ item: recipeItem, files: recipeFiles, cli: 'claude', home, recipes })
+    const files2 = [{
+      rel: 'recipe.json',
+      content: Buffer.from(JSON.stringify({
+        name: 'Triagem de Bug v2', mode: 'squad', roster: [{ role: 'orchestrator' }, { role: 'executor' }], intake: [], gates: [],
+      })),
+    }]
+    installCatalogItem({ item: recipeItem, files: files2, cli: 'claude', home, recipes })
+    expect(recipes.get('mkt-mst-triagem-bug')?.name).toBe('Triagem de Bug v2')
+  })
+
+  it('id prefixado nunca colide com builtin-* nem com receita própria do usuário', () => {
+    const recipes = fakeRecipesStore(['builtin-site-factory'])
+    // uma receita do usuário salva com randomUUID (aqui simulado por um id qualquer não
+    // prefixado) convive sem conflito com o id determinístico mkt-<item.id>.
+    recipes.save({ id: 'user-own-recipe-id', name: 'Minha', mode: 'free', roster: [{ role: 'executor' }], intake: [], gates: [] })
+    installCatalogItem({ item: recipeItem, files: recipeFiles, cli: 'claude', home, recipes })
+    expect(recipes.get('user-own-recipe-id')).not.toBeNull()
+    expect(recipes.get('mkt-mst-triagem-bug')).not.toBeNull()
+    expect(() => recipes.get('builtin-site-factory')).not.toThrow()
+  })
+
+  it('sem RecipesStore injetado, recusa com mensagem clara (em vez de gravar em disco)', () => {
+    expect(() => installCatalogItem({ item: recipeItem, files: recipeFiles, cli: 'claude', home }))
+      .toThrow(/RecipesStore/)
+  })
+
+  it('uninstallCatalogItem remove a receita pelo id prefixado; idempotente se ausente', () => {
+    const recipes = fakeRecipesStore()
+    installCatalogItem({ item: recipeItem, files: recipeFiles, cli: 'claude', home, recipes })
+    uninstallCatalogItem({ type: 'recipe', id: 'mst-triagem-bug', cli: 'claude', home, recipes })
+    expect(recipes.get('mkt-mst-triagem-bug')).toBeNull()
+    // segunda chamada (já removido) não lança
+    expect(() => uninstallCatalogItem({ type: 'recipe', id: 'mst-triagem-bug', cli: 'claude', home, recipes })).not.toThrow()
+  })
+
+  it('uninstallCatalogItem sem RecipesStore injetado é no-op silencioso (nunca lança)', () => {
+    expect(() => uninstallCatalogItem({ type: 'recipe', id: 'mst-triagem-bug', cli: 'claude', home })).not.toThrow()
+  })
+
+  describe('installedClisForCatalogItem — recipe', () => {
+    it('[] antes de instalar; todos os clis declarados depois; [] após uninstall', () => {
+      const recipes = fakeRecipesStore()
+      expect(installedClisForCatalogItem(recipeItem, home, recipes)).toEqual([])
+      installCatalogItem({ item: recipeItem, files: recipeFiles, cli: 'claude', home, recipes })
+      expect(installedClisForCatalogItem(recipeItem, home, recipes)).toEqual(['claude', 'codex', 'gemini'])
+      uninstallCatalogItem({ type: 'recipe', id: 'mst-triagem-bug', cli: 'claude', home, recipes })
+      expect(installedClisForCatalogItem(recipeItem, home, recipes)).toEqual([])
+    })
+
+    it('sem RecipesStore injetado, presença é sempre []', () => {
+      expect(installedClisForCatalogItem(recipeItem, home)).toEqual([])
+    })
+  })
+
+  it('definição de receita inválida (JSON malformado, schema, ou sem arquivo .json) rejeita com mensagem clara', () => {
+    const recipes = fakeRecipesStore()
+    expect(() => installCatalogItem({ item: recipeItem, files: [{ rel: 'readme.md', content: Buffer.from('x') }], cli: 'claude', home, recipes }))
+      .toThrow(/não tem um arquivo \.json/)
+
+    const badJson = [{ rel: 'recipe.json', content: Buffer.from('{not json') }]
+    expect(() => installCatalogItem({ item: recipeItem, files: badJson, cli: 'claude', home, recipes }))
+      .toThrow(/JSON de definição inválido/)
+
+    const badSchema = [{ rel: 'recipe.json', content: Buffer.from(JSON.stringify({ name: 'x' })) }]
+    expect(() => installCatalogItem({ item: recipeItem, files: badSchema, cli: 'claude', home, recipes }))
       .toThrow(/definição inválida/)
   })
 })

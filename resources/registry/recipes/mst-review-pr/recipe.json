@@ -1,0 +1,17 @@
+{
+  "name": "Auditoria de Review",
+  "description": "Squad para julgar um diff/PR pronto contra dois critérios em paralelo — correção funcional e segurança — e emitir um veredito único antes do merge, sem aplicar correções.",
+  "mode": "squad",
+  "roster": [
+    { "role": "orchestrator", "profileHint": "claude", "name": "maestro" },
+    { "role": "reviewer", "profileHint": "claude", "name": "revisor-correcao" },
+    { "role": "reviewer", "profileHint": "claude", "name": "revisor-seguranca" }
+  ],
+  "intake": [
+    { "id": "alvo", "label": "PR/diff/branch a revisar" },
+    { "id": "criterio-aceite", "label": "Critério de aceite ou contrato que o código precisa respeitar" }
+  ],
+  "gates": [
+    { "id": "veredito", "label": "Aprovar o veredito consolidado antes do merge" }
+  ]
+}

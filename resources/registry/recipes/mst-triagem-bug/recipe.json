@@ -1,0 +1,20 @@
+{
+  "name": "Triagem de Bug",
+  "description": "Squad para correção com reprodução obrigatória: reproduz o defeito antes de mexer em qualquer linha, corrige com um teste que falha antes e passa depois, e só entrega revisado.",
+  "mode": "squad",
+  "roster": [
+    { "role": "orchestrator", "profileHint": "claude", "name": "maestro" },
+    { "role": "scout", "profileHint": "claude", "name": "reprodutor" },
+    { "role": "executor", "profileHint": "claude", "name": "corretor" },
+    { "role": "reviewer", "profileHint": "claude", "name": "revisor" }
+  ],
+  "intake": [
+    { "id": "sintoma", "label": "O que está errado (comportamento observado vs. esperado)" },
+    { "id": "passos-repro", "label": "Passos para reproduzir, se já conhecidos" },
+    { "id": "comando-verificacao", "label": "Comando que prova a correção (ex.: suíte/teste específico)" }
+  ],
+  "gates": [
+    { "id": "repro-confirmada", "label": "Aprovar a reprodução confirmada antes de corrigir", "afterPhase": "reproducao" },
+    { "id": "revisao-correcao", "label": "Aprovar a revisão antes de considerar a correção pronta" }
+  ]
+}

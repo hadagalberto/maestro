@@ -25,7 +25,10 @@ export interface SkillInfo {
 // 'skill' (retrocompat total, ver catalogItemSchema em shared/schemas.ts).
 // F8 (MCP install) — 'mcp' agora tem instalador (installByType.installCatalogItem →
 // merge no config MCP do CLI: claude/gemini via JSON, codex via TOML só p/ stdio).
-export type CatalogItemType = 'skill' | 'agent' | 'hook' | 'mcp'
+// F8 (Harness automático §7.1) — 'recipe' é dado que o Maestro executa (não prosa pra CLI
+// ler): instalar grava a receita no RecipesStore do usuário via installByType.ts, ignorando
+// o `cli` alvo (a receita não pertence a nenhum CLI). Ver installByType.ts "case 'recipe'".
+export type CatalogItemType = 'skill' | 'agent' | 'hook' | 'mcp' | 'recipe'
 
 export interface CatalogItem {
   id: string

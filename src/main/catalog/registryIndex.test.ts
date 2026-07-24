@@ -7,7 +7,7 @@ import { describe, it, expect } from 'vitest'
 import { existsSync, readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
-import { catalogIndexSchema } from '@shared/schemas'
+import { catalogIndexSchema, recipeInputSchema } from '@shared/schemas'
 
 const REGISTRY_ROOT = join(__dirname, '../../../resources/registry')
 const raw = readFileSync(join(REGISTRY_ROOT, 'index.json'), 'utf8')
@@ -54,17 +54,30 @@ describe('resources/registry/index.json — invariantes', () => {
     }
   })
 
-  it('agent tem exatamente 1 arquivo .md; hook tem exatamente 1 arquivo .json', () => {
+  it('agent tem exatamente 1 arquivo .md; hook/recipe têm exatamente 1 arquivo .json', () => {
     for (const it of items) {
       if (it.type === 'agent') {
         expect(it.files.filter((f) => f.toLowerCase().endsWith('.md'))).toHaveLength(1)
       }
-      if (it.type === 'hook') {
+      if (it.type === 'hook' || it.type === 'recipe') {
         expect(it.files.filter((f) => f.toLowerCase().endsWith('.json'))).toHaveLength(1)
       }
       if (it.type === 'skill') {
         expect(it.files).toContain('SKILL.md')
       }
+    }
+  })
+
+  // F8 (Harness automático §7.1) — recipe.json de todo item bundled precisa satisfazer o
+  // MESMO schema que o RecipesStore aceita (recipeInputSchema) — se falhar aqui, install
+  // falharia em runtime com "definição inválida" (ver installByType.ts:pickRecipeDefInput).
+  it('recipe.json de cada item type=recipe valida contra recipeInputSchema', () => {
+    for (const it of items) {
+      if (it.type !== 'recipe') continue
+      const abs = join(REGISTRY_ROOT, it.dir, 'recipe.json')
+      const raw: unknown = JSON.parse(readFileSync(abs, 'utf8'))
+      const parsed = recipeInputSchema.safeParse(raw)
+      expect(parsed.success, `${it.id}: recipe.json inválido — ${parsed.success ? '' : parsed.error.issues[0]?.message}`).toBe(true)
     }
   })
 

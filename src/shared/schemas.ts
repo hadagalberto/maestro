@@ -327,7 +327,7 @@ export const catalogInstallArgs = z.object({ id: z.string().min(1), cli: skillCl
 // origem → 'skill' (retrocompat total com index.json da F5, que não tinha este campo).
 // F8 (MCP install) — 'mcp' agora tem instalador (ver installByType.ts) — merge no config
 // MCP do CLI alvo (claude/gemini JSON; codex TOML, só stdio).
-export const catalogItemTypeSchema = z.enum(['skill', 'agent', 'hook', 'mcp'])
+export const catalogItemTypeSchema = z.enum(['skill', 'agent', 'hook', 'mcp', 'recipe'])
 // core (Packs) — uninstall de agent/hook pela UI (skill segue via skills:uninstall/scanner).
 // `type` vem do item do catálogo (não é opcional aqui: sem ele installByType não sabe rotear).
 export const catalogUninstallArgs = z.object({ id: z.string().min(1), type: catalogItemTypeSchema, cli: skillCliSchema })
