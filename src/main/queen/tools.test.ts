@@ -853,6 +853,188 @@ describe('registerQueenTools', () => {
     expect(r.content[0].text).toMatch(/não está no roster/i)
   })
 
+  // --- F8 (Harness automático) §3.4 ponto 1 — plug em agent_invoke ---
+
+  it('agent_invoke: autoHarness ausente → comportamento idêntico ao de hoje (sem tabela, sem enriquecer briefing)', async () => {
+    const spawn = vi.fn().mockResolvedValue({ id: 'worker-h0' })
+    const inject = vi.fn()
+    const d = deps({
+      currentProject: () => '/proj',
+      paneRole: () => 'orchestrator',
+      bridge: { request: spawn },
+      resolveAgent: () => ({ profileId: 'exec', agentName: 'exec-1' }),
+      briefing: { inject } as never,
+      effectiveEntries: () => ({ exec: { command: 'claude' } }),
+    })
+    const handlers = registerQueenTools(new McpServer({ name: 't', version: '1' }), d, { terminalId: 'orch' })
+    await handlers['agent_invoke']({ agent: 'exec-1', briefing: 'corrigir o bug de login' })
+    expect(spawn).toHaveBeenCalledWith('terminals.spawn', expect.objectContaining({ model: undefined, effort: undefined }))
+    expect(inject).toHaveBeenCalledWith('worker-h0', 'corrigir o bug de login')
+  })
+
+  it('agent_invoke: autoHarness.enabled:false → idêntico ao de hoje', async () => {
+    const spawn = vi.fn().mockResolvedValue({ id: 'worker-h1' })
+    const d = deps({
+      currentProject: () => '/proj',
+      paneRole: () => 'orchestrator',
+      bridge: { request: spawn },
+      resolveAgent: () => ({ profileId: 'exec', agentName: 'exec-1' }),
+      briefing: { inject: vi.fn() } as never,
+      effectiveEntries: () => ({ exec: { command: 'claude' } }),
+      autoHarness: () => ({ enabled: false }),
+    })
+    const handlers = registerQueenTools(new McpServer({ name: 't', version: '1' }), d, { terminalId: 'orch' })
+    await handlers['agent_invoke']({ agent: 'exec-1', briefing: 'corrigir o bug de login' })
+    expect(spawn).toHaveBeenCalledWith('terminals.spawn', expect.objectContaining({ model: undefined, effort: undefined }))
+  })
+
+  it('agent_invoke: autoHarness ligado, sem model/effort na invocação nem no profile → resolve pela tabela+classificação', async () => {
+    const spawn = vi.fn().mockResolvedValue({ id: 'worker-h2' })
+    const d = deps({
+      currentProject: () => '/proj',
+      paneRole: () => 'orchestrator',
+      bridge: { request: spawn },
+      resolveAgent: () => ({ profileId: 'exec', agentName: 'exec-1' }),
+      briefing: { inject: vi.fn() } as never,
+      effectiveEntries: () => ({ exec: { command: 'claude' } }),
+      autoHarness: () => ({ enabled: true, modelTiers: { claude: { barato: 'haiku' } } }),
+    })
+    const handlers = registerQueenTools(new McpServer({ name: 't', version: '1' }), d, { terminalId: 'orch' })
+    // "documentar" casa docs (verbo raiz "document") → tier barato no builtin
+    await handlers['agent_invoke']({ agent: 'exec-1', briefing: 'Documentar o endpoint novo no README.md' })
+    expect(spawn).toHaveBeenCalledWith('terminals.spawn', expect.objectContaining({ model: 'haiku' }))
+    const call = spawn.mock.calls[0][1] as { effort?: string }
+    expect(call.effort).toBeDefined()
+  })
+
+  it('agent_invoke: model/effort explícitos da invocação vencem a tabela mesmo com autoHarness ligado', async () => {
+    const spawn = vi.fn().mockResolvedValue({ id: 'worker-h3' })
+    const d = deps({
+      currentProject: () => '/proj',
+      paneRole: () => 'orchestrator',
+      bridge: { request: spawn },
+      resolveAgent: () => ({ profileId: 'exec', agentName: 'exec-1' }),
+      briefing: { inject: vi.fn() } as never,
+      effectiveEntries: () => ({ exec: { command: 'claude' } }),
+      autoHarness: () => ({ enabled: true, modelTiers: { claude: { barato: 'haiku' } } }),
+    })
+    const handlers = registerQueenTools(new McpServer({ name: 't', version: '1' }), d, { terminalId: 'orch' })
+    await handlers['agent_invoke']({ agent: 'exec-1', briefing: 'Documentar o endpoint novo', model: 'opus-explicito', effort: 'xhigh' })
+    expect(spawn).toHaveBeenCalledWith('terminals.spawn', expect.objectContaining({ model: 'opus-explicito', effort: 'xhigh' }))
+  })
+
+  it('agent_invoke: model/effort do profile vencem a tabela (precedência roster > tabela)', async () => {
+    const spawn = vi.fn().mockResolvedValue({ id: 'worker-h4' })
+    const d = deps({
+      currentProject: () => '/proj',
+      paneRole: () => 'orchestrator',
+      bridge: { request: spawn },
+      resolveAgent: () => ({ profileId: 'exec', agentName: 'exec-1' }),
+      briefing: { inject: vi.fn() } as never,
+      effectiveEntries: () => ({ exec: { command: 'claude', model: 'sonnet-do-profile', effort: 'medium' } }),
+      autoHarness: () => ({ enabled: true, modelTiers: { claude: { barato: 'haiku' } } }),
+    })
+    const handlers = registerQueenTools(new McpServer({ name: 't', version: '1' }), d, { terminalId: 'orch' })
+    await handlers['agent_invoke']({ agent: 'exec-1', briefing: 'Documentar o endpoint novo' })
+    expect(spawn).toHaveBeenCalledWith('terminals.spawn', expect.objectContaining({ model: 'sonnet-do-profile', effort: 'medium' }))
+  })
+
+  it('agent_invoke: taskType explícito na invocação vence a heurística do texto do briefing', async () => {
+    const spawn = vi.fn().mockResolvedValue({ id: 'worker-h5' })
+    const d = deps({
+      currentProject: () => '/proj',
+      paneRole: () => 'orchestrator',
+      bridge: { request: spawn },
+      resolveAgent: () => ({ profileId: 'exec', agentName: 'exec-1' }),
+      briefing: { inject: vi.fn() } as never,
+      effectiveEntries: () => ({ exec: { command: 'claude' } }),
+      // sem modelTiers configurado → tierModel devolve undefined, mas ainda cai no
+      // defaultModel abaixo; o que importa aqui é a CLASSIFICAÇÃO usada, não o model final.
+      autoHarness: () => ({ enabled: true }),
+    })
+    const handlers = registerQueenTools(new McpServer({ name: 't', version: '1' }), d, { terminalId: 'orch' })
+    // texto do briefing casaria com "investigate" (pergunta), mas taskType explícito manda em "docs"
+    await handlers['agent_invoke']({ agent: 'exec-1', briefing: 'Por que isso está lento?', taskType: 'docs', complexity: 'trivial' })
+    const inject = d.briefing.inject as unknown as ReturnType<typeof vi.fn>
+    // effort resolvido deve respeitar o piso/teto de docs (minimal..medium) em complexidade trivial → minimal
+    expect(spawn).toHaveBeenCalledWith('terminals.spawn', expect.objectContaining({ effort: 'minimal' }))
+    void inject
+  })
+
+  it('agent_invoke: sem model/effort e sem classificação (type null) → cai no defaultModel como hoje', async () => {
+    const spawn = vi.fn().mockResolvedValue({ id: 'worker-h6' })
+    const d = deps({
+      currentProject: () => '/proj',
+      paneRole: () => 'orchestrator',
+      bridge: { request: spawn },
+      resolveAgent: () => ({ profileId: 'exec', agentName: 'exec-1' }),
+      briefing: { inject: vi.fn() } as never,
+      effectiveEntries: () => ({ exec: { command: 'claude' } }),
+      autoHarness: () => ({ enabled: true }),
+      defaultModel: () => 'claude-opus-4',
+    })
+    const handlers = registerQueenTools(new McpServer({ name: 't', version: '1' }), d, { terminalId: 'orch' })
+    await handlers['agent_invoke']({ agent: 'exec-1', briefing: 'oi tudo bem' })
+    expect(spawn).toHaveBeenCalledWith('terminals.spawn', expect.objectContaining({ model: 'claude-opus-4', effort: undefined }))
+  })
+
+  it('agent_invoke: briefing pelado (sem markdown) vira estruturado via buildBriefing quando autoHarness está ligado', async () => {
+    const spawn = vi.fn().mockResolvedValue({ id: 'worker-h7' })
+    const inject = vi.fn()
+    const d = deps({
+      currentProject: () => '/proj',
+      paneRole: () => 'orchestrator',
+      bridge: { request: spawn },
+      resolveAgent: () => ({ profileId: 'exec', agentName: 'exec-1' }),
+      briefing: { inject } as never,
+      effectiveEntries: () => ({ exec: { command: 'claude' } }),
+      autoHarness: () => ({ enabled: true }),
+    })
+    const handlers = registerQueenTools(new McpServer({ name: 't', version: '1' }), d, { terminalId: 'orch' })
+    await handlers['agent_invoke']({ agent: 'exec-1', briefing: 'Corrigir o bug do checkout que trava no Safari' })
+    const injected = inject.mock.calls[0][1] as string
+    expect(injected).toContain('## Objetivo')
+    expect(injected).toContain('Corrigir o bug do checkout que trava no Safari')
+  })
+
+  it('agent_invoke: briefing já estruturado (com cabeçalho ##) não é reescrito', async () => {
+    const spawn = vi.fn().mockResolvedValue({ id: 'worker-h8' })
+    const inject = vi.fn()
+    const original = '## Objetivo\ncorrigir o botão\n\n## Verificação\n`npm test`'
+    const d = deps({
+      currentProject: () => '/proj',
+      paneRole: () => 'orchestrator',
+      bridge: { request: spawn },
+      resolveAgent: () => ({ profileId: 'exec', agentName: 'exec-1' }),
+      briefing: { inject } as never,
+      effectiveEntries: () => ({ exec: { command: 'claude' } }),
+      autoHarness: () => ({ enabled: true }),
+    })
+    const handlers = registerQueenTools(new McpServer({ name: 't', version: '1' }), d, { terminalId: 'orch' })
+    await handlers['agent_invoke']({ agent: 'exec-1', briefing: original })
+    expect(inject).toHaveBeenCalledWith('worker-h8', original)
+  })
+
+  it('agent_invoke: override do usuário (settings.harnessOverride) muda o tier consultado pela tabela', async () => {
+    const spawn = vi.fn().mockResolvedValue({ id: 'worker-h9' })
+    const d = deps({
+      currentProject: () => '/proj',
+      paneRole: () => 'orchestrator',
+      bridge: { request: spawn },
+      resolveAgent: () => ({ profileId: 'exec', agentName: 'exec-1' }),
+      briefing: { inject: vi.fn() } as never,
+      effectiveEntries: () => ({ exec: { command: 'claude' } }),
+      autoHarness: () => ({
+        enabled: true,
+        modelTiers: { claude: { forte: 'opus-tier' } },
+        override: { docs: { tier: 'forte' } },
+      }),
+    })
+    const handlers = registerQueenTools(new McpServer({ name: 't', version: '1' }), d, { terminalId: 'orch' })
+    await handlers['agent_invoke']({ agent: 'exec-1', briefing: 'Documentar o novo endpoint no README.md' })
+    expect(spawn).toHaveBeenCalledWith('terminals.spawn', expect.objectContaining({ model: 'opus-tier' }))
+  })
+
   it('handoff_submit inválido → refação campo a campo, nada persistido, sem wake', async () => {
     const write = vi.fn()
     const d = deps({ currentProject: () => '/proj', wake: new WakeWriter({ write, isRunning: () => true }) })

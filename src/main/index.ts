@@ -555,6 +555,12 @@ app.whenReady().then(async () => {
     // --- F9 (Config Geral) --- '' (campo limpo no Settings) = sem default, mesma
     // convenção do registryUrl (linha acima: `|| DEFAULT_REGISTRY_URL`).
     defaultModel: () => config.get().settings.orchestratorModel || undefined,
+    // --- F8 (Harness automático) — ausente/{} = agent_invoke idêntico ao comportamento atual.
+    autoHarness: () => ({
+      enabled: config.get().settings.autoHarness?.enabled === true,
+      modelTiers: config.get().settings.modelTiers,
+      override: config.get().settings.harnessOverride,
+    }),
     // --- Mídia ---
     media: {
       list: () => mediaProviders.list(),

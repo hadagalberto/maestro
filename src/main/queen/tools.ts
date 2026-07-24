@@ -4,7 +4,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { Mailbox } from './mailbox'
 import type { RendererBridge } from './rendererBridge'
 import type { Discussion } from '@shared/discussion/types'
-import type { AgentRole, ProfileEntry } from '@shared/types'
+import type { AgentRole, EffortLevel, ProfileEntry } from '@shared/types'
 import type { AgentTree } from './agentTree'
 import type { PinsStore } from '../pins/pinsStore'
 import type { MemoryStore } from '../memory/memoryStore'
@@ -17,7 +17,15 @@ import type { BriefingInjector } from './briefing'
 import type { QueenCaller } from '@shared/queen'
 import { toolsForRole } from '@shared/agents'
 import { relevantFacts, renderMemoryBlock } from '../memory/relevance'
-import { effortSchema, handoffPayloadSchema, skillCliSchema, recipeInputSchema, missionStartSchema } from '@shared/schemas'
+import { effortSchema, handoffPayloadSchema, skillCliSchema, recipeInputSchema, missionStartSchema, taskTypeSchema, complexitySchema } from '@shared/schemas'
+// F8 (Harness automático) — classificação determinística do briefing cru + tabela tipo→harness
+// + pipeline de effort + template de briefing (§3.4 ponto 1 do design). Tudo puro/shared.
+import { classify, type Classification } from '@shared/taskClassifier'
+import type { Complexity, TaskTag, TaskType } from '@shared/taskTypes'
+import { effectiveHarness, tierModel, type HarnessEntryOverride, type ModelTiers } from '@shared/harnessTable'
+import { effortFor } from '@shared/effortPolicy'
+import { buildBriefing } from '@shared/briefingTemplate'
+import { cliKind } from '../mcp/inject'
 import type { SkillCli, CatalogSearchResult } from '@shared/skills'
 import type { RecipesStore } from '../recipes/recipesStore'
 import type { CronService } from '../cron/cronService'
@@ -76,6 +84,13 @@ export interface QueenToolDeps {
   /** settings.orchestratorModel — fallback de `model` em agent_invoke quando nem a invocação
    *  nem o profile do worker especificam um (opcional; ausente = sem fallback, retrocompat). */
   defaultModel?: () => string | undefined
+  // --- F8 (Harness automático) --- ausente/enabled:false → agent_invoke se comporta
+  // exatamente como hoje (nenhum degrau novo entra na cadeia de model/effort/briefing).
+  autoHarness?: () => {
+    enabled?: boolean
+    modelTiers?: ModelTiers
+    override?: Partial<Record<TaskType, HarnessEntryOverride>>
+  }
   // --- Mídia (geração de imagem/vídeo/voz) — key fica no main via safeStorage (KeyStore),
   // NUNCA em texto plano, NUNCA exposta a esta camada além do reveal() pontual pra montar a
   // chamada HTTP (nunca repassada em json()/log). Ver MediaProvidersStore.
@@ -96,6 +111,30 @@ type Handler = (args: Record<string, unknown>) => Promise<ToolResult> | ToolResu
 const ok = (text: string): ToolResult => ({ content: [{ type: 'text', text }] })
 const err = (text: string): ToolResult => ({ content: [{ type: 'text', text }], isError: true })
 const json = (v: unknown): ToolResult => ok(JSON.stringify(v))
+
+// F8 (Harness automático) §3.4 ponto 1 — heurística "briefing pelado": sem nenhum cabeçalho
+// markdown (## bloco), o texto não segue a estrutura do template (§6) e vale a pena enriquecer.
+// Um briefing já estruturado (pelo maestro, por uma receita, ou por um agente que já usa o
+// template) nunca é tocado — a heurística só adiciona estrutura, nunca some com o texto do autor.
+const STRUCTURED_BRIEFING = /^#{1,6}\s/m
+function looksUnstructured(text: string): boolean {
+  return !STRUCTURED_BRIEFING.test(text)
+}
+
+/**
+ * Decide a classificação usada para resolver harness/briefing em agent_invoke. `taskType`
+ * explícito na invocação (o maestro leu a tabela do squadPreamble e já sabe) vence a heurística
+ * — fonte 'usuario', confiança 1, sem rodar classify(). `complexity` explícito, com ou sem
+ * `taskType`, sobrescreve só o campo complexidade do resultado (heurística ou manual).
+ */
+function classificationFor(a: Record<string, unknown>, briefingText: string): Classification {
+  const manualType = a.taskType as TaskType | undefined
+  const manualComplexity = a.complexity as Complexity | undefined
+  const base: Classification = manualType
+    ? { type: manualType, complexity: 'media', tags: [] as TaskTag[], confidence: 1, signals: [], source: 'usuario' }
+    : classify(briefingText)
+  return manualComplexity ? { ...base, complexity: manualComplexity } : base
+}
 
 /**
  * Registra as tools MCP da Queen.
@@ -429,14 +468,49 @@ export function registerQueenTools(mcp: McpServer, deps: QueenToolDeps, caller: 
         // F9 (Config Geral): sem model explícito na invocação NEM no próprio profile do
         // worker, cai no settings.orchestratorModel (deps.defaultModel) — o override da
         // invocação (a.model) e o default do agente (entry.model) continuam vencendo.
-        const entryModel = deps.effectiveEntries()[resolved.profileId]?.model
-        const model = (a.model as string | undefined) ?? entryModel ?? deps.defaultModel?.()
+        const profileEntry = deps.effectiveEntries()[resolved.profileId]
+        const entryModel = profileEntry?.model
+        const entryEffort = profileEntry?.effort
+        let model = (a.model as string | undefined) ?? entryModel
+        let effort = (a.effort as EffortLevel | undefined) ?? entryEffort
+        let briefingArg = a.briefing as string
+
+        // F8 (Harness automático) §3.4 ponto 1 — só entra em jogo com o toggle ligado
+        // (settings.autoHarness.enabled); ausente/false = comportamento idêntico ao de hoje.
+        // Precedência preservada: invocação explícita (a.model/a.effort) > profile/roster
+        // (entryModel/entryEffort) > tabela (este bloco) > deps.defaultModel (abaixo).
+        const auto = deps.autoHarness?.()
+        if (auto?.enabled) {
+          const classification = classificationFor(a, briefingArg)
+          const table = effectiveHarness(auto.override)
+          if (classification.type) {
+            const harnessEntry = table[classification.type]
+            if (model === undefined) {
+              model = tierModel(cliKind(profileEntry?.command ?? ''), harnessEntry.tier, auto.modelTiers)
+            }
+            if (effort === undefined) {
+              effort = effortFor(classification.complexity, classification.tags, harnessEntry.effortFloor, harnessEntry.effortCeil)
+            }
+          }
+          // briefing "pelado" (sem estrutura de blocos) → enriquece com o template do §6,
+          // mesmo quando o tipo não foi classificado (buildBriefing degrada com type: null).
+          if (looksUnstructured(briefingArg)) {
+            briefingArg = buildBriefing({
+              intake: briefingArg,
+              type: classification.type,
+              complexity: classification.complexity,
+              tags: classification.tags,
+            }, table)
+          }
+        }
+        model = model ?? deps.defaultModel?.()
+
         const res = await deps.bridge.request('terminals.spawn', {
           profileId: resolved.profileId,
           name: resolved.agentName,
           parentId: caller.terminalId,
           model,
-          effort: a.effort,
+          effort,
         })
         const workerId = (res as { id?: string })?.id
         if (!workerId) return err('spawn não retornou id do pane')
@@ -447,15 +521,15 @@ export function registerQueenTools(mcp: McpServer, deps: QueenToolDeps, caller: 
           agentName: resolved.agentName,
           invokedAt: Date.now(),
         })
-        // F6 §4.3 + F4 §4.8: anexa memórias relevantes do projeto ao fim do briefing.
-        // Sem projeto aberto ou sem fato relevante, o briefing segue intacto.
-        let briefing = a.briefing as string
+        // F6 §4.3 + F4 §4.8: anexa memórias relevantes do projeto ao fim do briefing (já
+        // enriquecido pelo bloco F8 acima quando o autoHarness estava ligado e o briefing
+        // veio pelado). Sem projeto aberto ou sem fato relevante, segue intacto.
         const root = proj()
         if (root) {
-          const block = renderMemoryBlock(relevantFacts(deps.memory.list(root), briefing, 8))
-          if (block) briefing = `${briefing}\n\n${block}`
+          const block = renderMemoryBlock(relevantFacts(deps.memory.list(root), briefingArg, 8))
+          if (block) briefingArg = `${briefingArg}\n\n${block}`
         }
-        deps.briefing.inject(workerId, briefing)
+        deps.briefing.inject(workerId, briefingArg)
         deps.history.logActivity({
           category: 'agent', level: 'info', missionId, paneId: workerId,
           message: `agente "${resolved.agentName}" invocado (pane ${workerId})`,
@@ -468,12 +542,14 @@ export function registerQueenTools(mcp: McpServer, deps: QueenToolDeps, caller: 
     handlers['agent_invoke'] = agentInvoke
     mcp.registerTool('agent_invoke', {
       title: 'Invoke agent',
-      description: 'Spawn a roster/catalog agent in a new pane with a briefing (orchestrator only). The worker delivers back via handoff_submit; its pane auto-closes ~30s after an accepted handoff. Route by task complexity: pass a cheaper/faster model for simple work (model), reserve the strong default for hard tasks; effort dials reasoning depth.',
+      description: 'Spawn a roster/catalog agent in a new pane with a briefing (orchestrator only). The worker delivers back via handoff_submit; its pane auto-closes ~30s after an accepted handoff. Route by task complexity: pass a cheaper/faster model for simple work (model), reserve the strong default for hard tasks; effort dials reasoning depth. If the automatic harness is enabled (see the task-type table in your preamble) and you omit model/effort, pass taskType (fix/feature/refactor/investigate/review/test/docs/design/ops) and/or complexity (trivial/simples/media/complexa/fronteira) to route by the table instead of the default; a plain-text briefing with no ## headers also gets auto-structured into the standard template.',
       inputSchema: {
         agent: z.string(),
         briefing: z.string().min(1),
         model: z.string().optional(),
         effort: effortSchema.optional(),
+        taskType: taskTypeSchema.optional(),
+        complexity: complexitySchema.optional(),
       },
     }, agentInvoke as never)
   }
