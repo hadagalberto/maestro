@@ -1,7 +1,23 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useSettings } from '../store/settingsStore'
+import type { EffortLevel } from '@shared/types'
+import { TASK_TYPES, type TaskType } from '@shared/taskTypes'
+import { effectiveHarness, MODEL_TIERS, type ModelTier, type HarnessEntryOverride } from '@shared/harnessTable'
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
+
+// F8 (Harness automático) — H6: seção de edição da tabela tipo→harness. Duplicar a escala de
+// effort aqui (em vez de importar de harnessTable.ts, que não a exporta) segue o mesmo padrão
+// já usado no resto do repo (ex.: effortSchema em schemas.ts) — são só os 5 rótulos do dial.
+const EFFORT_LEVELS: readonly EffortLevel[] = ['minimal', 'low', 'medium', 'high', 'xhigh']
+
+function parseCsv(s: string): string[] {
+  return s.split(',').map((x) => x.trim()).filter(Boolean)
+}
+
+function slugLabel(label: string): string {
+  return label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'gate'
+}
 
 export function SettingsPanel({ onClose }: { onClose: () => void }) {
   const settings = useSettings((s) => s.settings)
@@ -19,6 +35,26 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
   const [lowGpu, setLowGpu] = useState(settings.lowGpu ?? false)
   // F8 (Painel + badge): faixa de currentStep no rodapé do pane — ligada por padrão.
   const [showStepBar, setShowStepBar] = useState(settings.showStepBar ?? true)
+  // F8 (Harness automático) — liga/desliga + classificador + override da tabela por tipo.
+  // Aditivo, default desligado/heurística (mesma convenção de telemetry/showStepBar acima).
+  const [harnessEnabled, setHarnessEnabled] = useState(settings.autoHarness?.enabled ?? false)
+  const [harnessClassifier, setHarnessClassifier] = useState<'heuristica' | 'llm'>(settings.autoHarness?.classifier ?? 'heuristica')
+  const [harnessOverride, setHarnessOverride] = useState<Partial<Record<TaskType, HarnessEntryOverride>>>(settings.harnessOverride ?? {})
+  const harnessTable = useMemo(() => effectiveHarness(harnessOverride), [harnessOverride])
+
+  function patchHarnessType(type: TaskType, p: HarnessEntryOverride) {
+    setHarnessOverride((cur) => ({ ...cur, [type]: { ...cur[type], ...p } }))
+  }
+  function resetHarnessType(type: TaskType) {
+    setHarnessOverride((cur) => {
+      const next = { ...cur }
+      delete next[type]
+      return next
+    })
+  }
+  function resetHarnessAll() {
+    setHarnessOverride({})
+  }
 
   async function save() {
     await patch({
@@ -32,6 +68,8 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
       orchestratorModel: orchestratorModel.trim(),
       lowGpu,
       showStepBar,
+      autoHarness: { enabled: harnessEnabled, classifier: harnessClassifier },
+      harnessOverride,
     })
     onClose()
   }
@@ -128,6 +166,125 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
             onChange={(e) => setShowStepBar(e.target.checked)}
           />
           <span className="text-[10px] text-zinc-500">rodapé do pane</span>
+        </div>
+
+        <div className="mt-3 border-t border-zinc-800 pt-2">
+          <div className="mb-1 flex items-center justify-between">
+            <div className="text-xs font-semibold text-zinc-400">Harness automático</div>
+            <button
+              type="button"
+              data-testid="harness-reset-all"
+              onClick={resetHarnessAll}
+              className="text-[10px] text-zinc-500 underline"
+            >
+              restaurar padrão
+            </button>
+          </div>
+          <div className={row} title="classifica o intake/briefing e resolve model/effort pela tabela quando a invocação não especifica um">
+            <span className={lbl}>Habilitado</span>
+            <input
+              aria-label="harnessEnabled"
+              type="checkbox"
+              checked={harnessEnabled}
+              onChange={(e) => setHarnessEnabled(e.target.checked)}
+            />
+            <span className="text-[10px] text-zinc-500">liga a classificação automática de tarefa</span>
+          </div>
+          <div className={row}>
+            <span className={lbl}>Classificador</span>
+            <select
+              aria-label="harnessClassifier"
+              value={harnessClassifier}
+              onChange={(e) => setHarnessClassifier(e.target.value as 'heuristica' | 'llm')}
+              className={inp}
+            >
+              <option value="heuristica">heurística</option>
+              <option value="llm">llm</option>
+            </select>
+          </div>
+          <div className="mt-2 overflow-x-auto">
+            <table className="w-full text-left text-[10px]" data-testid="harness-table">
+              <thead>
+                <tr className="text-zinc-500">
+                  <th className="pr-1 font-normal">tipo</th>
+                  <th className="pr-1 font-normal">tier</th>
+                  <th className="pr-1 font-normal">floor</th>
+                  <th className="pr-1 font-normal">ceil</th>
+                  <th className="pr-1 font-normal">skills</th>
+                  <th className="pr-1 font-normal">gates</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {TASK_TYPES.map((type) => {
+                  const entry = harnessTable[type]
+                  return (
+                    <tr key={type} data-testid={`harness-row-${type}`}>
+                      <td className="pr-1 py-0.5 font-mono text-zinc-300">{type}</td>
+                      <td className="pr-1">
+                        <select
+                          aria-label={`harness-tier-${type}`}
+                          value={entry.tier}
+                          onChange={(e) => patchHarnessType(type, { tier: e.target.value as ModelTier })}
+                          className="rounded bg-zinc-800 px-0.5"
+                        >
+                          {MODEL_TIERS.map((t) => <option key={t} value={t}>{t}</option>)}
+                        </select>
+                      </td>
+                      <td className="pr-1">
+                        <select
+                          aria-label={`harness-floor-${type}`}
+                          value={entry.effortFloor}
+                          onChange={(e) => patchHarnessType(type, { effortFloor: e.target.value as EffortLevel })}
+                          className="rounded bg-zinc-800 px-0.5"
+                        >
+                          {EFFORT_LEVELS.map((l) => <option key={l} value={l}>{l}</option>)}
+                        </select>
+                      </td>
+                      <td className="pr-1">
+                        <select
+                          aria-label={`harness-ceil-${type}`}
+                          value={entry.effortCeil}
+                          onChange={(e) => patchHarnessType(type, { effortCeil: e.target.value as EffortLevel })}
+                          className="rounded bg-zinc-800 px-0.5"
+                        >
+                          {EFFORT_LEVELS.map((l) => <option key={l} value={l}>{l}</option>)}
+                        </select>
+                      </td>
+                      <td className="pr-1">
+                        <input
+                          aria-label={`harness-skills-${type}`}
+                          value={entry.skills.join(', ')}
+                          onChange={(e) => patchHarnessType(type, { skills: parseCsv(e.target.value) })}
+                          className="w-24 rounded bg-zinc-800 px-1"
+                        />
+                      </td>
+                      <td className="pr-1">
+                        <input
+                          aria-label={`harness-gates-${type}`}
+                          value={entry.gates.map((g) => g.label).join(', ')}
+                          onChange={(e) => patchHarnessType(type, {
+                            gates: parseCsv(e.target.value).map((label) => ({ id: `${type}-${slugLabel(label)}`, label })),
+                          })}
+                          className="w-24 rounded bg-zinc-800 px-1"
+                        />
+                      </td>
+                      <td>
+                        <button
+                          type="button"
+                          data-testid={`harness-reset-${type}`}
+                          onClick={() => resetHarnessType(type)}
+                          className="text-zinc-500 underline"
+                        >
+                          restaurar
+                        </button>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
 
         <div className="mt-3 border-t border-zinc-800 pt-2">

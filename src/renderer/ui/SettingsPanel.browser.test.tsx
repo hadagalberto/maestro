@@ -101,3 +101,80 @@ test('referência de atalhos lista os bindings globais reais do App.tsx (onKey)'
   await expect.element(list).toHaveTextContent('Ctrl/Cmd+Shift+F')
   await expect.element(list).toHaveTextContent('Ctrl/Cmd+T')
 })
+
+// --- F8 (Harness automático) — seção Settings (H6) ---
+
+test('harnessEnabled vem desmarcado por padrão e classificador em heurística', async () => {
+  const screen = await render(<SettingsPanel onClose={() => {}} />)
+  await expect.element(screen.getByLabelText('harnessEnabled')).not.toBeChecked()
+  await expect.element(screen.getByLabelText('harnessClassifier')).toHaveValue('heuristica')
+})
+
+test('marcar harnessEnabled + trocar classificador envia autoHarness no patch', async () => {
+  const screen = await render(<SettingsPanel onClose={() => {}} />)
+  await screen.getByLabelText('harnessEnabled').click()
+  await screen.getByLabelText('harnessClassifier').selectOptions('llm')
+  await screen.getByRole('button', { name: 'salvar' }).click()
+  const call = invoke.mock.calls.find((c) => c[0] === 'config:set')
+  expect(call![1].patch.settings.autoHarness).toEqual({ enabled: true, classifier: 'llm' })
+})
+
+test('tabela mostra os 9 tipos com os defaults builtin', async () => {
+  const screen = await render(<SettingsPanel onClose={() => {}} />)
+  await expect.element(screen.getByTestId('harness-table')).toBeVisible()
+  await expect.element(screen.getByLabelText('harness-tier-fix')).toHaveValue('medio')
+  await expect.element(screen.getByLabelText('harness-tier-docs')).toHaveValue('barato')
+  await expect.element(screen.getByLabelText('harness-skills-docs')).toHaveValue('readme-updater, changelog-writer, pr-description-helper')
+})
+
+test('editar tier de um tipo e salvar envia harnessOverride no patch', async () => {
+  const screen = await render(<SettingsPanel onClose={() => {}} />)
+  await screen.getByLabelText('harness-tier-docs').selectOptions('forte')
+  await screen.getByRole('button', { name: 'salvar' }).click()
+  const call = invoke.mock.calls.find((c) => c[0] === 'config:set')
+  expect(call![1].patch.settings.harnessOverride).toEqual({ docs: { tier: 'forte' } })
+})
+
+test('editar skills (csv) de um tipo reflete na tabela', async () => {
+  const screen = await render(<SettingsPanel onClose={() => {}} />)
+  await screen.getByLabelText('harness-skills-fix').fill('minha-skill, outra-skill')
+  await screen.getByRole('button', { name: 'salvar' }).click()
+  const call = invoke.mock.calls.find((c) => c[0] === 'config:set')
+  expect(call![1].patch.settings.harnessOverride).toEqual({ fix: { skills: ['minha-skill', 'outra-skill'] } })
+})
+
+test('editar gates (csv de labels) gera RecipeGate com id derivado', async () => {
+  const screen = await render(<SettingsPanel onClose={() => {}} />)
+  await screen.getByLabelText('harness-gates-ops').fill('Aprovar antes de subir')
+  await screen.getByRole('button', { name: 'salvar' }).click()
+  const call = invoke.mock.calls.find((c) => c[0] === 'config:set')
+  expect(call![1].patch.settings.harnessOverride).toEqual({
+    ops: { gates: [{ id: 'ops-aprovar-antes-de-subir', label: 'Aprovar antes de subir' }] },
+  })
+})
+
+test('restaurar padrão por linha volta aquele tipo ao builtin, sem afetar os outros', async () => {
+  const screen = await render(<SettingsPanel onClose={() => {}} />)
+  await screen.getByLabelText('harness-tier-fix').selectOptions('forte')
+  await screen.getByLabelText('harness-tier-docs').selectOptions('forte')
+  await screen.getByTestId('harness-reset-fix').click()
+  await expect.element(screen.getByLabelText('harness-tier-fix')).toHaveValue('medio')
+  await expect.element(screen.getByLabelText('harness-tier-docs')).toHaveValue('forte')
+})
+
+test('restaurar tudo limpa o override inteiro', async () => {
+  const screen = await render(<SettingsPanel onClose={() => {}} />)
+  await screen.getByLabelText('harness-tier-fix').selectOptions('forte')
+  await screen.getByLabelText('harness-tier-docs').selectOptions('forte')
+  await screen.getByTestId('harness-reset-all').click()
+  await expect.element(screen.getByLabelText('harness-tier-fix')).toHaveValue('medio')
+  await expect.element(screen.getByLabelText('harness-tier-docs')).toHaveValue('barato')
+})
+
+test('tabela parte do harnessOverride já persistido em settings', async () => {
+  useSettings.setState({
+    settings: { ...DEFAULT_CONFIG.settings, harnessOverride: { review: { tier: 'medio' } } },
+  })
+  const screen = await render(<SettingsPanel onClose={() => {}} />)
+  await expect.element(screen.getByLabelText('harness-tier-review')).toHaveValue('medio')
+})
