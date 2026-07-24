@@ -41,6 +41,11 @@ export interface MissionTask {
   missionId: string
   createdAt: number
   updatedAt: number
+  // F8 (StatusService) — extensão ADITIVA: pane que está executando esta task, quando o
+  // agente reporta progresso do próprio pane (task_create/task_update aceitam paneId
+  // opcional). undefined/ausente = task não atribuída a um pane específico (comportamento
+  // pré-existente, sem mudança). É isso que dá o "3/15" fiel por pane no StatusSnapshot.
+  paneId?: string
 }
 
 export interface MissionsData {

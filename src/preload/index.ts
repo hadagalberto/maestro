@@ -80,6 +80,13 @@ const api = {
     ipcRenderer.on('history:changed', h)
     return () => ipcRenderer.removeListener('history:changed', h)
   },
+  // F8 — StatusService (cockpit de orquestração): mesmo padrão de onTelemetryChanged
+  // (push com payload), debounced ~500ms no main.
+  onStatusChanged(cb: (snap: import('@shared/status').StatusSnapshot) => void): () => void {
+    const h = (_e: Electron.IpcRendererEvent, snap: import('@shared/status').StatusSnapshot) => cb(snap)
+    ipcRenderer.on('status:changed', h)
+    return () => ipcRenderer.removeListener('status:changed', h)
+  },
 }
 
 contextBridge.exposeInMainWorld('term', api)

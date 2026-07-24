@@ -14,6 +14,7 @@ import type { CliDetection, RemoteProviderView, RemoteProviderInput } from './pr
 import type { MediaProviderId, MediaProviderView } from './media'
 import type { TokenUsageFilter, TokenUsageQueryResult, ActivityFilter, ActivityRow } from './history'
 import type { RegistrySourceConfig } from './registries'
+import type { StatusSnapshot } from './status'
 
 export interface ProjectState {
   currentProject: string | null
@@ -142,6 +143,9 @@ export interface IpcRequest {
   // (agregado por missão/agente/modelo/dia sobre o conjunto filtrado INTEIRO, sem `limit`).
   'history:tokenUsage': { args: TokenUsageFilter; result: TokenUsageQueryResult }
   'history:activity':   { args: ActivityFilter; result: ActivityRow[] }
+  // F8 — StatusService (cockpit de orquestração): hidratação inicial; atualizações ao vivo
+  // chegam pelo push 'status:changed' (debounced ~500ms, mesmo molde de telemetry:changed).
+  'status:get': { args: undefined; result: StatusSnapshot }
 }
 export type IpcChannel = keyof IpcRequest
 
@@ -181,6 +185,7 @@ export type { MediaModality, MediaProviderId, MediaProviderMeta, MediaProviderCo
 export { MEDIA_PROVIDER_IDS, MEDIA_PROVIDER_META } from './media'
 export type { TokenUsageRow, TokenUsageFilter, TokenUsageByBucket, TokenUsageSummary, TokenUsageQueryResult, ActivityRow, ActivityFilter, ActivityCategory, ActivityLevel } from './history'
 export type { RegistrySourceConfig } from './registries'
+export type { StatusSnapshot, MissionStatusView, PaneStatusView, PaneProgress } from './status'
 
 // `pins:changed` / `missions:changed` / `handoffs:changed` / `skills:changed` /
 // `memory:changed` are raw push channels (main -> renderer, no payload) subscribed via
@@ -193,3 +198,6 @@ export type { RegistrySourceConfig } from './registries'
 // `history:changed` (HISTÓRICO) segue o MESMO padrão raw-push de `pins:changed` (sem payload)
 // — disparado a cada gravação em TokenUsageStore/ActivityLog; subscrito via
 // preload.onHistoryChanged.
+// `status:changed` (F8 — StatusService) segue o MESMO padrão raw-push COM payload de
+// `telemetry:changed` (StatusSnapshot), mas debounced ~500ms no main (statusService.ts) —
+// subscrito via preload.onStatusChanged.

@@ -62,11 +62,17 @@ import { MediaProvidersStore } from './media/mediaProvidersStore'
 import { TokenUsageStore, type TokenUsageInput } from './history/tokenUsage'
 import { ActivityLog, type ActivityInput } from './history/activityLog'
 import type { TokenUsageFilter, ActivityFilter } from '@shared/history'
+import { StatusService } from './status/statusService'
 
 const DEV_URL = process.env['ELECTRON_RENDERER_URL'] ?? 'http://localhost:5173'
 const scrollbackStore = new ScrollbackStore(join(app.getPath('userData'), 'scrollback'))
 
 let win: BrowserWindow | null = null
+// F8 — StatusService (cockpit de orquestração): declarado cedo (molde `queen`/`enforcerPaths`
+// abaixo) porque emitMissionsChanged/emitHandoffsChanged/emitHistoryChanged (definidos logo
+// adiante) precisam chamar statusService.markDirty() — construído de fato só depois de
+// missions/handoffs/agentTree existirem (ver mais abaixo, perto de `const handoffs`).
+let statusService: StatusService | null = null
 const config = new ConfigStore()
 const ptyHost = new PtyHostBridge(() => win?.webContents ?? null)
 const project = new ProjectManager(config, (s: ProjectState) => {
@@ -97,12 +103,15 @@ const missions = new MissionStore()
 const worktrees = new WorktreeService()
 const emitPinsChanged = () => { if (win && !win.webContents.isDestroyed()) win.webContents.send('pins:changed') }
 const emitMemoryChanged = () => { if (win && !win.webContents.isDestroyed()) win.webContents.send('memory:changed') }
-const emitMissionsChanged = () => { if (win && !win.webContents.isDestroyed()) win.webContents.send('missions:changed') }
-const emitHandoffsChanged = () => { if (win && !win.webContents.isDestroyed()) win.webContents.send('handoffs:changed') }
+// F8 — StatusService assina estas 3 fontes (missions/handoffs/activity) para recomputar:
+// markDirty() aqui, não um subscriber separado — mesmo evento, dois efeitos (push local +
+// push do status agregado).
+const emitMissionsChanged = () => { if (win && !win.webContents.isDestroyed()) win.webContents.send('missions:changed'); statusService?.markDirty() }
+const emitHandoffsChanged = () => { if (win && !win.webContents.isDestroyed()) win.webContents.send('handoffs:changed'); statusService?.markDirty() }
 const emitSkillsChanged = () => { if (win && !win.webContents.isDestroyed()) win.webContents.send('skills:changed') }
 const emitRecipesChanged = () => { if (win && !win.webContents.isDestroyed()) win.webContents.send('recipes:changed') }
 const emitCronChanged = () => { if (win && !win.webContents.isDestroyed()) win.webContents.send('cron:changed') }
-const emitHistoryChanged = () => { if (win && !win.webContents.isDestroyed()) win.webContents.send('history:changed') }
+const emitHistoryChanged = () => { if (win && !win.webContents.isDestroyed()) win.webContents.send('history:changed'); statusService?.markDirty() }
 
 // HISTÓRICO — persistência de custo/tokens + log de atividade (JSONL append-only em
 // userData/history, ver history/jsonlStore.ts para a decisão de formato/dep).
@@ -324,9 +333,25 @@ function skillsUninstall(id: string, cli: SkillCli): SkillInfo[] {
 const handoffs = new HandoffStore()
 const wake = new WakeWriter({ write: (id, d) => ptyHost.write(id, d), isRunning: (id) => agentTree.get(id)?.status === 'running' })
 const briefing = new BriefingInjector({ write: (id, d) => ptyHost.write(id, d) })
+// F8 — StatusService: agrega missions/handoffs/telemetria/tasks + currentStep heurístico
+// (tap de PTY) num snapshot único por missão/pane (ver status/statusService.ts). Construído
+// aqui (não antes) porque depende de missions/handoffs/agentTree/telemetry, todos já vivos.
+statusService = new StatusService({
+  currentProject: () => config.get().currentProject,
+  missions,
+  handoffs,
+  agentTree,
+  telemetry: { snapshot: () => telemetry.snapshot() },
+  emit: (snap) => { if (win && !win.webContents.isDestroyed()) win.webContents.send('status:changed', snap) },
+})
 // F7 §4.11: tap de output já existia (F4, alimenta o BriefingInjector) — telemetry.paneOutput
-// pendura no mesmo tap em vez de um handler próprio no PtyHostBridge (só há 1 slot onData).
-ptyHost.onData = (id, data) => { briefing.noteData(id); telemetry.paneOutput(id, Buffer.byteLength(data, 'utf8')) }
+// e statusService.noteOutput (F8, currentStep heurístico) penduram no MESMO tap em vez de um
+// handler próprio no PtyHostBridge (só há 1 slot onData).
+ptyHost.onData = (id, data) => {
+  briefing.noteData(id)
+  telemetry.paneOutput(id, Buffer.byteLength(data, 'utf8'))
+  statusService?.noteOutput(id, data)
+}
 ptyHost.onExit = (id, code) => {
   const node = agentTree.get(id)
   // HISTÓRICO: captura ANTES de markExited apagar o node do AgentTree caso `close` já
@@ -340,6 +365,9 @@ ptyHost.onExit = (id, code) => {
   // pane que morreu congela o valor até o pty:kill correspondente (auto-restart reabre
   // via paneOpened idempotente); ver TelemetryService.paneClosed/paneOpened.
   telemetry.paneClosed(id)
+  // F8 — exit muda lifecycle (done/error) imediatamente; não espera o próximo onData ruidoso
+  // nem uma mudança não-relacionada em missions/handoffs para refletir no cockpit.
+  statusService?.markDirty()
   // HISTÓRICO §4.2 — ponto de ciclo de vida "exit/erro de pane". Nunca grava TokenUsage
   // aqui (ver comentário em tokenUsage.ts) — só o log de atividade.
   history.logActivity({
@@ -641,6 +669,12 @@ app.whenReady().then(async () => {
     },
     // --- HISTÓRICO ---
     history,
+    // --- F8 (StatusService) ---
+    status: {
+      get: () => statusService?.snapshot() ?? { missions: [], orphanPanes: [] },
+      paneOpened: (id) => statusService?.paneOpened(id),
+      paneRemoved: (id) => statusService?.paneRemoved(id),
+    },
   })
   Menu.setApplicationMenu(null)
   createWindow()
@@ -671,7 +705,7 @@ app.on('before-quit', () => {
       costUsd: t.costUsd,
     })
   }
-  squad.dispose(); briefing.dispose(); wake.dispose(); telemetry.stop(); cronService.stop()
+  squad.dispose(); briefing.dispose(); wake.dispose(); telemetry.stop(); cronService.stop(); statusService?.dispose()
   ptyHost.dispose(); project.stop(); discussion.abortAll(); void queen?.close()
   try { rmSync(join(app.getPath('userData'), 'queen.json'), { force: true }) } catch { /* ignore */ }
   try { rmSync(join(app.getPath('userData'), 'mcp-maestro.json'), { force: true }) } catch { /* ignore */ }

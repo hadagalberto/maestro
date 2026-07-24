@@ -142,6 +142,7 @@ function makeDeps(opts?: {
       recordTokenUsage: vi.fn(),
       logActivity: vi.fn(),
     },
+    status: { get: vi.fn(() => ({ missions: [], orphanPanes: [] })), paneOpened: vi.fn(), paneRemoved: vi.fn() },
   } as unknown as RouterDeps
   return { deps, kill, spawn, open, close, get, del, emitMissionsChanged, mcpAugment, skillsAugment, emitSkillsChanged, missions, worktrees }
 }

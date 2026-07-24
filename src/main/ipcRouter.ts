@@ -33,6 +33,7 @@ import type { MediaProviderId, MediaProviderView } from '@shared/media'
 import type { TokenUsageFilter, TokenUsageQueryResult, ActivityFilter, ActivityRow } from '@shared/history'
 import type { TokenUsageInput } from './history/tokenUsage'
 import type { ActivityInput } from './history/activityLog'
+import type { StatusSnapshot } from '@shared/status'
 
 export interface RouterDeps {
   config: ConfigStore
@@ -126,6 +127,10 @@ export interface RouterDeps {
     recordTokenUsage: (input: TokenUsageInput) => void
     logActivity: (input: ActivityInput) => void
   }
+  // --- F8 (StatusService — cockpit de orquestração) ---
+  // paneOpened/paneRemoved seguem o MESMO evento que telemetry.paneOpened/paneRemoved
+  // (pty:create/pty:kill) — mantém o tracking de currentStep/lastOutputAt do pane vivo.
+  status: { get: () => StatusSnapshot; paneOpened: (id: string) => void; paneRemoved: (id: string) => void }
 }
 
 type Handler<C extends IpcChannel> = (args: IpcRequest[C]['args'], e: IpcMainInvokeEvent) => IpcRequest[C]['result'] | Promise<IpcRequest[C]['result']>
@@ -156,6 +161,7 @@ export function registerIpc(deps: RouterDeps): void {
     deps.ptyHost.spawn(spawn)
     deps.agentTree.open({ id: a.id, name: a.name ?? a.command, command: a.command, parentId: a.parentId, role: a.role })
     deps.telemetry.paneOpened({ id: a.id, command: a.command, cwd: a.cwd })
+    deps.status.paneOpened(a.id)
   })
   handle('pty:write', (a) => { deps.ptyHost.write(a.id, a.data) })
   handle('pty:resize', (a) => { deps.ptyHost.resize(a.id, a.cols, a.rows) })
@@ -191,6 +197,7 @@ export function registerIpc(deps: RouterDeps): void {
     deps.missions.detachPane(a.id)
     deps.emitMissionsChanged()
     deps.telemetry.paneRemoved(a.id)
+    deps.status.paneRemoved(a.id)
   })
   handle('config:get', () => deps.config.get())
   handle('config:set', (a) => { deps.config.set(a.patch) })
@@ -397,6 +404,9 @@ export function registerIpc(deps: RouterDeps): void {
 
   // F7 §4.12 — hidratação inicial do renderer (atualizações ao vivo via 'telemetry:changed').
   handle('telemetry:get', () => deps.telemetry.get())
+
+  // F8 — StatusService (cockpit de orquestração): hidratação inicial (ao vivo via 'status:changed').
+  handle('status:get', () => deps.status.get())
 
   // F8 §4.10 — receitas + cron (handlers sempre devolvem a lista atualizada, pattern pins:*).
   handle('recipes:list', () => deps.recipes.list())

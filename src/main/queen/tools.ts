@@ -351,11 +351,12 @@ export function registerQueenTools(mcp: McpServer, deps: QueenToolDeps, caller: 
 
   reg('task_create', {
     title: 'Create task',
-    description: 'Create a todo task on a mission board. Prefer missionId from env MAESTRO_MISSION_ID. Set autor to your MAESTRO_TERMINAL_ID or agent name.',
+    description: 'Create a todo task on a mission board. Prefer missionId from env MAESTRO_MISSION_ID. Set autor to your MAESTRO_TERMINAL_ID or agent name. Optional paneId: attach this task to the pane executing it (MAESTRO_TERMINAL_ID) so the Maestro status cockpit shows a faithful per-pane progress ("3/15") instead of a coarse lifecycle guess.',
     inputSchema: {
       missionId: z.string(),
       titulo: z.string(),
       autor: z.string().optional(),
+      paneId: z.string().optional(),
     },
   }, (a) => {
     const r = proj()
@@ -368,6 +369,7 @@ export function registerQueenTools(mcp: McpServer, deps: QueenToolDeps, caller: 
       missionId,
       titulo: a.titulo as string,
       autor: (a.autor as string | undefined) ?? 'agente',
+      paneId: a.paneId as string | undefined,
     })
     if (!task) return err('missão não encontrada')
     return missionsChanged(json(task))
@@ -375,11 +377,12 @@ export function registerQueenTools(mcp: McpServer, deps: QueenToolDeps, caller: 
 
   reg('task_update', {
     title: 'Update task',
-    description: 'Update task state (todo/doing/done) and/or title',
+    description: 'Update task state (todo/doing/done), title and/or the paneId it is attached to (see task_create)',
     inputSchema: {
       id: z.string(),
       estado: z.enum(['todo', 'doing', 'done']).optional(),
       titulo: z.string().optional(),
+      paneId: z.string().optional(),
     },
   }, (a) => {
     const r = proj()
@@ -387,6 +390,7 @@ export function registerQueenTools(mcp: McpServer, deps: QueenToolDeps, caller: 
     const task = deps.missions.updateTask(r, a.id as string, {
       titulo: a.titulo as string | undefined,
       estado: a.estado as 'todo' | 'doing' | 'done' | undefined,
+      paneId: a.paneId as string | undefined,
     })
     if (!task) return err('task não encontrada')
     return missionsChanged(json(task))

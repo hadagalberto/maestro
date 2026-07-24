@@ -159,6 +159,24 @@ describe('MissionStore', () => {
     expect(s.createTask('/a', { missionId: m.id, titulo: 'depois', autor: 'x' })).toBeNull()
   })
 
+  it('createTask/updateTask aceitam paneId opcional (StatusService — F8)', () => {
+    const s = new MissionStore()
+    const m = s.create('/a', { name: 'A', mode: 'squad', intake: '' })
+
+    const semPane = s.createTask('/a', { missionId: m.id, titulo: 'genérica', autor: 'a' })
+    expect(semPane!.paneId).toBeUndefined()
+
+    const comPane = s.createTask('/a', { missionId: m.id, titulo: 'do worker', autor: 'a', paneId: 'pane-1' })
+    expect(comPane!.paneId).toBe('pane-1')
+
+    const movida = s.updateTask('/a', comPane!.id, { paneId: 'pane-2' })
+    expect(movida?.paneId).toBe('pane-2')
+
+    // updateTask sem paneId no patch preserva o valor anterior (não apaga)
+    const soTitulo = s.updateTask('/a', comPane!.id, { titulo: 'renomeada' })
+    expect(soTitulo?.paneId).toBe('pane-2')
+  })
+
   it('cap de tasks descarta as mais antigas (slice)', () => {
     const s = new MissionStore()
     const m = s.create('/a', { name: 'A', mode: 'free', intake: '' })

@@ -63,6 +63,10 @@ export class AgentTree {
 
   get(id: string): AgentNode | undefined { return this.nodes.get(id) }
 
+  /** Lista achatada (sem hierarquia) de todos os nós vivos — StatusService (F8) precisa
+   *  enumerar TODOS os panes (para orphanPanes/lifecycle), não só a árvore pai→filho. */
+  all(): AgentNode[] { return [...this.nodes.values()] }
+
   /** Role do nó vivo. `undefined` = sem role (sem filtro). NÃO distingue nó ausente — use `get(id)`. */
   roleOf(id: string): AgentRole | undefined { return this.nodes.get(id)?.role }
 

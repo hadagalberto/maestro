@@ -127,7 +127,7 @@ export class MissionStore {
 
   createTask(
     root: string,
-    a: { missionId: string; titulo: string; autor: string },
+    a: { missionId: string; titulo: string; autor: string; paneId?: string },
   ): MissionTask | null {
     const d = this.data(root)
     const mission = d.missions.find((m) => m.id === a.missionId)
@@ -141,6 +141,7 @@ export class MissionStore {
       missionId: a.missionId,
       createdAt: now,
       updatedAt: now,
+      ...(a.paneId ? { paneId: a.paneId } : {}),
     }
     this.save(root, { ...d, tasks: [...d.tasks, task].slice(-TASK_CAP) })
     return task
@@ -149,7 +150,7 @@ export class MissionStore {
   updateTask(
     root: string,
     id: string,
-    patch: { titulo?: string; estado?: TaskState },
+    patch: { titulo?: string; estado?: TaskState; paneId?: string },
   ): MissionTask | null {
     const d = this.data(root)
     const idx = d.tasks.findIndex((t) => t.id === id)
@@ -159,6 +160,7 @@ export class MissionStore {
       ...prev,
       titulo: patch.titulo ?? prev.titulo,
       estado: patch.estado ?? prev.estado,
+      paneId: patch.paneId ?? prev.paneId,
       updatedAt: Date.now(),
     }
     const tasks = d.tasks.map((t, i) => (i === idx ? updated : t))
