@@ -80,7 +80,7 @@ function TaskCard({ task }: { task: MissionTask }) {
  * Board read-only de tasks (todo/doing/done).
  * Só os agentes movem os itens via MCP; a UI não muta.
  */
-export function TasksPanel({ onClose }: { onClose: () => void }) {
+export function TasksPanel({ onClose, embedded }: { onClose: () => void; embedded?: boolean }) {
   const missions = useMissions((s) => s.missions)
   const tasks = useMissions((s) => s.tasks)
   const activeMissionId = useMissions((s) => s.activeMissionId)
@@ -120,18 +120,19 @@ export function TasksPanel({ onClose }: { onClose: () => void }) {
     return map
   }, [filtered])
 
-  return (
-    <div className="absolute inset-0 z-50 flex justify-end bg-black/40" onClick={onClose}>
+  const panel = (
       <div
-        className="flex h-full w-[420px] flex-col border-l border-zinc-700 bg-zinc-900 text-sm"
-        onClick={(e) => e.stopPropagation()}
+        className={embedded ? 'flex h-full w-full flex-col text-sm' : 'flex h-full w-[420px] flex-col border-l border-zinc-700 bg-zinc-900 text-sm'}
+        onClick={embedded ? undefined : (e) => e.stopPropagation()}
         data-testid="tasks-panel"
       >
         <div className="flex items-center gap-2 border-b border-zinc-800 px-3 py-2">
           <span className="font-medium">Tasks</span>
-          <button type="button" onClick={onClose} className="ml-auto text-xs text-zinc-400">
-            fechar
-          </button>
+          {!embedded && (
+            <button type="button" onClick={onClose} className="ml-auto text-xs text-zinc-400">
+              fechar
+            </button>
+          )}
         </div>
 
         <div className="border-b border-zinc-800 px-3 py-2">
@@ -200,6 +201,12 @@ export function TasksPanel({ onClose }: { onClose: () => void }) {
           só os agentes movem os itens
         </div>
       </div>
+  )
+
+  if (embedded) return panel
+  return (
+    <div className="absolute inset-0 z-50 flex justify-end bg-black/40" onClick={onClose}>
+      {panel}
     </div>
   )
 }

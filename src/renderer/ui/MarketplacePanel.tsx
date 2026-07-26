@@ -45,7 +45,7 @@ function TypeBadge({ type }: { type: CatalogItemType }) {
   )
 }
 
-export function MarketplacePanel({ onClose }: { onClose: () => void }) {
+export function MarketplacePanel({ onClose, embedded }: { onClose: () => void; embedded?: boolean }) {
   const [query, setQuery] = useState('')
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all')
   const [items, setItems] = useState<CatalogSearchResult[]>([])
@@ -170,11 +170,10 @@ export function MarketplacePanel({ onClose }: { onClose: () => void }) {
 
   const selected = filtered.find((it) => it.id === selectedId) ?? null
 
-  return (
-    <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/50" onClick={onClose}>
+  const panel = (
       <div
-        className="flex h-[75vh] w-[56rem] flex-col rounded border border-zinc-700 bg-zinc-900 text-sm"
-        onClick={(e) => e.stopPropagation()}
+        className={embedded ? 'flex h-full w-full flex-col text-sm' : 'flex h-[75vh] w-[56rem] flex-col rounded border border-zinc-700 bg-zinc-900 text-sm'}
+        onClick={embedded ? undefined : (e) => e.stopPropagation()}
         data-testid="marketplace-panel"
       >
         <div className="flex items-center gap-2 border-b border-zinc-800 px-3 py-2">
@@ -190,9 +189,11 @@ export function MarketplacePanel({ onClose }: { onClose: () => void }) {
           >
             {refreshing ? 'atualizando…' : 'atualizar'}
           </button>
-          <button type="button" onClick={onClose} className="text-xs text-zinc-400 hover:text-zinc-200">
-            fechar
-          </button>
+          {!embedded && (
+            <button type="button" onClick={onClose} className="text-xs text-zinc-400 hover:text-zinc-200">
+              fechar
+            </button>
+          )}
         </div>
         <div className="flex border-b border-zinc-800">
           <button
@@ -473,6 +474,12 @@ export function MarketplacePanel({ onClose }: { onClose: () => void }) {
           </>
         )}
       </div>
+  )
+
+  if (embedded) return panel
+  return (
+    <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/50" onClick={onClose}>
+      {panel}
     </div>
   )
 }

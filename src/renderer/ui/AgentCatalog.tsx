@@ -144,7 +144,7 @@ export function formToEntry(form: FormState, base?: ProfileEntry): ProfileEntry 
   return entry
 }
 
-export function AgentCatalog({ onClose }: { onClose: () => void }) {
+export function AgentCatalog({ onClose, embedded }: { onClose: () => void; embedded?: boolean }) {
   const profiles = useProject((s) => s.profiles)
   const apply = useProject((s) => s.apply)
   const [raw, setRaw] = useState<Record<string, ProfileEntry>>({})
@@ -226,15 +226,17 @@ export function AgentCatalog({ onClose }: { onClose: () => void }) {
   const showNoLocal = restrictiveRole && form.command && noLocalRoleEnforcement(form.command)
   const showYoloRole = form.yolo && restrictiveRole && form.command && isCodex(form.command)
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onClick={onClose}>
+  const panel = (
       <div
-        className="flex max-h-[85vh] w-[32rem] flex-col rounded border border-zinc-700 bg-zinc-900 p-4 text-sm"
-        onClick={(e) => e.stopPropagation()}
+        className={embedded ? 'flex h-full w-full flex-col p-4 text-sm' : 'flex max-h-[85vh] w-[32rem] flex-col rounded border border-zinc-700 bg-zinc-900 p-4 text-sm'}
+        onClick={embedded ? undefined : (e) => e.stopPropagation()}
+        data-testid="agent-catalog"
       >
         <div className="mb-2 flex items-center justify-between">
           <div className="font-semibold">Agentes</div>
-          <button onClick={onClose} className="text-xs text-zinc-400 hover:text-zinc-200">fechar</button>
+          {!embedded && (
+            <button onClick={onClose} className="text-xs text-zinc-400 hover:text-zinc-200">fechar</button>
+          )}
         </div>
 
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
@@ -508,6 +510,12 @@ export function AgentCatalog({ onClose }: { onClose: () => void }) {
           </div>
         )}
       </div>
+  )
+
+  if (embedded) return panel
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onClick={onClose}>
+      {panel}
     </div>
   )
 }

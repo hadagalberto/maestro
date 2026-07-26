@@ -48,7 +48,7 @@ function DayBars({ buckets }: { buckets: TokenUsageByBucket[] }) {
   )
 }
 
-export function HistoryPanel({ onClose }: { onClose: () => void }) {
+export function HistoryPanel({ onClose, embedded }: { onClose: () => void; embedded?: boolean }) {
   const [tab, setTab] = useState<Tab>('custo')
   const { summary, activity, refreshCost, refreshActivity } = useHistory()
   const [category, setCategory] = useState<ActivityCategory | 'all'>('all')
@@ -66,16 +66,17 @@ export function HistoryPanel({ onClose }: { onClose: () => void }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refreshCost, refreshActivity, category, level])
 
-  return (
-    <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/50" onClick={onClose}>
+  const panel = (
       <div
-        className="flex h-[75vh] w-[52rem] flex-col rounded border border-zinc-700 bg-zinc-900 text-sm"
-        onClick={(e) => e.stopPropagation()}
+        className={embedded ? 'flex h-full w-full flex-col text-sm' : 'flex h-[75vh] w-[52rem] flex-col rounded border border-zinc-700 bg-zinc-900 text-sm'}
+        onClick={embedded ? undefined : (e) => e.stopPropagation()}
         data-testid="history-panel"
       >
         <div className="flex items-center gap-2 border-b border-zinc-800 px-3 py-2">
           <span className="font-medium" data-testid="history-title">Histórico</span>
-          <button type="button" onClick={onClose} className="ml-auto text-xs text-zinc-400 hover:text-zinc-200">fechar</button>
+          {!embedded && (
+            <button type="button" onClick={onClose} className="ml-auto text-xs text-zinc-400 hover:text-zinc-200">fechar</button>
+          )}
         </div>
         <div className="flex border-b border-zinc-800">
           <button
@@ -153,6 +154,12 @@ export function HistoryPanel({ onClose }: { onClose: () => void }) {
           </div>
         )}
       </div>
+  )
+
+  if (embedded) return panel
+  return (
+    <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/50" onClick={onClose}>
+      {panel}
     </div>
   )
 }

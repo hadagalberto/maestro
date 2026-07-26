@@ -65,7 +65,7 @@ function ProviderCard({
   )
 }
 
-export function MediaPanel({ onClose }: { onClose: () => void }) {
+export function MediaPanel({ onClose, embedded }: { onClose: () => void; embedded?: boolean }) {
   const [providers, setProviders] = useState<MediaProviderView[]>([])
   const [error, setError] = useState<string | null>(null)
 
@@ -90,19 +90,20 @@ export function MediaPanel({ onClose }: { onClose: () => void }) {
     setProviders(await window.term.invoke('media:clearKey', { id }))
   }
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onClick={onClose}>
+  const panel = (
       <div
-        className="flex h-[70vh] w-[42rem] flex-col rounded border border-zinc-700 bg-zinc-900 text-sm"
-        onClick={(e) => e.stopPropagation()}
+        className={embedded ? 'flex h-full w-full flex-col text-sm' : 'flex h-[70vh] w-[42rem] flex-col rounded border border-zinc-700 bg-zinc-900 text-sm'}
+        onClick={embedded ? undefined : (e) => e.stopPropagation()}
         data-testid="media-panel"
       >
         <div className="flex items-center gap-2 border-b border-zinc-800 px-3 py-2">
           <span className="font-medium">Mídia</span>
           <span className="text-[10px] text-zinc-500">imagem · vídeo · voz via tools MCP</span>
-          <button type="button" onClick={onClose} className="ml-auto text-xs text-zinc-400 hover:text-zinc-200">
-            fechar
-          </button>
+          {!embedded && (
+            <button type="button" onClick={onClose} className="ml-auto text-xs text-zinc-400 hover:text-zinc-200">
+              fechar
+            </button>
+          )}
         </div>
         {error && <div className="px-3 py-1 text-[11px] text-red-400" data-testid="media-error">{error}</div>}
         <div className="min-h-0 flex-1 overflow-y-auto">
@@ -111,6 +112,12 @@ export function MediaPanel({ onClose }: { onClose: () => void }) {
           ))}
         </div>
       </div>
+  )
+
+  if (embedded) return panel
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onClick={onClose}>
+      {panel}
     </div>
   )
 }

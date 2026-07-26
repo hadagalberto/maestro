@@ -113,21 +113,28 @@ function CardapioTab({ onUseRecipe }: { onUseRecipe?: (recipe: Recipe) => void }
   )
 }
 
-export function RecipesPanel({ onClose, onUseRecipe }: { onClose: () => void; onUseRecipe?: (recipe: Recipe) => void }) {
+export function RecipesPanel({
+  onClose, onUseRecipe, embedded,
+}: {
+  onClose: () => void
+  onUseRecipe?: (recipe: Recipe) => void
+  embedded?: boolean
+}) {
   const [tab, setTab] = useState<'cardapio' | 'agendamentos'>('cardapio')
 
-  return (
-    <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/50" onClick={onClose}>
+  const panel = (
       <div
-        className="flex h-[70vh] w-[40rem] flex-col rounded border border-zinc-700 bg-zinc-900 text-sm"
-        onClick={(e) => e.stopPropagation()}
+        className={embedded ? 'flex h-full w-full flex-col text-sm' : 'flex h-[70vh] w-[40rem] flex-col rounded border border-zinc-700 bg-zinc-900 text-sm'}
+        onClick={embedded ? undefined : (e) => e.stopPropagation()}
         data-testid="recipes-panel"
       >
         <div className="flex items-center gap-2 border-b border-zinc-800 px-3 py-2">
           <span className="font-medium">Receitas</span>
-          <button type="button" onClick={onClose} className="ml-auto text-xs text-zinc-400 hover:text-zinc-200">
-            fechar
-          </button>
+          {!embedded && (
+            <button type="button" onClick={onClose} className="ml-auto text-xs text-zinc-400 hover:text-zinc-200">
+              fechar
+            </button>
+          )}
         </div>
         <div className="flex border-b border-zinc-800">
           <button
@@ -149,6 +156,12 @@ export function RecipesPanel({ onClose, onUseRecipe }: { onClose: () => void; on
         </div>
         {tab === 'cardapio' ? <CardapioTab onUseRecipe={onUseRecipe} /> : <CronPanel />}
       </div>
+  )
+
+  if (embedded) return panel
+  return (
+    <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/50" onClick={onClose}>
+      {panel}
     </div>
   )
 }

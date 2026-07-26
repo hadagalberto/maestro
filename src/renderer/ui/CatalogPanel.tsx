@@ -146,7 +146,7 @@ function EmptyRow() {
   return <div className="px-3 py-4 text-center text-xs text-zinc-600" data-testid="catalog-inventory-empty">nenhum item</div>
 }
 
-export function CatalogPanel({ onClose }: { onClose: () => void }) {
+export function CatalogPanel({ onClose, embedded }: { onClose: () => void; embedded?: boolean }) {
   const [kind, setKind] = useState<InventoryKind>('mcps')
   const [query, setQuery] = useState('')
   const [items, setItems] = useState<InventoryItem[]>([])
@@ -171,19 +171,20 @@ export function CatalogPanel({ onClose }: { onClose: () => void }) {
   const tools = useMemo(() => items.filter((i): i is ToolItem => i.kind === 'tool'), [items])
   const plugins = useMemo(() => items.filter((i): i is PluginItem => i.kind === 'plugin'), [items])
 
-  return (
-    <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/50" onClick={onClose}>
+  const panel = (
       <div
-        className="flex h-[70vh] w-[48rem] flex-col rounded border border-zinc-700 bg-zinc-900 text-sm"
-        onClick={(e) => e.stopPropagation()}
+        className={embedded ? 'flex h-full w-full flex-col text-sm' : 'flex h-[70vh] w-[48rem] flex-col rounded border border-zinc-700 bg-zinc-900 text-sm'}
+        onClick={embedded ? undefined : (e) => e.stopPropagation()}
         data-testid="catalog-panel"
       >
         <div className="flex items-center gap-2 border-b border-zinc-800 px-3 py-2">
           <span className="font-medium">Catálogos</span>
           <span className="text-[11px] text-zinc-500">somente leitura</span>
-          <button type="button" onClick={onClose} className="ml-auto text-xs text-zinc-400 hover:text-zinc-200">
-            fechar
-          </button>
+          {!embedded && (
+            <button type="button" onClick={onClose} className="ml-auto text-xs text-zinc-400 hover:text-zinc-200">
+              fechar
+            </button>
+          )}
         </div>
         <div className="flex border-b border-zinc-800">
           {KINDS.map((k) => (
@@ -216,6 +217,12 @@ export function CatalogPanel({ onClose }: { onClose: () => void }) {
           {kind === 'plugins' && <PluginTable items={plugins} query={query} />}
         </div>
       </div>
+  )
+
+  if (embedded) return panel
+  return (
+    <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/50" onClick={onClose}>
+      {panel}
     </div>
   )
 }

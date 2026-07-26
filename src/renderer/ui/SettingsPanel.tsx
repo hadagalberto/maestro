@@ -19,7 +19,7 @@ function slugLabel(label: string): string {
   return label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'gate'
 }
 
-export function SettingsPanel({ onClose }: { onClose: () => void }) {
+export function SettingsPanel({ onClose, embedded }: { onClose: () => void; embedded?: boolean }) {
   const settings = useSettings((s) => s.settings)
   const patch = useSettings((s) => s.patch)
   const [fontFamily, setFontFamily] = useState(settings.fontFamily)
@@ -71,7 +71,8 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
       autoHarness: { enabled: harnessEnabled, classifier: harnessClassifier },
       harnessOverride,
     })
-    onClose()
+    // embedded (SettingsCockpit): salvar não fecha o cockpit — só o botão × da cockpit fecha.
+    if (!embedded) onClose()
   }
 
   // F9: referência read-only — espelha só os bindings globais REAIS de App.tsx (onKey).
@@ -85,9 +86,13 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
   const row = 'flex items-center gap-2 py-1'
   const lbl = 'w-28 text-xs text-zinc-400'
   const inp = 'flex-1 rounded bg-zinc-800 px-1 py-0.5'
-  return (
-    <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/50" onClick={onClose}>
-      <div className="w-96 rounded border border-zinc-700 bg-zinc-900 p-4 text-sm" onClick={(e) => e.stopPropagation()}>
+
+  const panel = (
+    <div
+      className={embedded ? 'h-full w-full overflow-y-auto p-4 text-sm' : 'w-96 rounded border border-zinc-700 bg-zinc-900 p-4 text-sm'}
+      onClick={embedded ? undefined : (e) => e.stopPropagation()}
+      data-testid="settings-panel"
+    >
         <div className="mb-2 font-semibold">Settings</div>
         <div className={row}>
           <span className={lbl}>Fonte</span>
@@ -300,10 +305,18 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
         </div>
 
         <div className="mt-3 flex justify-end gap-2">
-          <button onClick={onClose} className="rounded bg-zinc-800 px-2 py-0.5 text-xs text-zinc-300">cancelar</button>
+          {!embedded && (
+            <button onClick={onClose} className="rounded bg-zinc-800 px-2 py-0.5 text-xs text-zinc-300">cancelar</button>
+          )}
           <button onClick={save} className="rounded bg-sky-600 px-2 py-0.5 text-xs text-white">salvar</button>
         </div>
-      </div>
+    </div>
+  )
+
+  if (embedded) return panel
+  return (
+    <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/50" onClick={onClose}>
+      {panel}
     </div>
   )
 }

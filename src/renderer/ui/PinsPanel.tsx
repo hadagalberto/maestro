@@ -1,14 +1,22 @@
 import { useEffect, useState } from 'react'
 import { usePins } from '../store/pinsStore'
 
-export function PinsPanel({ onClose }: { onClose: () => void }) {
+export function PinsPanel({ onClose, embedded }: { onClose: () => void; embedded?: boolean }) {
   const { pins, notes, refresh, addPin, toggle, remove, setNotes } = usePins()
   const [draft, setDraft] = useState('')
   useEffect(() => { void refresh() }, [refresh])
-  return (
-    <div className="absolute inset-0 z-50 flex justify-end bg-black/40" onClick={onClose}>
-      <div className="flex h-full w-[420px] flex-col border-l border-zinc-700 bg-zinc-900 text-sm" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center border-b border-zinc-800 px-3 py-2"><span className="font-medium">Pins &amp; Notes</span><button onClick={onClose} className="ml-auto text-xs text-zinc-400">fechar</button></div>
+  const panel = (
+      <div
+        className={embedded ? 'flex h-full w-full flex-col text-sm' : 'flex h-full w-[420px] flex-col border-l border-zinc-700 bg-zinc-900 text-sm'}
+        onClick={embedded ? undefined : (e) => e.stopPropagation()}
+        data-testid="pins-panel"
+      >
+        <div className="flex items-center border-b border-zinc-800 px-3 py-2">
+          <span className="font-medium">Pins &amp; Notes</span>
+          {!embedded && (
+            <button onClick={onClose} className="ml-auto text-xs text-zinc-400">fechar</button>
+          )}
+        </div>
         <div className="border-b border-zinc-800 p-2">
           <div className="mb-1 text-[10px] uppercase text-zinc-500">Pins</div>
           {pins.length === 0 && <div className="px-1 text-xs text-zinc-600">nenhum pin</div>}
@@ -29,6 +37,12 @@ export function PinsPanel({ onClose }: { onClose: () => void }) {
           <textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="scratchpad do projeto…" className="min-h-0 flex-1 resize-none rounded bg-zinc-800 p-2 font-mono text-xs" />
         </div>
       </div>
+  )
+
+  if (embedded) return panel
+  return (
+    <div className="absolute inset-0 z-50 flex justify-end bg-black/40" onClick={onClose}>
+      {panel}
     </div>
   )
 }

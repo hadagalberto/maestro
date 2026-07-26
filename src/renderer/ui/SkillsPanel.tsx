@@ -26,7 +26,7 @@ const enforcementFor = (cli: SkillCli): string => ENFORCEMENT_LABEL[SKILL_ENFORC
 // instalada do marketplace, antes de existir um cardápio dedicado de Receitas na UI).
 const CATALOG_TYPE_LABEL: Record<CatalogItemType, string> = { skill: 'skill', agent: 'agent', hook: 'hook', mcp: 'mcp', recipe: 'receita' }
 
-export function SkillsPanel({ onClose }: { onClose: () => void }) {
+export function SkillsPanel({ onClose, embedded }: { onClose: () => void; embedded?: boolean }) {
   const [skills, setSkills] = useState<SkillInfo[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [catalogInstalled, setCatalogInstalled] = useState<CatalogSearchResult[]>([])
@@ -78,18 +78,19 @@ export function SkillsPanel({ onClose }: { onClose: () => void }) {
 
   const selected = skills.find((s) => s.id === selectedId) ?? null
 
-  return (
-    <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/50" onClick={onClose}>
+  const panel = (
       <div
-        className="flex h-[70vh] w-[40rem] flex-col rounded border border-zinc-700 bg-zinc-900 text-sm"
-        onClick={(e) => e.stopPropagation()}
+        className={embedded ? 'flex h-full w-full flex-col text-sm' : 'flex h-[70vh] w-[40rem] flex-col rounded border border-zinc-700 bg-zinc-900 text-sm'}
+        onClick={embedded ? undefined : (e) => e.stopPropagation()}
         data-testid="skills-panel"
       >
         <div className="flex items-center gap-2 border-b border-zinc-800 px-3 py-2">
           <span className="font-medium">Skills instaladas</span>
-          <button type="button" onClick={onClose} className="ml-auto text-xs text-zinc-400 hover:text-zinc-200">
-            fechar
-          </button>
+          {!embedded && (
+            <button type="button" onClick={onClose} className="ml-auto text-xs text-zinc-400 hover:text-zinc-200">
+              fechar
+            </button>
+          )}
         </div>
         <div className="flex min-h-0 flex-1">
           <div className="min-h-0 w-1/2 overflow-y-auto border-r border-zinc-800" data-testid="skills-installed-list">
@@ -237,6 +238,12 @@ export function SkillsPanel({ onClose }: { onClose: () => void }) {
           })}
         </div>
       </div>
+  )
+
+  if (embedded) return panel
+  return (
+    <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/50" onClick={onClose}>
+      {panel}
     </div>
   )
 }

@@ -5,7 +5,7 @@ function shortDate(ts: number): string {
   return new Date(ts).toISOString().slice(0, 10)
 }
 
-export function MemoryPanel({ onClose }: { onClose: () => void }) {
+export function MemoryPanel({ onClose, embedded }: { onClose: () => void; embedded?: boolean }) {
   const { facts, filter, refresh, add, remove, setFilter } = useMemory()
   const [draft, setDraft] = useState('')
   const [tagsDraft, setTagsDraft] = useState('')
@@ -16,13 +16,18 @@ export function MemoryPanel({ onClose }: { onClose: () => void }) {
     ? facts.filter((f) => f.text.toLowerCase().includes(q) || f.tags.some((t) => t.includes(q)))
     : facts
 
-  return (
-    <div className="absolute inset-0 z-50 flex justify-end bg-black/40" onClick={onClose}>
-      <div className="flex h-full w-[420px] flex-col border-l border-zinc-700 bg-zinc-900 text-sm" onClick={(e) => e.stopPropagation()}>
+  const panel = (
+      <div
+        className={embedded ? 'flex h-full w-full flex-col text-sm' : 'flex h-full w-[420px] flex-col border-l border-zinc-700 bg-zinc-900 text-sm'}
+        onClick={embedded ? undefined : (e) => e.stopPropagation()}
+        data-testid="memory-panel"
+      >
         <div className="flex items-center border-b border-zinc-800 px-3 py-2">
           <span className="font-medium">Memória</span>
           <span className="ml-1 text-xs text-zinc-500">({facts.length})</span>
-          <button onClick={onClose} className="ml-auto text-xs text-zinc-400">fechar</button>
+          {!embedded && (
+            <button onClick={onClose} className="ml-auto text-xs text-zinc-400">fechar</button>
+          )}
         </div>
         <div className="border-b border-zinc-800 p-2">
           <input
@@ -69,6 +74,12 @@ export function MemoryPanel({ onClose }: { onClose: () => void }) {
           </div>
         </form>
       </div>
+  )
+
+  if (embedded) return panel
+  return (
+    <div className="absolute inset-0 z-50 flex justify-end bg-black/40" onClick={onClose}>
+      {panel}
     </div>
   )
 }
