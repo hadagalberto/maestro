@@ -8,24 +8,13 @@ import { DiscussionsButton } from './ui/DiscussionsButton'
 import { NewDiscussionModal } from './ui/NewDiscussionModal'
 import { DiscussionList } from './ui/DiscussionList'
 import { DiscussionView } from './ui/DiscussionView'
-import { QueenPanel } from './ui/QueenPanel'
 import { GitPanel } from './ui/GitPanel'
 import { FileFinder } from './ui/FileFinder'
 import { SearchPanel } from './ui/SearchPanel'
 import { FileViewer } from './ui/FileViewer'
-import { PinsPanel } from './ui/PinsPanel'
-import { MemoryPanel } from './ui/MemoryPanel'
-import { TasksPanel } from './ui/TasksPanel'
-import { SettingsPanel } from './ui/SettingsPanel'
-import { SkillsPanel } from './ui/SkillsPanel'
-import { MarketplacePanel } from './ui/MarketplacePanel'
-import { CatalogPanel } from './ui/CatalogPanel'
-import { RecipesPanel } from './ui/RecipesPanel'
-import { ProvidersPanel } from './ui/ProvidersPanel'
-import { MediaPanel } from './ui/MediaPanel'
-import { HistoryPanel } from './ui/HistoryPanel'
 import { OrchestrationPanel } from './ui/OrchestrationPanel'
 import { MissionWizard } from './ui/MissionWizard'
+import { SettingsCockpit, type CockpitSection } from './ui/SettingsCockpit'
 import { Grid } from './grid/Grid'
 import { useGrid } from './store/gridStore'
 import { useProject } from './store/projectStore'
@@ -54,22 +43,19 @@ export function App() {
   const [showModal, setShowModal] = useState(false)
   const [openId, setOpenId] = useState<string | null>(null)
   const [showDiscussions, setShowDiscussions] = useState(false)
-  const [showQueen, setShowQueen] = useState(false)
   const [showGit, setShowGit] = useState(false)
   const [showFinder, setShowFinder] = useState(false)
   const [showSearch, setShowSearch] = useState(false)
-  const [showPins, setShowPins] = useState(false)
-  const [showMemory, setShowMemory] = useState(false)
-  const [showTasks, setShowTasks] = useState(false)
-  const [showSettings, setShowSettings] = useState(false)
-  const [showSkills, setShowSkills] = useState(false)
-  const [showMarketplace, setShowMarketplace] = useState(false)
-  const [showCatalog, setShowCatalog] = useState(false)
-  const [showRecipes, setShowRecipes] = useState(false)
-  const [showProviders, setShowProviders] = useState(false)
-  const [showMedia, setShowMedia] = useState(false)
-  const [showHistory, setShowHistory] = useState(false)
   const [showOrchestration, setShowOrchestration] = useState(false)
+  // F8 (Cockpit de Configurações) — substitui os 12 painéis/botões da fileira principal
+  // (Geral/Providers/Mídia/Harness/Agentes/Skills/Marketplace/Receitas/Catálogos/
+  // Histórico/Tasks/Pins/Memória/Discussões/Queen) por um único full-screen com sidebar.
+  const [showCockpit, setShowCockpit] = useState(false)
+  const [cockpitSection, setCockpitSection] = useState<CockpitSection | undefined>(undefined)
+  function openCockpit(section?: CockpitSection) {
+    setCockpitSection(section)
+    setShowCockpit(true)
+  }
   // F8 §4.14 — "usar" no cardápio abre uma instância própria do wizard pré-seleccionada
   // com a receita (distinta da instância que o MissionSidebar abre via "+ Nova Missão").
   const [wizardRecipeId, setWizardRecipeId] = useState<string | null>(null)
@@ -132,6 +118,7 @@ export function App() {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'p') { e.preventDefault(); setShowFinder(true) }
       else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'f') { e.preventDefault(); setShowSearch(true) }
+      else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key === ',') { e.preventDefault(); openCockpit() }
       else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 't') {
         e.preventDefault()
         // Ctrl/Cmd+T: abre o terminal do defaultProfile do maestro.yml; sem default → picker
@@ -193,21 +180,10 @@ export function App() {
       <div className="flex items-center gap-2 border-b border-zinc-800 px-3 py-1">
         <DiscussionsButton onClick={() => { setShowDiscussions((v) => !v); void refreshDiscussions() }} />
         <button onClick={() => setShowModal(true)} className="rounded bg-amber-700/70 px-2 py-0.5 text-xs text-white">+ discussão</button>
-        <button onClick={() => setShowQueen(true)} className="rounded bg-zinc-800 px-2 py-0.5 text-xs text-zinc-200">Queen</button>
         <button onClick={() => setShowGit(true)} className="rounded bg-zinc-800 px-2 py-0.5 text-xs text-zinc-200">Git</button>
         <button onClick={() => setShowFinder(true)} className="rounded bg-zinc-800 px-2 py-0.5 text-xs text-zinc-200">Arquivos</button>
-        <button onClick={() => setShowSearch(true)} className="rounded bg-zinc-800 px-2 py-0.5 text-xs text-zinc-200">Buscar</button>
-        <button onClick={() => setShowPins(true)} className="rounded bg-zinc-800 px-2 py-0.5 text-xs text-zinc-200">Pins</button>
-        <button onClick={() => setShowMemory(true)} className="rounded bg-zinc-800 px-2 py-0.5 text-xs text-zinc-200">Memória</button>
-        <button onClick={() => setShowTasks(true)} className="rounded bg-zinc-800 px-2 py-0.5 text-xs text-zinc-200">Tasks</button>
-        <button onClick={() => setShowSkills(true)} className="rounded bg-zinc-800 px-2 py-0.5 text-xs text-zinc-200">Skills</button>
-        <button onClick={() => setShowMarketplace(true)} className="rounded bg-zinc-800 px-2 py-0.5 text-xs text-zinc-200">Marketplace</button>
-        <button onClick={() => setShowCatalog(true)} className="rounded bg-zinc-800 px-2 py-0.5 text-xs text-zinc-200">Catálogos</button>
-        <button onClick={() => setShowProviders(true)} className="rounded bg-zinc-800 px-2 py-0.5 text-xs text-zinc-200">Providers</button>
-        <button onClick={() => setShowMedia(true)} className="rounded bg-zinc-800 px-2 py-0.5 text-xs text-zinc-200">Mídia</button>
-        <button onClick={() => setShowHistory(true)} className="rounded bg-zinc-800 px-2 py-0.5 text-xs text-zinc-200">Histórico</button>
         <button onClick={() => setShowOrchestration(true)} className="rounded bg-zinc-800 px-2 py-0.5 text-xs text-zinc-200">Orquestração</button>
-        <button onClick={() => setShowSettings(true)} className="rounded bg-zinc-800 px-2 py-0.5 text-xs text-zinc-200">⚙ Settings</button>
+        <button onClick={() => openCockpit()} className="rounded bg-zinc-800 px-2 py-0.5 text-xs text-zinc-200">⚙ Config</button>
         <button
           onClick={() => { const v = !taskNotify; setTaskNotify(v); void window.term.invoke('config:set', { patch: { settings: { taskNotify: v } } }) }}
           title="Notificar quando a IA concluir uma tarefa (só com a janela em background)"
@@ -218,7 +194,7 @@ export function App() {
         onPickProfile={pickProfile}
         pickerOpen={pickerOpen}
         setPickerOpen={setPickerOpen}
-        onOpenRecipes={() => setShowRecipes(true)}
+        onOpenRecipes={() => openCockpit('receitas')}
       />
       <div className="flex min-h-0 flex-1">
         <Sidebar />
@@ -227,25 +203,16 @@ export function App() {
       </div>
       {openId && <button onClick={() => setOpenId(null)} className="absolute bottom-2 right-2 z-40 rounded bg-zinc-800 px-2 py-0.5 text-[10px] text-zinc-300">← terminais</button>}
       {showModal && <NewDiscussionModal onClose={() => setShowModal(false)} onStarted={(id) => { setShowModal(false); setShowDiscussions(true); setOpenId(id); void refreshDiscussions() }} />}
-      {showQueen && <QueenPanel onClose={() => setShowQueen(false)} />}
       {showGit && <GitPanel onClose={() => setShowGit(false)} />}
       {showFinder && <FileFinder onClose={() => setShowFinder(false)} />}
       {showSearch && <SearchPanel onClose={() => setShowSearch(false)} />}
-      {showPins && <PinsPanel onClose={() => setShowPins(false)} />}
-      {showMemory && <MemoryPanel onClose={() => setShowMemory(false)} />}
-      {showTasks && <TasksPanel onClose={() => setShowTasks(false)} />}
-      {showSettings && <SettingsPanel onClose={() => setShowSettings(false)} />}
-      {showSkills && <SkillsPanel onClose={() => setShowSkills(false)} />}
-      {showMarketplace && <MarketplacePanel onClose={() => setShowMarketplace(false)} />}
-      {showCatalog && <CatalogPanel onClose={() => setShowCatalog(false)} />}
-      {showProviders && <ProvidersPanel onClose={() => setShowProviders(false)} />}
-      {showMedia && <MediaPanel onClose={() => setShowMedia(false)} />}
-      {showHistory && <HistoryPanel onClose={() => setShowHistory(false)} />}
       {showOrchestration && <OrchestrationPanel onClose={() => setShowOrchestration(false)} />}
-      {showRecipes && (
-        <RecipesPanel
-          onClose={() => setShowRecipes(false)}
-          onUseRecipe={(r) => { setShowRecipes(false); setWizardRecipeId(r.id) }}
+      {showCockpit && (
+        <SettingsCockpit
+          initialSection={cockpitSection}
+          onClose={() => setShowCockpit(false)}
+          onUseRecipe={(r) => { setShowCockpit(false); setWizardRecipeId(r.id) }}
+          onOpenDiscussion={(id) => { setShowCockpit(false); setShowDiscussions(true); setOpenId(id) }}
         />
       )}
       {wizardRecipeId && (
