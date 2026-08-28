@@ -40,7 +40,7 @@ test('wizard squad → 1 pane maestro no grid + dot da missão na sidebar', asyn
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] })
   }, proj)
   const win = await app.firstWindow()
-  await win.waitForSelector('text=Queen', { timeout: 20_000 })
+  await win.waitForSelector('text=Config', { timeout: 20_000 })
 
   await win.getByRole('button', { name: 'Abrir projeto ▾' }).click()
   await win.getByRole('button', { name: 'Abrir pasta…' }).click()
@@ -51,7 +51,7 @@ test('wizard squad → 1 pane maestro no grid + dot da missão na sidebar', asyn
   if (await trustBtn.count()) await trustBtn.first().click().catch(() => {})
 
   // + Nova Missão → modo Squad
-  await win.getByRole('button', { name: '+ Nova Missão' }).click()
+  await win.getByRole('button', { name: '+ Nova' }).click()
   await expect(win.getByTestId('mission-wizard')).toBeVisible()
   await win.getByTestId('mode-squad').click()
   await win.getByRole('button', { name: 'Continuar' }).click()

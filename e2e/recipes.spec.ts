@@ -12,7 +12,7 @@ test('painel Receitas mostra as 3 receitas da casa', async () => {
 
   const app = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`] })
   const win = await app.firstWindow()
-  await win.waitForSelector('text=Queen', { timeout: 20_000 })
+  await win.waitForSelector('text=Config', { timeout: 20_000 })
 
   await win.getByRole('button', { name: 'Receitas', exact: true }).click()
   await expect(win.getByTestId('recipes-panel')).toBeVisible()

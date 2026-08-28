@@ -1,4 +1,5 @@
 import { test, expect, _electron as electron } from '@playwright/test'
+import { openCockpit } from './cockpit'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -17,7 +18,7 @@ test('wizard free sem worktree → sidebar → pane running → tasks vazio e re
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] })
   }, proj)
   const win = await app.firstWindow()
-  await win.waitForSelector('text=Queen', { timeout: 20_000 })
+  await win.waitForSelector('text=Config', { timeout: 20_000 })
 
   // abre projeto (necessário para mission:create)
   await win.getByRole('button', { name: 'Abrir projeto ▾' }).click()
@@ -25,7 +26,7 @@ test('wizard free sem worktree → sidebar → pane running → tasks vazio e re
   await expect(win.getByText('Missões')).toBeVisible({ timeout: 10_000 })
 
   // + Nova Missão → wizard 3 passos (free, sem worktree)
-  await win.getByRole('button', { name: '+ Nova Missão' }).click()
+  await win.getByRole('button', { name: '+ Nova' }).click()
   await expect(win.getByTestId('mission-wizard')).toBeVisible()
   await expect(win.getByTestId('wizard-step-mode')).toBeVisible()
   // modo free já é o default; confirma e avança
@@ -54,7 +55,7 @@ test('wizard free sem worktree → sidebar → pane running → tasks vazio e re
   await expect(win.locator('[data-status="running"]').first()).toBeVisible({ timeout: 10_000 })
 
   // painel Tasks: vazio + read-only
-  await win.getByRole('button', { name: 'Tasks', exact: true }).click()
+  await openCockpit(win, 'tasks')
   await expect(win.getByTestId('tasks-panel')).toBeVisible()
   await expect(win.getByTestId('tasks-board')).toBeVisible()
   await expect(win.getByTestId('tasks-count-todo')).toHaveText('0')

@@ -1,4 +1,5 @@
 import { test, expect, _electron as electron } from '@playwright/test'
+import { openCockpit } from './cockpit'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -15,10 +16,10 @@ test('adiciona um pin e ele aparece', async () => {
   const app = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`] })
   await app.evaluate(async ({ dialog }, dir) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] }) }, proj)
   const win = await app.firstWindow()
-  await win.waitForSelector('text=Queen', { timeout: 20000 })
+  await win.waitForSelector('text=Config', { timeout: 20000 })
   await win.getByRole('button', { name: 'Abrir projeto ▾' }).click()
   await win.getByRole('button', { name: 'Abrir pasta…' }).click()
-  await win.getByRole('button', { name: 'Pins', exact: true }).click()
+  await openCockpit(win, 'pins')
   await win.getByPlaceholder('+ pin').fill('revisar PR')
   await win.getByRole('button', { name: 'add', exact: true }).click()
   await expect(win.getByText('revisar PR')).toBeVisible({ timeout: 10000 })

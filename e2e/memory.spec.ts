@@ -1,4 +1,5 @@
 import { test, expect, _electron as electron } from '@playwright/test'
+import { openCockpit } from './cockpit'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -15,10 +16,10 @@ test('adiciona um fato de memória e ele aparece', async () => {
   const app = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`] })
   await app.evaluate(async ({ dialog }, dir) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] }) }, proj)
   const win = await app.firstWindow()
-  await win.waitForSelector('text=Queen', { timeout: 20000 })
+  await win.waitForSelector('text=Config', { timeout: 20000 })
   await win.getByRole('button', { name: 'Abrir projeto ▾' }).click()
   await win.getByRole('button', { name: 'Abrir pasta…' }).click()
-  await win.getByRole('button', { name: 'Memória', exact: true }).click()
+  await openCockpit(win, 'memoria')
   await win.getByPlaceholder('+ fato').fill('deploy via Coolify')
   await win.getByRole('button', { name: 'add', exact: true }).click()
   await expect(win.getByText('deploy via Coolify')).toBeVisible({ timeout: 10000 })

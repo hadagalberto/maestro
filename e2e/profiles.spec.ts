@@ -15,7 +15,7 @@ test('abre projeto, modo restrito, confia, perfil shell roda', async () => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] })
   }, proj)
   const win = await app.firstWindow()
-  await win.waitForSelector('text=Queen', { timeout: 20000 })
+  await win.waitForSelector('text=Config', { timeout: 20000 })
 
   // abre projeto
   await win.getByRole('button', { name: 'Abrir projeto ▾' }).click()
@@ -47,7 +47,7 @@ test('catálogo Agentes: presets com badge, cria global com role e aparece no pi
   const errors: string[] = []
   const win = await app.firstWindow()
   win.on('pageerror', (e) => errors.push(e.message))
-  await win.waitForSelector('text=Queen', { timeout: 20000 })
+  await win.waitForSelector('text=Config', { timeout: 20000 })
 
   // Toolbar → Agentes (entrada movida do botão flutuante do App)
   await win.getByRole('button', { name: 'Agentes' }).click()

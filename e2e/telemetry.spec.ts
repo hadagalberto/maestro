@@ -24,8 +24,9 @@ test('shell: badge de estimativa (~N out) aparece sem depender de CLI de IA', as
   await expect(win.locator('.xterm-rows')).toContainText('TELEMETRYOK', { timeout: 20_000 })
 
   // cliKind 'other' (shell) → source 'estimate' desde o 1º poll (2s) — sem grace.
-  // TelemetryBadge é montado 2x (PaneFrame + AgentTreeView) — .first() evita strict mode violation.
-  await expect(win.getByText(/~\d+(\.\d)?[kM]? out/).first()).toBeVisible({ timeout: 10_000 })
+  // A telemetria virou chips separados (tele-estimate/cost/in/out): asserção por testid,
+  // não por texto corrido. Dual-mount (PaneFrame + AgentTreeView) → .first().
+  await expect(win.locator('[data-testid="tele-estimate"]').first()).toBeVisible({ timeout: 10_000 })
 
   await app.close()
 })
@@ -57,7 +58,7 @@ test('fixture "fake claude": badge com $ aparece após bind + parse do session f
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] })
   }, proj)
   const win = await app.firstWindow()
-  await win.waitForSelector('text=Queen', { timeout: 20_000 })
+  await win.waitForSelector('text=Config', { timeout: 20_000 })
 
   await win.getByRole('button', { name: 'Abrir projeto ▾' }).click()
   await win.getByRole('button', { name: 'Abrir pasta…' }).click()
@@ -70,10 +71,10 @@ test('fixture "fake claude": badge com $ aparece após bind + parse do session f
   await expect(win.locator('.xterm-screen')).toHaveCount(1)
 
   // bind (2 hits, poll de 2s) + re-parse do byte 0 → badge com custo (modelo na tabela).
-  // 14 ticks passam de 1000 tokens → fmtTokens formata "1.4k in" (não "\d+ in"); regex
-  // tolera formatação em k/unidades e usa .first() (mesmo dual-mount da falha #4).
+  // Parse do session file → chip de custo (tele-cost) aparece ao lado dos de tokens.
+  // Chips separados desde o redesign; .first() por causa do dual-mount.
   await expect(
-    win.getByText(/\$[\d.<]+~? · [\d.]+k? in · [\d.]+k? out/).first(),
+    win.locator('[data-testid="tele-cost"]').first(),
   ).toBeVisible({ timeout: 30_000 })
 
   await app.close()

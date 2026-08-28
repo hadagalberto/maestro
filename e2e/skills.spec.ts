@@ -1,4 +1,5 @@
 import { test, expect, _electron as electron } from '@playwright/test'
+import { openCockpit } from './cockpit'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -18,9 +19,9 @@ test('painel Skills mostra as 4 role skills seedadas no boot', async () => {
     env: { ...process.env, HOME: home, USERPROFILE: home },
   })
   const win = await app.firstWindow()
-  await win.waitForSelector('text=Queen', { timeout: 20_000 })
+  await win.waitForSelector('text=Config', { timeout: 20_000 })
 
-  await win.getByRole('button', { name: 'Skills' }).click()
+  await openCockpit(win, 'skills')
   await expect(win.getByTestId('skills-panel')).toBeVisible()
 
   for (const id of [
