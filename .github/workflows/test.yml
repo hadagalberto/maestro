@@ -1,9 +1,8 @@
 name: test
 on: [push, pull_request]
 jobs:
-  test-linux:
-    name: test (Linux self-hosted)
-    runs-on: [self-hosted, Linux, x64]
+  test:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
