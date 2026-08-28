@@ -1,5 +1,5 @@
 import { test, expect, _electron as electron } from '@playwright/test'
-import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, chmodSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -40,10 +40,13 @@ test('fixture "fake claude": badge com $ aparece após bind + parse do session f
   const proj = mkdtempSync(join(tmpdir(), 'maestro-proj-telemetry-'))
   const claudeRoot = mkdtempSync(join(tmpdir(), 'maestro-claude-root-'))
   copyFileSync(join(process.cwd(), 'e2e/fixtures/telemetry/fake-claude.js'), join(proj, 'fake-claude.js'))
-  copyFileSync(join(process.cwd(), 'e2e/fixtures/telemetry/claude.cmd'), join(proj, 'claude.cmd'))
-  // maestro.yml escrito com caminho absoluto do claude.cmd — basename 'claude.cmd' faz
-  // cliKindOf classificar como 'claude' sem depender (nem colidir) com o claude do PATH.
-  const claudeCmdPath = join(proj, 'claude.cmd')
+  // Launcher por plataforma: claude.cmd (batch) não executa no Linux do CI, então no POSIX
+  // usamos o par 'claude' (sh). Nos dois casos o basename começa com 'claude', que é o que
+  // faz cliKindOf classificar como 'claude' sem depender (nem colidir) com o claude do PATH.
+  const launcher = process.platform === 'win32' ? 'claude.cmd' : 'claude'
+  const claudeCmdPath = join(proj, launcher)
+  copyFileSync(join(process.cwd(), 'e2e/fixtures/telemetry', launcher), claudeCmdPath)
+  if (process.platform !== 'win32') chmodSync(claudeCmdPath, 0o755)
   writeFileSync(
     join(proj, 'maestro.yml'),
     `version: 1\nprofiles:\n  fakeclaude:\n    name: FakeClaude\n    command: '${claudeCmdPath}'\n`,

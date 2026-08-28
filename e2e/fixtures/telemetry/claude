@@ -1,0 +1,3 @@
+#!/bin/sh
+# Par POSIX de claude.cmd — o teste escolhe um dos dois por plataforma.
+exec node "$(dirname "$0")/fake-claude.js" "$@"
