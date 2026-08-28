@@ -68,6 +68,15 @@ const DEV_URL = process.env['ELECTRON_RENDERER_URL'] ?? 'http://localhost:5173'
 const scrollbackStore = new ScrollbackStore(join(app.getPath('userData'), 'scrollback'))
 
 let win: BrowserWindow | null = null
+// Guard único de envio ao renderer. Precisa checar a JANELA além do webContents: no
+// before-quit (checkpoint de histórico) a BrowserWindow já pode ter sido destruída, e aí
+// só tocar em `win.webContents` lança "Object has been destroyed" — era o erro exibido no
+// diálogo de crash ao fechar o app. Função (hoisted) para poder ser usada nos callbacks
+// declarados acima da sua posição.
+function send(channel: string, ...args: unknown[]): void {
+  if (win === null || win.isDestroyed() || win.webContents.isDestroyed()) return
+  win.webContents.send(channel, ...args)
+}
 // F8 — StatusService (cockpit de orquestração): declarado cedo (molde `queen`/`enforcerPaths`
 // abaixo) porque emitMissionsChanged/emitHandoffsChanged/emitHistoryChanged (definidos logo
 // adiante) precisam chamar statusService.markDirty() — construído de fato só depois de
@@ -76,7 +85,7 @@ let statusService: StatusService | null = null
 const config = new ConfigStore()
 const ptyHost = new PtyHostBridge(() => win?.webContents ?? null)
 const project = new ProjectManager(config, (s: ProjectState) => {
-  if (win && !win.webContents.isDestroyed()) win.webContents.send('project:changed', s)
+  send('project:changed', s)
 })
 const discussionStore = new DiscussionStore()
 const discussion = new DiscussionRunner({
@@ -86,7 +95,7 @@ const discussion = new DiscussionRunner({
   projectRoot: () => config.get().currentProject,
   isTrusted: (root) => isTrusted(root, config.get().trust),
   emit: (id, ev) => {
-    if (win && !win.webContents.isDestroyed()) win.webContents.send(discussionEventChannel(id), ev)
+    send(discussionEventChannel(id), ev)
     if (ev.type === 'status' && ev.status === 'done') maybeNotify('Maestro — discussão concluída', discussionStore.get(id)?.topic ?? 'discussão')
   },
   now: () => Date.now(),
@@ -101,17 +110,17 @@ const pins = new PinsStore()
 const memory = new MemoryStore()
 const missions = new MissionStore()
 const worktrees = new WorktreeService()
-const emitPinsChanged = () => { if (win && !win.webContents.isDestroyed()) win.webContents.send('pins:changed') }
-const emitMemoryChanged = () => { if (win && !win.webContents.isDestroyed()) win.webContents.send('memory:changed') }
+const emitPinsChanged = () => { send('pins:changed') }
+const emitMemoryChanged = () => { send('memory:changed') }
 // F8 — StatusService assina estas 3 fontes (missions/handoffs/activity) para recomputar:
 // markDirty() aqui, não um subscriber separado — mesmo evento, dois efeitos (push local +
 // push do status agregado).
-const emitMissionsChanged = () => { if (win && !win.webContents.isDestroyed()) win.webContents.send('missions:changed'); statusService?.markDirty() }
-const emitHandoffsChanged = () => { if (win && !win.webContents.isDestroyed()) win.webContents.send('handoffs:changed'); statusService?.markDirty() }
-const emitSkillsChanged = () => { if (win && !win.webContents.isDestroyed()) win.webContents.send('skills:changed') }
-const emitRecipesChanged = () => { if (win && !win.webContents.isDestroyed()) win.webContents.send('recipes:changed') }
-const emitCronChanged = () => { if (win && !win.webContents.isDestroyed()) win.webContents.send('cron:changed') }
-const emitHistoryChanged = () => { if (win && !win.webContents.isDestroyed()) win.webContents.send('history:changed'); statusService?.markDirty() }
+const emitMissionsChanged = () => { send('missions:changed'); statusService?.markDirty() }
+const emitHandoffsChanged = () => { send('handoffs:changed'); statusService?.markDirty() }
+const emitSkillsChanged = () => { send('skills:changed') }
+const emitRecipesChanged = () => { send('recipes:changed') }
+const emitCronChanged = () => { send('cron:changed') }
+const emitHistoryChanged = () => { send('history:changed'); statusService?.markDirty() }
 
 // HISTÓRICO — persistência de custo/tokens + log de atividade (JSONL append-only em
 // userData/history, ver history/jsonlStore.ts para a decisão de formato/dep).
@@ -135,7 +144,7 @@ function missionIdForPane(id: string): string | null {
 const telemetry = new TelemetryService({
   // `?? true`: configs já gravados não passam por migrate() e não têm a chave (ver §4.13)
   enabled: () => config.get().settings.telemetry ?? true,
-  emit: (snap) => { if (win && !win.webContents.isDestroyed()) win.webContents.send('telemetry:changed', snap) },
+  emit: (snap) => { send('telemetry:changed', snap) },
 })
 
 // F5 — skills instaladas + catálogo (marketplace OSS).
@@ -350,7 +359,7 @@ statusService = new StatusService({
   handoffs,
   agentTree,
   telemetry: { snapshot: () => telemetry.snapshot() },
-  emit: (snap) => { if (win && !win.webContents.isDestroyed()) win.webContents.send('status:changed', snap) },
+  emit: (snap) => { send('status:changed', snap) },
 })
 // F7 §4.11: tap de output já existia (F4, alimenta o BriefingInjector) — telemetry.paneOutput
 // e statusService.noteOutput (F8, currentStep heurístico) penduram no MESMO tap em vez de um
