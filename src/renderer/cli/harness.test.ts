@@ -21,7 +21,7 @@ describe('harnessInject', () => {
     expect(r.args).toEqual([
       '--model', 'sonnet',
       '--disallowedTools', 'Bash,Edit,Write,NotebookEdit',
-      '--allowedTools', 'mcp__maestro',
+      '--allowedTools', 'mcp__maestro__*,Read,Grep,Glob,Skill,TodoWrite,WebSearch,WebFetch',
     ])
   })
 
@@ -44,24 +44,24 @@ describe('harnessInject', () => {
       const tools = 'Bash,Edit,Write,NotebookEdit'
       expect(harnessInject('claude', { role: 'orchestrator' }).args).toEqual([
         '--disallowedTools', tools,
-        '--allowedTools', 'mcp__maestro',
+        '--allowedTools', 'mcp__maestro__*,Read,Grep,Glob,Skill,TodoWrite,WebSearch,WebFetch',
       ])
       expect(harnessInject('claude', { role: 'scout' }).args).toEqual([
         '--disallowedTools', tools,
-        '--allowedTools', 'mcp__maestro',
+        '--allowedTools', 'mcp__maestro__*,Read,Grep,Glob,Skill,TodoWrite,WebSearch,WebFetch',
       ])
     })
 
     it('reviewer → --disallowedTools sem Bash (liberado p/ testes)', () => {
       expect(harnessInject('claude', { role: 'reviewer' }).args).toEqual([
         '--disallowedTools', 'Edit,Write,NotebookEdit',
-        '--allowedTools', 'mcp__maestro',
+        '--allowedTools', 'mcp__maestro__*,Read,Grep,Glob,Skill,TodoWrite,WebSearch,WebFetch',
       ])
     })
 
     it('executor → sem flags restritivas, mas Queen liberada (model/effort ok)', () => {
       const r = harnessInject('claude', { role: 'executor', model: 'sonnet', effort: 'low' })
-      expect(r.args).toEqual(['--model', 'sonnet', '--allowedTools', 'mcp__maestro'])
+      expect(r.args).toEqual(['--model', 'sonnet', '--allowedTools', 'mcp__maestro__*,Read,Grep,Glob,Skill,TodoWrite,WebSearch,WebFetch'])
       expect(r.env).toEqual({ MAX_THINKING_TOKENS: '4096' })
       expect(r.suppressYolo).toBeUndefined()
     })
@@ -79,7 +79,7 @@ describe('harnessInject', () => {
       expect(r.args).toEqual([
         '--model', 'opus',
         '--disallowedTools', 'Bash,Edit,Write,NotebookEdit',
-        '--allowedTools', 'mcp__maestro',
+        '--allowedTools', 'mcp__maestro__*,Read,Grep,Glob,Skill,TodoWrite,WebSearch,WebFetch',
       ])
       expect(r.env).toEqual({ MAX_THINKING_TOKENS: '16384' })
     })

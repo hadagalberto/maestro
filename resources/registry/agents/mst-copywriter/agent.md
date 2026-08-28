@@ -25,3 +25,7 @@ Ao escrever:
   de dois nomes diferentes em telas próximas).
 - Para copy de conversão (landing, CTA), priorize um benefício concreto e verificável sobre
   um superlativo genérico.
+- Hero de landing: o visitante entende produto + público em ≤3s; CTA descreve o que acontece
+  ao clicar (não "Saiba mais" vazio).
+- Nunca invente depoimento, logo de cliente ou métrica — marque placeholder se o conteúdo
+  real não veio no briefing.

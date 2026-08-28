@@ -696,12 +696,19 @@ describe('registerQueenTools', () => {
     const handlers = registerQueenTools(new McpServer({ name: 't', version: '1' }), d, { terminalId: 'orch' })
     const r = await handlers['agent_invoke']({ agent: 'reviewer-1', briefing: 'faça X', effort: 'high' })
     expect(r.isError).toBeFalsy()
-    expect(JSON.parse(r.content[0].text)).toEqual({ terminalId: 'worker-1' })
+    expect(JSON.parse(r.content[0].text)).toMatchObject({
+      terminalId: 'worker-1',
+      subagentId: 'worker-1',
+      parentId: 'orch',
+      agent: 'reviewer-1',
+      relation: 'subagent',
+      wait: 'handoff_or_stall_wake',
+    })
     expect(spawn).toHaveBeenCalledWith('terminals.spawn', expect.objectContaining({
       profileId: 'reviewer', name: 'reviewer-1', parentId: 'orch', effort: 'high',
     }))
     expect(d.squad.invocationOf('worker-1')).toMatchObject({ orchestratorId: 'orch', agentName: 'reviewer-1', missionId: 'm1' })
-    expect(inject).toHaveBeenCalledWith('worker-1', 'faça X')
+    expect(inject).toHaveBeenCalledWith('worker-1', 'faça X', expect.objectContaining({ cwd: '/proj', role: 'worker' }))
   })
 
   it('agent_invoke: model da invocação é repassado ao spawn (roteamento por complexidade)', async () => {
@@ -825,7 +832,7 @@ describe('registerQueenTools', () => {
     d.memory.write('/proj', { text: 'fato totalmente não relacionado sobre bananas', author: 'user' })
     const handlers = registerQueenTools(new McpServer({ name: 't', version: '1' }), d, { terminalId: 'orch' })
     await handlers['agent_invoke']({ agent: 'reviewer-1', briefing: 'ajuste o layout do menu' })
-    expect(inject).toHaveBeenCalledWith('worker-1', 'ajuste o layout do menu')
+    expect(inject).toHaveBeenCalledWith('worker-1', 'ajuste o layout do menu', expect.objectContaining({ cwd: '/proj' }))
   })
 
   it('agent_invoke: fato com tag "sempre" entra mesmo sem overlap de tokens', async () => {
@@ -869,7 +876,7 @@ describe('registerQueenTools', () => {
     const handlers = registerQueenTools(new McpServer({ name: 't', version: '1' }), d, { terminalId: 'orch' })
     await handlers['agent_invoke']({ agent: 'exec-1', briefing: 'corrigir o bug de login' })
     expect(spawn).toHaveBeenCalledWith('terminals.spawn', expect.objectContaining({ model: undefined, effort: undefined }))
-    expect(inject).toHaveBeenCalledWith('worker-h0', 'corrigir o bug de login')
+    expect(inject).toHaveBeenCalledWith('worker-h0', 'corrigir o bug de login', expect.objectContaining({ cwd: '/proj' }))
   })
 
   it('agent_invoke: autoHarness.enabled:false → idêntico ao de hoje', async () => {
@@ -1012,7 +1019,7 @@ describe('registerQueenTools', () => {
     })
     const handlers = registerQueenTools(new McpServer({ name: 't', version: '1' }), d, { terminalId: 'orch' })
     await handlers['agent_invoke']({ agent: 'exec-1', briefing: original })
-    expect(inject).toHaveBeenCalledWith('worker-h8', original)
+    expect(inject).toHaveBeenCalledWith('worker-h8', original, expect.objectContaining({ cwd: '/proj' }))
   })
 
   it('agent_invoke: override do usuário (settings.harnessOverride) muda o tier consultado pela tabela', async () => {
@@ -1050,34 +1057,44 @@ describe('registerQueenTools', () => {
     expect(d.onHandoffsChanged).not.toHaveBeenCalled()
   })
 
-  it('handoff_submit válido → persiste, wake no orquestrador, scheduleClose, from da sessão', async () => {
-    const write = vi.fn()
-    const d = deps({
-      currentProject: () => '/proj',
-      wake: new WakeWriter({ write, isRunning: () => true }),
-    })
-    // worker w com pai orch (running p/ o wake escrever)
-    d.agentTree.open({ id: 'orch', name: 'Maestro', command: 'claude', role: 'orchestrator' })
-    d.agentTree.open({ id: 'w', name: 'reviewer-1', command: 'claude', parentId: 'orch' })
-    const scheduleClose = vi.spyOn(d.squad, 'scheduleClose')
-    const handlers = registerQueenTools(new McpServer({ name: 't', version: '1' }), d, { terminalId: 'w' })
-    const r = await handlers['handoff_submit']({
-      // 'from' do cliente é ignorado — a identidade vem da sessão
-      from: 'forjado',
-      status: 'done',
-      summary: 'implementei o fluxo de login inteiro com testes',
-      artifacts: [{ path: 'src/auth.ts', description: 'login' }],
-    })
-    expect(r.isError).toBeFalsy()
-    const body = JSON.parse(r.content[0].text)
-    expect(body).toMatchObject({ accepted: true, paneClosesInMs: 30000 })
-    const list = d.handoffs.list()
-    expect(list).toHaveLength(1)
-    expect(list[0].from).toEqual({ terminalId: 'w', agentName: 'reviewer-1' })
-    expect(list[0].to).toBe('orch')
-    expect(write).toHaveBeenCalledWith('orch', expect.stringMatching(/\[maestro\] handoff recebido de "reviewer-1"/))
-    expect(scheduleClose).toHaveBeenCalledWith('w')
-    expect(d.onHandoffsChanged).toHaveBeenCalled()
+  it('handoff_submit válido → persiste, wake no orquestrador (após quietMs), scheduleClose, from da sessão', async () => {
+    vi.useFakeTimers()
+    try {
+      const write = vi.fn()
+      const d = deps({
+        currentProject: () => '/proj',
+        // quietMs baixo p/ o teste avançar sem esperar 900ms reais no wall-clock do suite
+        wake: new WakeWriter({ write, isRunning: () => true, quietMs: 50, maxWaitMs: 5000 }),
+      })
+      d.agentTree.open({ id: 'orch', name: 'Maestro', command: 'claude', role: 'orchestrator' })
+      d.agentTree.open({ id: 'w', name: 'reviewer-1', command: 'claude', parentId: 'orch' })
+      const scheduleClose = vi.spyOn(d.squad, 'scheduleClose')
+      const handlers = registerQueenTools(new McpServer({ name: 't', version: '1' }), d, { terminalId: 'w' })
+      const r = await handlers['handoff_submit']({
+        from: 'forjado',
+        status: 'done',
+        summary: 'implementei o fluxo de login inteiro com testes',
+        artifacts: [{ path: 'src/auth.ts', description: 'login' }],
+      })
+      expect(r.isError).toBeFalsy()
+      const body = JSON.parse(r.content[0].text)
+      expect(body).toMatchObject({ accepted: true, paneClosesInMs: 30000 })
+      const list = d.handoffs.list()
+      expect(list).toHaveLength(1)
+      expect(list[0].from).toEqual({ terminalId: 'w', agentName: 'reviewer-1' })
+      expect(list[0].to).toBe('orch')
+      // wake é deferred: só após quietMs (orquestrador idle)
+      expect(write).not.toHaveBeenCalled()
+      vi.advanceTimersByTime(50)
+      expect(write).toHaveBeenCalledWith(
+        'orch',
+        expect.stringMatching(/\[maestro\] HANDOFF .+ de "reviewer-1" \(done\).*Aja AGORA/),
+      )
+      expect(scheduleClose).toHaveBeenCalledWith('w')
+      expect(d.onHandoffsChanged).toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('handoff_submit keepPane:true → não agenda fechamento, paneClosesInMs null', async () => {

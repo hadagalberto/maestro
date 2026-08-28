@@ -67,9 +67,10 @@ test('abre direto na seção indicada por initialSection', async () => {
   await expect.element(screen.getByTestId('settings-panel')).not.toBeInTheDocument()
 })
 
-test('item "Harness automático" (Setup) abre o mesmo conteúdo de Geral', async () => {
+test('item "Harness por task" (Setup) abre a tela própria, não o SettingsPanel', async () => {
   const screen = await render(<SettingsCockpit onClose={() => {}} initialSection="providers" />)
   await expect.element(screen.getByTestId('providers-panel')).toBeVisible()
   await screen.getByTestId('cockpit-nav-harness').click()
-  await expect.element(screen.getByTestId('settings-panel')).toBeVisible()
+  await expect.element(screen.getByTestId('task-harness-panel')).toBeVisible()
+  await expect.element(screen.getByTestId('settings-panel')).not.toBeInTheDocument()
 })

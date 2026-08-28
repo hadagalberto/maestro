@@ -147,20 +147,20 @@ export function MissionSidebar() {
   }
 
   return (
-    <div className="shrink-0 border-b border-zinc-800 p-2">
+    <div className="shrink-0 p-2">
       <div className="mb-2 flex items-center gap-1">
-        <div className="flex-1 text-xs uppercase tracking-wide text-zinc-500">Missões</div>
+        <div className="flex-1 text-[10px] font-medium uppercase tracking-wider text-[var(--m-text-faint)]">Missões</div>
         <button
           type="button"
           onClick={() => setShowWizard(true)}
-          className="rounded bg-sky-800/80 px-1.5 py-0.5 text-[10px] text-sky-100 hover:bg-sky-700"
+          className="m-btn m-btn-primary !py-0.5 !text-[10px]"
         >
-          + Nova Missão
+          + Nova
         </button>
       </div>
 
       {visible.length === 0 && (
-        <div className="text-xs text-zinc-600">nenhuma missão</div>
+        <div className="text-xs text-[var(--m-text-faint)]">nenhuma missão</div>
       )}
 
       <div className="space-y-0.5">
@@ -174,7 +174,7 @@ export function MissionSidebar() {
                 tabIndex={0}
                 onClick={() => onSelect(m)}
                 onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(m) } }}
-                className={`flex cursor-pointer items-center gap-1.5 rounded px-1.5 py-1 ${active ? 'bg-zinc-800' : 'hover:bg-zinc-900'}`}
+                className={`flex cursor-pointer items-center gap-1.5 rounded-[var(--m-radius-sm)] px-1.5 py-1 ${active ? 'bg-[var(--m-accent-soft)] ring-1 ring-[var(--m-accent-ring)]' : 'hover:bg-[var(--m-bg-hover)]'}`}
               >
                 <span
                   className="h-2 w-2 shrink-0 rounded-full"

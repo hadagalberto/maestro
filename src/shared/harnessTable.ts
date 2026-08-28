@@ -6,6 +6,8 @@ import type { AgentRole, EffortLevel } from './types'
 import type { RecipeGate } from './recipes'
 import type { TaskType } from './taskTypes'
 import { TASK_TYPES } from './taskTypes'
+import type { CliId } from './providers'
+import { KNOWN_CLIS } from './providers'
 
 export type ModelTier = 'barato' | 'medio' | 'forte'
 export const MODEL_TIERS: readonly ModelTier[] = ['barato', 'medio', 'forte']
@@ -33,6 +35,18 @@ export interface HarnessEntry {
   role: AgentRole
   /** tier base; complexidade desloca ±1 fora deste módulo (glue de integração, H3). */
   tier: ModelTier
+  /**
+   * CLI forçado para este tipo. Ausente (builtin) = o CLI é o do profile do agente, como
+   * sempre foi. Presente: o pane roda no binário deste CLI mantendo o resto do profile
+   * (role, cwd, env, cor) — ver paneFromProfile. Também escolhe a coluna de `modelTiers`
+   * usada para resolver o tier em modelo concreto.
+   */
+  cli?: CliId
+  /**
+   * Modelo concreto para este tipo. Vence o tier: com `model` preenchido, `modelTiers`
+   * nem é consultado. Ausente = tier → modelTiers (comportamento atual).
+   */
+  model?: string
   effortFloor: EffortLevel
   effortCeil: EffortLevel
   /** ids de skill do registry (catalog_install) recomendados para este tipo. */
@@ -152,15 +166,28 @@ const ENTRIES: HarnessTableEntries = {
   design: {
     type: 'design',
     role: 'executor',
-    tier: 'medio',
-    effortFloor: 'low',
-    effortCeil: 'high',
-    skills: ['mst-landing-premium', 'mst-asset-brief', 'mst-visual-qa-checklist'],
-    gates: [{ id: 'styleboard', label: 'Aprovar styleboard antes de construir' }],
+    // Landing/site premium: sobe o teto de effort — tipografia, motion e narrativa pedem modelo forte.
+    tier: 'forte',
+    effortFloor: 'medium',
+    effortCeil: 'xhigh',
+    skills: [
+      'mst-awwwards-inspiration',
+      'mst-landing-premium',
+      'mst-asset-brief',
+      'mst-visual-qa-checklist',
+      'mst-delegation-briefing',
+    ],
+    gates: [
+      { id: 'inspiracao-styleboard', label: 'Aprovar moodboard (princípios Awwwards + paleta/tipo) antes de construir', afterPhase: 'direcao-arte' },
+      { id: 'qa-awwwards', label: 'Aprovar QA visual desktop+mobile (hierarquia, motion, CTA, a11y)' },
+    ],
     briefingProfile: {
-      verificacao: 'checklist visual + screenshot em pelo menos duas larguras',
-      entregavel: 'artefato + screenshots + notas de decisão',
-      enfase: 'restrições carregam marca/paleta/tom; critério subjetivo precisa ser nomeado',
+      verificacao:
+        'checklist Awwwards/conversão (design, usabilidade, criatividade, conteúdo) + screenshots mobile e desktop; hero legível em ≤3s',
+      entregavel:
+        'artefato implementado + moodboard/princípios das refs (URLs) + screenshots + notas do que foi inspirado vs inventado',
+      enfase:
+        'inspirar-se em Awwwards SOTD/single-page (ritmo, tipo, espaço, motion com propósito) — NUNCA clonar marca, layout pixel-a-pixel nem copiar assets de terceiros; prova social só com conteúdo real',
     },
   },
   ops: {
@@ -206,6 +233,10 @@ function isValidEffort(v: unknown): v is EffortLevel {
   return typeof v === 'string' && (EFFORT_LEVELS as readonly string[]).includes(v)
 }
 
+function isValidCli(v: unknown): v is CliId {
+  return typeof v === 'string' && (KNOWN_CLIS as readonly string[]).includes(v)
+}
+
 /** Override aceito por tipo: todo campo é opcional, e `briefingProfile` aceita patch parcial
  *  (merge campo a campo, não substituição do objeto inteiro). */
 export type HarnessEntryOverride = Partial<Omit<HarnessEntry, 'briefingProfile'>> & {
@@ -233,6 +264,10 @@ export function effectiveHarness(
     const merged: HarnessEntry = { ...base }
     if (patch.role !== undefined) merged.role = patch.role
     if (patch.tier !== undefined && isValidTier(patch.tier)) merged.tier = patch.tier
+    // cli/model: nenhum builtin os define, então `undefined` no patch (chave apagada na UI)
+    // já significa "volta ao padrão = usa o do agente". CLI fora de KNOWN_CLIS é ignorado.
+    if (patch.cli !== undefined && isValidCli(patch.cli)) merged.cli = patch.cli
+    if (patch.model !== undefined && patch.model !== '') merged.model = patch.model
     if (patch.effortFloor !== undefined && isValidEffort(patch.effortFloor)) merged.effortFloor = patch.effortFloor
     if (patch.effortCeil !== undefined && isValidEffort(patch.effortCeil)) merged.effortCeil = patch.effortCeil
     if (patch.skills !== undefined) merged.skills = patch.skills

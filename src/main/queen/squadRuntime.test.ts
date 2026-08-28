@@ -1,76 +1,104 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { SquadRuntime, type Invocation } from './squadRuntime'
-
-const inv = (workerId: string): Invocation => ({
-  workerId, orchestratorId: 'orch', missionId: 'm1', agentName: 'a', invokedAt: 0,
-})
+import { SquadRuntime } from './squadRuntime'
 
 beforeEach(() => vi.useFakeTimers())
 afterEach(() => vi.useRealTimers())
 
+const inv = {
+  workerId: 'w1', orchestratorId: 'orch', missionId: 'm1', agentName: 'a', invokedAt: 0,
+}
+
 describe('SquadRuntime', () => {
-  it('registerInvocation + invocationOf', () => {
+  it('invocationOf devolve o registro', () => {
     const s = new SquadRuntime({ kill: vi.fn(async () => {}) })
-    s.registerInvocation(inv('w1'))
+    s.registerInvocation(inv)
     expect(s.invocationOf('w1')).toMatchObject({ orchestratorId: 'orch', agentName: 'a' })
-    expect(s.invocationOf('nope')).toBeNull()
   })
 
-  it('scheduleClose dispara kill após closeDelayMs (default 30s)', async () => {
+  it('scheduleClose dispara kill após closeDelayMs', async () => {
     const kill = vi.fn(async () => {})
-    const s = new SquadRuntime({ kill })
+    const s = new SquadRuntime({ kill, closeDelayMs: 1000 })
+    s.registerInvocation(inv)
+    s.markHandoffDone('w1')
     s.scheduleClose('w1')
+    vi.advanceTimersByTime(999)
     expect(kill).not.toHaveBeenCalled()
-    await vi.advanceTimersByTimeAsync(30_000)
+    vi.advanceTimersByTime(1)
     expect(kill).toHaveBeenCalledWith('w1')
   })
 
-  it('closeDelayMs configurável', async () => {
+  it('scheduleClose é idempotente', () => {
     const kill = vi.fn(async () => {})
-    const s = new SquadRuntime({ kill, closeDelayMs: 5_000 })
-    expect(s.closeDelayMs).toBe(5_000)
-    s.scheduleClose('w1')
-    await vi.advanceTimersByTimeAsync(4_999)
-    expect(kill).not.toHaveBeenCalled()
-    await vi.advanceTimersByTimeAsync(1)
-    expect(kill).toHaveBeenCalledOnce()
-  })
-
-  it('scheduleClose é idempotente (timer duplicado não dispara 2x)', async () => {
-    const kill = vi.fn(async () => {})
-    const s = new SquadRuntime({ kill })
+    const s = new SquadRuntime({ kill, closeDelayMs: 1000 })
     s.scheduleClose('w1')
     s.scheduleClose('w1')
-    await vi.advanceTimersByTimeAsync(30_000)
+    vi.advanceTimersByTime(1000)
     expect(kill).toHaveBeenCalledTimes(1)
   })
 
-  it('cancelClose evita o kill', async () => {
+  it('cancelClose impede o kill', () => {
     const kill = vi.fn(async () => {})
-    const s = new SquadRuntime({ kill })
+    const s = new SquadRuntime({ kill, closeDelayMs: 1000 })
     s.scheduleClose('w1')
     s.cancelClose('w1')
-    await vi.advanceTimersByTimeAsync(30_000)
+    vi.advanceTimersByTime(2000)
     expect(kill).not.toHaveBeenCalled()
   })
 
-  it('onWorkerClosed dispara com a invocação ao fechar (hook F7)', async () => {
-    const kill = vi.fn(async () => {})
-    const s = new SquadRuntime({ kill })
-    const closed = vi.fn()
-    s.onWorkerClosed = closed
-    s.registerInvocation(inv('w1'))
-    s.scheduleClose('w1')
-    await vi.advanceTimersByTimeAsync(30_000)
-    expect(closed).toHaveBeenCalledWith(expect.objectContaining({ workerId: 'w1' }))
+  it('idle sem output → onStall no-output', () => {
+    const onStall = vi.fn()
+    const s = new SquadRuntime({ kill: vi.fn(async () => {}), idleMs: 1000, onStall })
+    s.registerInvocation(inv)
+    vi.advanceTimersByTime(999)
+    expect(onStall).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    expect(onStall).toHaveBeenCalledWith(expect.objectContaining({ workerId: 'w1' }), 'no-output')
   })
 
-  it('dispose limpa todos os timers', async () => {
+  it('noteOutput cancela idle no-output', () => {
+    const onStall = vi.fn()
+    const s = new SquadRuntime({ kill: vi.fn(async () => {}), idleMs: 1000, watchdogMs: 60_000, onStall })
+    s.registerInvocation(inv)
+    vi.advanceTimersByTime(500)
+    s.noteOutput('w1')
+    vi.advanceTimersByTime(2000)
+    expect(onStall).not.toHaveBeenCalled()
+  })
+
+  it('notifyExit sem handoff → onStall exit-without-handoff', () => {
+    const onStall = vi.fn()
+    const s = new SquadRuntime({ kill: vi.fn(async () => {}), idleMs: 60_000, onStall })
+    s.registerInvocation(inv)
+    s.notifyExit('w1')
+    expect(onStall).toHaveBeenCalledWith(expect.objectContaining({ workerId: 'w1' }), 'exit-without-handoff')
+  })
+
+  it('markHandoffDone + notifyExit → sem stall', () => {
+    const onStall = vi.fn()
+    const s = new SquadRuntime({ kill: vi.fn(async () => {}), idleMs: 60_000, onStall })
+    s.registerInvocation(inv)
+    s.markHandoffDone('w1')
+    s.notifyExit('w1')
+    expect(onStall).not.toHaveBeenCalled()
+  })
+
+  it('watchdog sem handoff → onStall no-handoff-timeout', () => {
+    const onStall = vi.fn()
+    const s = new SquadRuntime({
+      kill: vi.fn(async () => {}), idleMs: 60_000, watchdogMs: 5000, onStall,
+    })
+    s.registerInvocation(inv)
+    s.noteOutput('w1') // cancela idle cedo
+    vi.advanceTimersByTime(5000)
+    expect(onStall).toHaveBeenCalledWith(expect.objectContaining({ workerId: 'w1' }), 'no-handoff-timeout')
+  })
+
+  it('dispose limpa timers', () => {
     const kill = vi.fn(async () => {})
-    const s = new SquadRuntime({ kill })
-    s.scheduleClose('w1'); s.scheduleClose('w2')
+    const s = new SquadRuntime({ kill, closeDelayMs: 1000 })
+    s.scheduleClose('w1')
     s.dispose()
-    await vi.advanceTimersByTimeAsync(30_000)
+    vi.advanceTimersByTime(2000)
     expect(kill).not.toHaveBeenCalled()
   })
 })

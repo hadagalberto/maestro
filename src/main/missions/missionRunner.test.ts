@@ -53,6 +53,7 @@ describe('MissionRunner', () => {
     expect(deps.briefing.inject).toHaveBeenCalledWith(
       'pane-1',
       expect.stringContaining('Intake:\nfaça x'),
+      expect.objectContaining({ cwd: '/proj' }),
     )
   })
 

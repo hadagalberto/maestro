@@ -104,7 +104,7 @@ test('barra de progresso prefere o snapshot do StatusService quando disponível'
 test('lista missões ativas com botão + Nova Missão (arquivadas ocultas por padrão)', async () => {
   const screen = await render(<MissionSidebar />)
   await expect.element(screen.getByText('Missões')).toBeVisible()
-  await expect.element(screen.getByText('+ Nova Missão')).toBeVisible()
+  await expect.element(screen.getByText('+ Nova')).toBeVisible()
   await expect.element(screen.getByText('Rascunho')).toBeVisible()
   await expect.element(screen.getByText('Em curso')).toBeVisible()
   await expect.element(screen.getByText('Com worktree')).toBeVisible()
@@ -145,7 +145,7 @@ test('badge worktreeMissing fica vermelho e tem tooltip com o path', async () =>
 
 test('+ Nova Missão abre o slot do wizard', async () => {
   const screen = await render(<MissionSidebar />)
-  await screen.getByText('+ Nova Missão').click()
+  await screen.getByText('+ Nova').click()
   await expect.element(screen.getByTestId('mission-wizard-slot')).toBeVisible()
 })
 

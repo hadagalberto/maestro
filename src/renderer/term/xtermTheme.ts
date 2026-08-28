@@ -1,5 +1,11 @@
 import type { ITheme } from '@xterm/xterm'
 
+/**
+ * Paleta do terminal = cores “de CLI”, não o chrome do cockpit.
+ * Claude Code / outras TUIs usam ANSI 16 + truecolor; se remapearmos a paleta
+ * pro âmbar do Maestro, o Claude perde o visual original (verde de tool use,
+ * azul de links, etc.). Fundo escuro neutro + ANSI clássica (github-dark-ish).
+ */
 export const lightTheme: ITheme = {
   background: '#ffffff', foreground: '#1f2328',
   cursor: '#0969da', selectionBackground: '#add6ff',
@@ -10,11 +16,7 @@ export const lightTheme: ITheme = {
   brightCyan: '#3192aa', brightWhite: '#8c959f',
 }
 
-export function resolveTheme(pref: 'system' | 'light' | 'dark'): ITheme {
-  if (pref === 'system') return window.matchMedia('(prefers-color-scheme: dark)').matches ? darkTheme : lightTheme
-  return pref === 'dark' ? darkTheme : lightTheme
-}
-
+/** Tema escuro neutro — preserva as cores ANSI que o Claude Code espera. */
 export const darkTheme: ITheme = {
   background: '#0d1117', foreground: '#c9d1d9',
   cursor: '#58a6ff', selectionBackground: '#264f78',
@@ -23,4 +25,9 @@ export const darkTheme: ITheme = {
   brightBlack: '#6e7681', brightRed: '#ffa198', brightGreen: '#56d364',
   brightYellow: '#e3b341', brightBlue: '#79c0ff', brightMagenta: '#d2a8ff',
   brightCyan: '#56d4dd', brightWhite: '#ffffff',
+}
+
+export function resolveTheme(pref: 'system' | 'light' | 'dark'): ITheme {
+  if (pref === 'system') return window.matchMedia('(prefers-color-scheme: dark)').matches ? darkTheme : lightTheme
+  return pref === 'dark' ? darkTheme : lightTheme
 }

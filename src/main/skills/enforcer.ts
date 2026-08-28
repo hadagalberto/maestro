@@ -1,10 +1,13 @@
 // F5 §4.7 — enforcement mecânico (claude) via hook PreToolUse + --settings extra;
 // deploy-only documentado para codex/gemini (sem sistema de hooks equivalente hoje).
+// Pure-orch: role orchestrator sempre recebe o hook (bloqueia Bash/Edit/Write) mesmo
+// sem allowlist de skills.
 
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { cliKind } from '../mcp/inject'
 import { SKILL_GATE_CJS } from './hookScript'
+import type { AgentRole } from '@shared/types'
 
 export interface EnforcerPaths { settingsPath: string; hookPath: string }
 
@@ -16,10 +19,12 @@ export function ensureEnforcerFiles(userDataDir: string): EnforcerPaths {
   const hookPath = join(dir, 'skill-gate.cjs')
   const settingsPath = join(dir, 'skill-gate-settings.json')
   writeFileSync(hookPath, SKILL_GATE_CJS)
+  // matcher amplo: skill-gate decide por tool_name + MAESTRO_ROLE / allowlist.
+  // Claude Code usa string ou regex no matcher; '*' cobre Skill + Bash + Edit + …
   const settings = {
     hooks: {
       PreToolUse: [
-        { matcher: 'Skill', hooks: [{ type: 'command', command: `node "${hookPath}"` }] },
+        { matcher: '.*', hooks: [{ type: 'command', command: `node "${hookPath}"` }] },
       ],
     },
   }
@@ -29,16 +34,26 @@ export function ensureEnforcerFiles(userDataDir: string): EnforcerPaths {
 
 export interface SkillsAug { args: string[]; env: Record<string, string> }
 
-// claude + allowed!=null → injeta --settings + env; claude + allowed==null → nada (sem
-// restrição, comportamento atual intocado); codex/gemini/desconhecido → sempre nada
-// (deploy-only — sem hook equivalente hoje, documentado no painel).
-export function skillsAugment(command: string, allowed: string[] | null, paths: EnforcerPaths): SkillsAug {
-  if (allowed == null) return { args: [], env: {} }
+/**
+ * Injeta --settings + env no spawn do Claude quando há restrição mecânica:
+ * - allowlist de skills (allowed != null), e/ou
+ * - role orchestrator (pure-orch: bloqueia Bash/Edit/Write no hook).
+ * codex/gemini/desconhecido → sempre nada (deploy-only).
+ */
+export function skillsAugment(
+  command: string,
+  allowed: string[] | null,
+  paths: EnforcerPaths,
+  role?: AgentRole,
+): SkillsAug {
   if (cliKind(command) !== 'claude') return { args: [], env: {} }
-  return {
-    args: ['--settings', paths.settingsPath],
-    env: { MAESTRO_ALLOWED_SKILLS: allowed.join(',') },
-  }
+  const needHook = allowed != null || role === 'orchestrator'
+  if (!needHook) return { args: [], env: {} }
+  const env: Record<string, string> = {}
+  if (allowed != null) env.MAESTRO_ALLOWED_SKILLS = allowed.join(',')
+  else env.MAESTRO_ALLOWED_SKILLS = '*' // orch sem allowlist: skills livres, exec bloqueado
+  if (role) env.MAESTRO_ROLE = role
+  return { args: ['--settings', paths.settingsPath], env }
 }
 
 /**

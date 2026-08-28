@@ -4,6 +4,7 @@ import { readTerminal } from './terminalRegistry'
 import { queenEnv } from './queenInfo'
 import { paneFromProfile } from '../missions/paneFromProfile'
 import type { EffortLevel, PaneConfig } from '@shared/types'
+import type { CliId } from '@shared/providers'
 import type { QueenRequest } from '@shared/queen'
 
 function uuid(): string { return crypto.randomUUID() }
@@ -22,6 +23,9 @@ async function handle(req: QueenRequest): Promise<unknown> {
         parentId?: string
         model?: string
         effort?: EffortLevel
+        // CLI forçado pela tabela de harness por tipo de task (agent_invoke) — troca o
+        // binário do pane mantendo o profile. Ausente = CLI do profile.
+        cli?: CliId
         // arg interno main→renderer (MissionRunner) — NÃO exposto no inputSchema da tool
         // spawn_terminal (tools.ts); agentes MCP não ganham esse poder.
         mission?: { id: string; worktreePath?: string }
@@ -39,6 +43,7 @@ async function handle(req: QueenRequest): Promise<unknown> {
           projectRoot: proj.currentProject,
           parentId: a.parentId,
           invocation,
+          cli: a.cli,
           mission: a.mission ?? null,
         })
       } else if (a.command) {

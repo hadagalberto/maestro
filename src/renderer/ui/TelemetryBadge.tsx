@@ -28,7 +28,7 @@ function Chip({ label, title, tone, dot, testId }: {
     <span
       title={title}
       data-testid={testId}
-      className={`flex shrink-0 items-center gap-1 rounded-sm bg-zinc-800/70 px-1 text-[10px] tabular-nums ${tone ?? 'text-zinc-400'}`}
+      className={`m-chip shrink-0 ${tone ?? ''}`}
     >
       {dot && <span className="h-1 w-1 shrink-0 rounded-full" style={{ background: dot }} />}
       {label}

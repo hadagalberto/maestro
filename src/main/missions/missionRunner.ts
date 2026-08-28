@@ -52,15 +52,25 @@ function gatesSection(gates?: RecipeGate[]): string {
 
 /** Preâmbulo de protocolo injetado no maestro — espelha squadPreamble do MissionWizard (F2/F4). */
 function buildSquadBriefing(roster: MissionRosterEntry[], intake: string, gates?: RecipeGate[]): string {
-  const names = roster.map((r) => `- ${r.agent} (${r.role})`).join('\n')
+  const names = roster.map((r) => `- ${r.agent} (${r.role}) — subagente`).join('\n')
   return [
     'Você é o maestro (orchestrator) desta missão squad no Maestro, iniciada por um agendamento (cron).',
-    'Coordene delegando — você não edita arquivos nem roda shell.',
-    'Roster disponível (invoque por nome com agent_invoke):',
+    'Modelo: você é o PAI na árvore; os outros CLIs do roster são seus SUBAGENTES.',
+    'Regra de ouro: você SÓ ORQUESTRA. Não edita arquivos, não roda shell/build/testes, não implementa.',
+    'Toda execução = despachar um subagente via agent_invoke. Após CADA subagente o controle volta a você.',
+    '',
+    'Subagentes disponíveis (agent_invoke por nome):',
     names || '- (roster vazio)',
-    'Protocolo: use agent_invoke(agent, briefing, effort?) para delegar; cada worker',
-    'devolve via handoff_submit e você acompanha com handoff_list. Ao concluir uma etapa',
-    'que precise de aprovação humana, chame mission_set_status(status:"gate", reason).',
+    'Árvore: list_agents. Inspecionar: read_terminal / await_agent(subagentId).',
+    '',
+    'Loop (um subagente / uma task por vez):',
+    '1) task_create para o quadro humano;',
+    '2) agent_invoke(agent, briefing, model?, effort?, taskType?, complexity?) — spawna subagente (filho) com briefing;',
+    '3) PARE e espere o subagente (handoff_submit → wake; opcional await_agent);',
+    '4) handoff_list → task_update → próximo subagente / gate / done.',
+    'Nunca continue como se o subagente tivesse terminado sem handoff. Cada entrega devolve o bastão a você.',
+    'Prefira agent_invoke a spawn_sub_agent/spawn_terminal.',
+    'Etapa que precise de aprovação humana: mission_set_status(status:"gate", reason).',
     '',
     'Intake da missão:',
     intake || '(sem intake)',
@@ -126,7 +136,11 @@ export class MissionRunner {
       })) as { id?: string }
       if (!res?.id) throw new Error('spawn não retornou id do pane')
       this.deps.missions.attachPane(root, mission.id, res.id)
-      this.deps.briefing.inject(res.id, buildSquadBriefing(missionRoster, mission.intake, input.gates))
+      this.deps.briefing.inject(
+        res.id,
+        buildSquadBriefing(missionRoster, mission.intake, input.gates),
+        { cwd: worktreePath ?? root, role: 'orchestrator' },
+      )
     } else if (input.mode === 'free' && freeProfileId) {
       // free mode: sem roster a resolver — spawna o defaultProfile e injeta o intake no
       // pane (senão nasce mudo e a missão disparada por cron não faz nada).
@@ -139,6 +153,7 @@ export class MissionRunner {
       this.deps.briefing.inject(
         res.id,
         `Missão iniciada por agendamento (cron).\n\nIntake:\n${mission.intake || '(sem intake)'}${gatesSection(input.gates)}`,
+        { cwd: worktreePath ?? root },
       )
     }
 

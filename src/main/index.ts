@@ -240,13 +240,21 @@ function missionAllowedSkills(paneId: string): string[] | null {
 // pty:create §4.12/4.13 — resolve role/skills do agente (profileId) + allowedSkills da
 // missão do pane, garante a role skill instalada no CLI alvo, e devolve args/env do
 // enforcement mecânico (só claude; demais CLIs são deploy-only, ver skillsAugment).
-function skillsAugmentImpl(command: string, profileId: string | undefined, paneId: string): { args: string[]; env: Record<string, string> } {
+// Pure-orch: role orchestrator sempre leva MAESTRO_ROLE + hook (bloqueia Bash/Edit/Write).
+// `paneRole` (pty:create a.role) vence o role do profile — identidade do pane no spawn.
+function skillsAugmentImpl(
+  command: string,
+  profileId: string | undefined,
+  paneId: string,
+  paneRole?: import('@shared/types').AgentRole,
+): { args: string[]; env: Record<string, string> } {
   if (!enforcerPaths) return { args: [], env: {} }
   const entry = profileId ? project.effectiveEntries()[profileId] : undefined
   const cli = cliFromCommand(command)
-  const roleSkillId = entry?.role && cli ? ensureRoleSkill(entry.role, cli, homedir()) : null
+  const role = paneRole ?? entry?.role
+  const roleSkillId = role && cli ? ensureRoleSkill(role, cli, homedir()) : null
   const allowed = resolveAllowedSkills(entry?.skills, missionAllowedSkills(paneId), roleSkillId)
-  return computeSkillsAugment(command, allowed, enforcerPaths)
+  return computeSkillsAugment(command, allowed, enforcerPaths, role)
 }
 
 // Gap pré-existente ratificado no parecer da fase Painel (desvio 2): scanned vem de
@@ -349,6 +357,11 @@ statusService = new StatusService({
 // handler próprio no PtyHostBridge (só há 1 slot onData).
 ptyHost.onData = (id, data) => {
   briefing.noteData(id)
+  // Wake só entrega no orquestrador após silêncio no PTY dele (evita engolir handoff
+  // no meio de "Brewed… / thinking" e deixar a missão parada).
+  wake.noteData(id)
+  // Worker com output cancela idle "preso no welcome".
+  squad.noteOutput(id)
   telemetry.paneOutput(id, Buffer.byteLength(data, 'utf8'))
   statusService?.noteOutput(id, data)
 }
@@ -357,6 +370,8 @@ ptyHost.onExit = (id, code) => {
   // HISTÓRICO: captura ANTES de markExited apagar o node do AgentTree caso `close` já
   // tenha sido chamado por outro caminho — missionId/node.name precisam estar vivos aqui.
   const missionId = missionIdForPane(id)
+  // Antes de limpar a árvore: se era worker sem handoff, acorda o orquestrador.
+  squad.notifyExit(id)
   const r = agentTree.markExited(id, code)
   if (r?.parentId) {
     mailbox.send({ from: 'system', to: r.parentId, text: `agent ${id} exited (code ${code})` })
@@ -376,8 +391,35 @@ ptyHost.onExit = (id, code) => {
   })
 }
 const bridge = new RendererBridge(() => win?.webContents ?? null)
-// SquadRuntime depende do bridge (kill do worker) — construído após ele.
-const squad = new SquadRuntime({ kill: async (id) => { try { await bridge.request('terminals.kill', { id }) } catch { /* pane já fechado */ } } })
+// SquadRuntime depende do bridge (kill) + wake (anti-travamento: worker mudo / exit sem handoff).
+const squad = new SquadRuntime({
+  kill: async (id) => { try { await bridge.request('terminals.kill', { id }) } catch { /* pane já fechado */ } },
+  onStall: (inv, reason) => {
+    const msg =
+      reason === 'no-output'
+        ? `[maestro] Subagente "${inv.agentName}" (${inv.workerId.slice(0, 8)}) sem atividade após spawn — pode estar preso no welcome/paste. Re-despache com agent_invoke se o build não avançar.`
+        : reason === 'exit-without-handoff'
+          ? `[maestro] Subagente "${inv.agentName}" SAIU sem handoff_submit. Trate como falha/parcial: handoff_list, re-despache ou continue sem essa entrega.`
+          : `[maestro] Subagente "${inv.agentName}" sem handoff há tempo demais. Verifique o pane ou re-despache — não fique brewing sem progresso.`
+    wake.wake(inv.orchestratorId, msg)
+    // Nudge no próprio worker se ainda running e só “mudo” (paste pendente)
+    if (reason === 'no-output' && agentTree.get(inv.workerId)?.status === 'running') {
+      ptyHost.write(inv.workerId, '\r')
+      setTimeout(() => {
+        if (agentTree.get(inv.workerId)?.status === 'running') {
+          ptyHost.write(
+            inv.workerId,
+            `\x1b[200~Execute o briefing AGORA (arquivo em .maestro/briefings se houver). Ao terminar: handoff_submit. Não espere o humano.\x1b[201~\r`,
+          )
+        }
+      }, 300)
+    }
+    history.logActivity({
+      category: 'agent', level: 'warn', missionId: inv.missionId, paneId: inv.workerId,
+      message: `stall ${reason}: ${inv.agentName}`,
+    })
+  },
+})
 // F8 — receitas + cron. MissionRunner depende do bridge/briefing (spawn+injeção de
 // briefing sem intervenção do renderer) — construído após ambos.
 const recipes = new RecipesStore()

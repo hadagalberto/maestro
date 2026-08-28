@@ -101,6 +101,10 @@ const settingsPatchSchema = z.object({
     z.object({
       role: agentRoleSchema,
       tier: z.enum(['barato', 'medio', 'forte']),
+      // CLI/model forçados por tipo (tela "Harness por tipo de task"). Ausentes = usa o
+      // CLI do profile do agente e resolve o modelo por tier→modelTiers.
+      cli: z.enum(['claude', 'codex', 'gemini', 'antigravity', 'opencode', 'amp']),
+      model: z.string(),
       effortFloor: effortSchema,
       effortCeil: effortSchema,
       skills: z.array(z.string()),

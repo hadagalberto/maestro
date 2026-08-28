@@ -1,7 +1,8 @@
 import { yoloInject } from '../cli/yolo'
-import { harnessInject } from '../cli/harness'
+import { harnessInject, kind } from '../cli/harness'
 import { queenEnv } from '../queen/queenInfo'
 import { resolveHarness, type HarnessOverride } from '@shared/agents'
+import { CLI_COMMAND, type CliId } from '@shared/providers'
 import type { PaneConfig, Profile } from '@shared/types'
 
 /** Campos da missão necessários para montar um pane (evita acoplar ao MissionView inteiro). */
@@ -24,6 +25,14 @@ export interface PaneFromProfileOpts {
    * role NUNCA é sobrescrito — identidade do agente.
    */
   invocation?: HarnessOverride
+  /**
+   * CLI forçado pela tabela de harness (HarnessEntry.cli, tela "Harness por tipo de task").
+   * Troca só o binário e zera os args do perfil — args são escritos para o CLI original e
+   * não sobrevivem à troca (`-m x` do codex não existe no gemini). Role/cwd/env/cor seguem
+   * do profile, e yolo/harness são re-injetados já com o comando novo.
+   * Ausente, ou igual ao CLI do próprio profile, = no-op.
+   */
+  cli?: CliId
   /** override de queenEnv (testes); default = queenEnv(id) do cache do renderer */
   baseEnv?: Record<string, string>
 }
@@ -45,9 +54,14 @@ export function paneFromProfile(p: Profile, opts: PaneFromProfileOpts): PaneConf
     { role: p.role, model: p.model, effort: p.effort },
     opts.invocation,
   )
-  const hi = harnessInject(p.command, rh)
+  // CLI forçado pelo harness: comando novo, args do perfil descartados (ver PaneFromProfileOpts.cli)
+  const forced = opts.cli ? CLI_COMMAND[opts.cli] : undefined
+  const swapped = forced !== undefined && kind(forced) !== kind(p.command)
+  const command = swapped ? forced! : p.command
+  const baseArgs = swapped ? [] : p.args
+  const hi = harnessInject(command, rh)
   // role restritivo no codex supprime yolo (--sandbox read-only conflita com bypass)
-  const yi = hi.suppressYolo ? { args: [] as string[], env: {} as Record<string, string> } : yoloInject(p.command, p.yolo)
+  const yi = hi.suppressYolo ? { args: [] as string[], env: {} as Record<string, string> } : yoloInject(command, p.yolo)
 
   // worktree da missão vence o cwd do perfil (isolamento — decisão provisória F2)
   const cwd = mission?.worktreePath ?? p.cwd ?? root ?? '.'
@@ -65,8 +79,8 @@ export function paneFromProfile(p: Profile, opts: PaneFromProfileOpts): PaneConf
   return {
     id,
     name: p.name,
-    command: p.command,
-    args: [...p.args, ...yi.args, ...hi.args],
+    command,
+    args: [...baseArgs, ...yi.args, ...hi.args],
     cwd,
     env,
     color: p.color,

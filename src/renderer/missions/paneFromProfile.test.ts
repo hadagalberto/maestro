@@ -130,7 +130,7 @@ describe('paneFromProfile', () => {
     expect(pane.args).toEqual([
       '--model', 'opus',
       '--disallowedTools', 'Bash,Edit,Write,NotebookEdit',
-      '--allowedTools', 'mcp__maestro',
+      '--allowedTools', 'mcp__maestro__*,Read,Grep,Glob,Skill,TodoWrite,WebSearch,WebFetch',
     ])
     expect(pane.env?.MAX_THINKING_TOKENS).toBe('16384')
     expect(pane.role).toBe('orchestrator')
@@ -155,7 +155,7 @@ describe('paneFromProfile', () => {
     expect(pane.args).toEqual([
       '--model', 'sonnet',
       '--disallowedTools', 'Edit,Write,NotebookEdit',
-      '--allowedTools', 'mcp__maestro',
+      '--allowedTools', 'mcp__maestro__*,Read,Grep,Glob,Skill,TodoWrite,WebSearch,WebFetch',
     ])
     expect(pane.env?.MAX_THINKING_TOKENS).toBe('4096')
   })
@@ -216,8 +216,59 @@ describe('paneFromProfile', () => {
       '--dangerously-skip-permissions',
       '--model', 'haiku',
       '--disallowedTools', 'Bash,Edit,Write,NotebookEdit',
-      '--allowedTools', 'mcp__maestro',
+      '--allowedTools', 'mcp__maestro__*,Read,Grep,Glob,Skill,TodoWrite,WebSearch,WebFetch',
     ])
+  })
+
+  // CLI forçado pela tabela de harness por tipo de task
+  it('opts.cli troca o binário e descarta os args do perfil (escritos para o CLI antigo)', () => {
+    const pane = paneFromProfile(profile({ command: 'codex', args: ['-m', 'gpt-5.1'] }), {
+      id: 'pane-cli-1',
+      projectRoot: '/proj',
+      cli: 'gemini',
+      baseEnv: {},
+    })
+    expect(pane.command).toBe('gemini')
+    expect(pane.args).not.toContain('-m')
+    expect(pane.args).not.toContain('gpt-5.1')
+  })
+
+  it('opts.cli reinjeta harness com as flags do CLI NOVO', () => {
+    const pane = paneFromProfile(profile({ command: 'claude', args: [], model: 'opus' }), {
+      id: 'pane-cli-2',
+      projectRoot: '/proj',
+      cli: 'codex',
+      baseEnv: {},
+    })
+    // claude usaria --model; codex usa -m
+    expect(pane.command).toBe('codex')
+    expect(pane.args).toEqual(['-m', 'opus'])
+  })
+
+  it('antigravity vira o binário agy', () => {
+    const pane = paneFromProfile(profile({ command: 'claude', args: [] }), {
+      id: 'pane-cli-3', projectRoot: '/proj', cli: 'antigravity', baseEnv: {},
+    })
+    expect(pane.command).toBe('agy')
+  })
+
+  it('opts.cli igual ao CLI do perfil é no-op (args do perfil preservados)', () => {
+    const pane = paneFromProfile(profile({ command: 'claude.cmd', args: ['--verbose'] }), {
+      id: 'pane-cli-4',
+      projectRoot: '/proj',
+      cli: 'claude',
+      baseEnv: {},
+    })
+    expect(pane.command).toBe('claude.cmd')
+    expect(pane.args).toContain('--verbose')
+  })
+
+  it('sem opts.cli nada muda', () => {
+    const pane = paneFromProfile(profile({ command: 'codex', args: ['--flag'] }), {
+      id: 'pane-cli-5', projectRoot: '/proj', baseEnv: {},
+    })
+    expect(pane.command).toBe('codex')
+    expect(pane.args).toContain('--flag')
   })
 })
 

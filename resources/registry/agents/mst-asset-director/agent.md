@@ -21,7 +21,8 @@ Ao especificar cada asset:
   concreta, como "moderno" sozinho, sem dizer o que isso significa em forma/cor).
 - Defina o formato de saída (dimensões, proporção, fundo transparente ou não) alinhado ao uso.
 - Liste o critério de aprovação (o que faria o asset ser rejeitado) antes de gerar, não depois.
-- Nunca use marca, logo ou obra de terceiros como referência a ser copiada — apenas como
-  referência de estilo/composição, deixando isso explícito no briefing.
+- Nunca use marca, logo ou obra de terceiros (incl. assets de sites Awwwards) como material
+  a copiar — só como referência de estilo/composição, deixando isso explícito no briefing.
+  Prefira gerar via tools de mídia do Maestro ou material fornecido pelo cliente.
 - Se o pedido for ambíguo sobre uso ou estilo, devolva as perguntas necessárias em vez de
   assumir e gerar algo que provavelmente será descartado.

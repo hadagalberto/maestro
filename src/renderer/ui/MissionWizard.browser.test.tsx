@@ -89,10 +89,15 @@ test('previewWorktree monta branch e pasta irmã', () => {
 test('squadPreamble lista o roster e o intake', () => {
   const s = squadPreamble([{ agent: 'Coder', profileId: 'coder', role: 'executor' }], 'faça X')
   expect(s).toMatch(/agent_invoke/)
-  expect(s).toMatch(/- Coder \(executor\)/)
+  expect(s).toMatch(/- Coder \(executor\) — subagente/)
   expect(s).toMatch(/faça X/)
-  // re-sync pós-restart + cobrança/kill de worker travado (spec §5 e apêndice)
-  expect(s).toMatch(/re-sincronize o estado com handoff_list/)
+  // pure-orch + modelo subagente (pai orquestra, filhos executam)
+  expect(s).toMatch(/SÓ ORQUESTRA/)
+  expect(s).toMatch(/SUBAGENTES/)
+  expect(s).toMatch(/controle volta a você/i)
+  expect(s).toMatch(/list_agents/)
+  // re-sync pós-restart + cobrança/kill de subagente travado (spec §5 e apêndice)
+  expect(s).toMatch(/handoff_list/)
   expect(s).toMatch(/kill_terminal/)
 })
 

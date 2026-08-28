@@ -41,25 +41,35 @@ export function resolveRecipeRosterEntry(
   return available.find((p) => basename(p.command).toLowerCase() === hintBase) ?? null
 }
 
-/** Preâmbulo de protocolo injetado no maestro: roster + como coordenar. */
+/** Preâmbulo de protocolo injetado no maestro: subagentes + loop puro (só orquestra). */
 export function squadPreamble(roster: MissionRosterEntry[], intake: string): string {
-  const names = roster.map((r) => `- ${r.agent} (${r.role})`).join('\n')
+  const names = roster.map((r) => `- ${r.agent} (${r.role}) — subagente`).join('\n')
   return [
     'Você é o maestro (orchestrator) desta missão squad no Maestro.',
-    'Coordene delegando — você não edita arquivos nem roda shell.',
-    'Roster disponível (invoque por nome com agent_invoke):',
+    'Modelo: você é o PAI na árvore de agentes; os outros CLIs do roster são seus SUBAGENTES.',
+    'Regra de ouro: você SÓ ORQUESTRA. Não edita arquivos, não roda shell/build/testes, não implementa.',
+    'Toda execução = despachar um subagente via agent_invoke. Após CADA subagente o controle volta a você.',
+    '',
+    'Subagentes disponíveis (agent_invoke por nome):',
     names || '- (roster vazio)',
-    'Protocolo: use agent_invoke(agent, briefing, model?, effort?) para delegar; cada worker',
-    'devolve via handoff_submit e você acompanha com handoff_list. Ao concluir uma etapa',
-    'Reparta por complexidade: tarefa simples/repetitiva → passe um model mais barato/rápido',
-    '(ex.: haiku, sonnet) e effort baixo; reserve o modelo forte (default) só para o trabalho difícil.',
-    'Harness automático: se model/effort ficarem de fora, agent_invoke também aceita taskType',
+    'Árvore ao vivo: list_agents. Inspecionar filho: read_terminal / await_agent(subagentId).',
+    '',
+    'Loop (um subagente / uma task por vez):',
+    '1) task_create para o quadro humano;',
+    '2) agent_invoke(agent, briefing, model?, effort?, taskType?, complexity?) — spawna subagente (filho seu) com briefing;',
+    '3) PARE e espere o subagente (handoff_submit → wake no seu terminal; opcional await_agent);',
+    '4) handoff_list → task_update → próximo subagente / gate / done.',
+    'Nunca continue como se o subagente tivesse terminado sem handoff. Cada entrega devolve o bastão a você.',
+    'Prefira agent_invoke a spawn_sub_agent/spawn_terminal — só agent_invoke registra handoff + briefing.',
+    '',
+    'Roteamento: tarefa simples/repetitiva → model barato/rápido (ex. haiku/sonnet) e effort baixo;',
+    'reserve o modelo forte (default) para trabalho difícil.',
+    'Harness automático: se model/effort ficarem de fora, passe taskType',
     '(fix/feature/refactor/investigate/review/test/docs/design/ops) e complexity',
-    '(trivial/simples/media/complexa/fronteira) — quando o harness automático está ligado nas',
-    'configurações, esses dois campos resolvem model/effort pela tabela em vez do default.',
-    'que precise de aprovação humana, chame mission_set_status(status:"gate", reason).',
-    'Se você foi reiniciado, re-sincronize o estado com handoff_list antes de delegar de novo — workers órfãos podem estar abertos.',
-    'Worker travado ou que nunca entrega: cobre via read_terminal/write_terminal e, se necessário, feche com kill_terminal.',
+    '(trivial/simples/media/complexa/fronteira) — com harness ligado nas configs, isso resolve model/effort.',
+    'Etapa que precise de aprovação humana: mission_set_status(status:"gate", reason).',
+    'Reinício: re-sincronize com handoff_list + list_agents (subagentes órfãos podem estar abertos).',
+    'Subagente travado: cobre com read_terminal/write_terminal; se necessário kill_terminal — nunca faça o trabalho no lugar dele.',
     '',
     'Intake da missão:',
     intake || '(sem intake)',
@@ -356,11 +366,9 @@ export function MissionWizard({ onClose, initialRecipeId }: { onClose: () => voi
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60"
       data-testid="mission-wizard-slot"
-      onClick={onClose}
     >
       <div
         className="w-[560px] max-h-[90vh] overflow-auto rounded-lg border border-zinc-700 bg-zinc-900 p-5 text-sm"
-        onClick={(e) => e.stopPropagation()}
         data-testid="mission-wizard"
       >
         <div className="mb-1 flex items-center justify-between">

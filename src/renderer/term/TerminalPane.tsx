@@ -192,5 +192,6 @@ export function TerminalPane({ pane }: { pane: PaneConfig }) {
     // só pane.id: command/cwd/args/env são imutáveis por terminal; evita matar/respawnar o PTY
   }, [pane.id])
 
-  return <div ref={host} className="h-full w-full" />
+  // Fundo do host alinhado ao tema do xterm (evita flash branco atrás do Claude).
+  return <div ref={host} className="h-full w-full bg-[#0d1117]" />
 }

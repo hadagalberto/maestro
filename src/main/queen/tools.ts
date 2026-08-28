@@ -23,6 +23,7 @@ import { effortSchema, handoffPayloadSchema, skillCliSchema, recipeInputSchema, 
 import { classify, type Classification } from '@shared/taskClassifier'
 import type { Complexity, TaskTag, TaskType } from '@shared/taskTypes'
 import { effectiveHarness, tierModel, type HarnessEntryOverride, type ModelTiers } from '@shared/harnessTable'
+import type { CliId } from '@shared/providers'
 import { effortFor } from '@shared/effortPolicy'
 import { buildBriefing } from '@shared/briefingTemplate'
 import { cliKind } from '../mcp/inject'
@@ -229,9 +230,9 @@ export function registerQueenTools(mcp: McpServer, deps: QueenToolDeps, caller: 
 
   reg('spawn_sub_agent', {
     title: 'Spawn sub-agent',
-    description: 'Spawn a child terminal under a parent agent (use your own MAESTRO_TERMINAL_ID as parentId). Optional model/effort override the agent defaults for this invocation only.',
+    description: 'Low-level: spawn a child terminal under a parent (subagent tree). For mission/squad work prefer agent_invoke — it injects briefing, registers handoff back to the orchestrator parent, and auto-closes the subagent after delivery. Use this only for ad-hoc children without roster handoff. parentId defaults to your pane when omitted.',
     inputSchema: {
-      parentId: z.string(),
+      parentId: z.string().optional(),
       profileId: z.string().optional(),
       command: z.string().optional(),
       name: z.string().optional(),
@@ -240,28 +241,39 @@ export function registerQueenTools(mcp: McpServer, deps: QueenToolDeps, caller: 
     },
   }, async (a) => {
     if (!trusted()) return trustErr()
-    return json(await deps.bridge.request('terminals.spawn', {
+    // Subagente: se a sessão tem pane, o pai padrão é o caller (orquestrador = raiz).
+    const parentId = (a.parentId as string | undefined) ?? caller.terminalId ?? undefined
+    if (!parentId) return err('parentId obrigatório (ou use token por-pane para default = você)')
+    const res = await deps.bridge.request('terminals.spawn', {
       profileId: a.profileId,
       command: a.command,
       name: a.name,
-      parentId: a.parentId,
+      parentId,
       model: a.model,
       effort: a.effort,
-    }))
+    })
+    const id = (res as { id?: string })?.id
+    return json({ ...(typeof res === 'object' && res ? res : { id }), subagentId: id, parentId, relation: 'subagent' })
   })
 
-  reg('list_agents', { title: 'List agents', description: 'Get the agent/terminal hierarchy (tree)', inputSchema: {} },
-    () => json(deps.agentTree.tree()))
+  reg('list_agents', {
+    title: 'List agents',
+    description: 'Agent/subagent tree (roots and children). Orchestrator is typically the root; each agent_invoke child appears under you as a subagent.',
+    inputSchema: {},
+  }, () => json(deps.agentTree.tree()))
 
-  reg('await_agent', { title: 'Await agent', description: 'Wait until an agent (terminal) exits; returns exit code and recent output', inputSchema: { id: z.string(), timeoutMs: z.number().int().positive().optional() } },
-    async (a) => {
-      const r = await deps.agentTree.awaitExit(a.id as string, (a.timeoutMs as number) ?? 120_000)
-      if (r === 'timeout') return err('timeout waiting for agent')
-      if (r === 'gone') return err('agent not found')
-      let output = ''
-      try { output = String(await deps.bridge.request('terminals.read', { id: a.id })) } catch { /* best-effort */ }
-      return json({ exitCode: r.exitCode, output })
-    })
+  reg('await_agent', {
+    title: 'Await agent',
+    description: 'Wait until a subagent/terminal exits; returns exit code and recent output. For squad missions prefer waiting on handoff_submit wake + handoff_list (structured result); use await_agent when you need to block until the pane process exits.',
+    inputSchema: { id: z.string(), timeoutMs: z.number().int().positive().optional() },
+  }, async (a) => {
+    const r = await deps.agentTree.awaitExit(a.id as string, (a.timeoutMs as number) ?? 120_000)
+    if (r === 'timeout') return err('timeout waiting for agent')
+    if (r === 'gone') return err('agent not found')
+    let output = ''
+    try { output = String(await deps.bridge.request('terminals.read', { id: a.id })) } catch { /* best-effort */ }
+    return json({ exitCode: r.exitCode, output, subagentId: a.id })
+  })
 
   const proj = () => deps.currentProject()
   const noProj = () => err('nenhum projeto aberto')
@@ -474,6 +486,9 @@ export function registerQueenTools(mcp: McpServer, deps: QueenToolDeps, caller: 
         let model = (a.model as string | undefined) ?? entryModel
         let effort = (a.effort as EffortLevel | undefined) ?? entryEffort
         let briefingArg = a.briefing as string
+        // CLI forçado pela tabela de harness (tela "Harness por tipo de task"). undefined =
+        // o pane roda no CLI do próprio profile, como sempre.
+        let forcedCli: CliId | undefined
 
         // F8 (Harness automático) §3.4 ponto 1 — só entra em jogo com o toggle ligado
         // (settings.autoHarness.enabled); ausente/false = comportamento idêntico ao de hoje.
@@ -485,8 +500,13 @@ export function registerQueenTools(mcp: McpServer, deps: QueenToolDeps, caller: 
           const table = effectiveHarness(auto.override)
           if (classification.type) {
             const harnessEntry = table[classification.type]
+            forcedCli = harnessEntry.cli
             if (model === undefined) {
-              model = tierModel(cliKind(profileEntry?.command ?? ''), harnessEntry.tier, auto.modelTiers)
+              // model explícito do tipo vence o tier; sem ele, o tier vira modelo concreto
+              // na coluna do CLI que vai de fato rodar (forçado > o do profile).
+              model =
+                harnessEntry.model ??
+                tierModel(forcedCli ?? cliKind(profileEntry?.command ?? ''), harnessEntry.tier, auto.modelTiers)
             }
             if (effort === undefined) {
               effort = effortFor(classification.complexity, classification.tags, harnessEntry.effortFloor, harnessEntry.effortCeil)
@@ -505,12 +525,14 @@ export function registerQueenTools(mcp: McpServer, deps: QueenToolDeps, caller: 
         }
         model = model ?? deps.defaultModel?.()
 
+        // Subagente: parentId = orquestrador (árvore pai→filho). Handoff e close usam isso.
         const res = await deps.bridge.request('terminals.spawn', {
           profileId: resolved.profileId,
           name: resolved.agentName,
           parentId: caller.terminalId,
           model,
           effort,
+          cli: forcedCli,
         })
         const workerId = (res as { id?: string })?.id
         if (!workerId) return err('spawn não retornou id do pane')
@@ -529,20 +551,31 @@ export function registerQueenTools(mcp: McpServer, deps: QueenToolDeps, caller: 
           const block = renderMemoryBlock(relevantFacts(deps.memory.list(root), briefingArg, 8))
           if (block) briefingArg = `${briefingArg}\n\n${block}`
         }
-        deps.briefing.inject(workerId, briefingArg)
+        // role worker: prompt curto + arquivo; quiet longo + nudge se preso no welcome/paste
+        deps.briefing.inject(workerId, briefingArg, { cwd: root, role: 'worker' })
         deps.history.logActivity({
           category: 'agent', level: 'info', missionId, paneId: workerId,
-          message: `agente "${resolved.agentName}" invocado (pane ${workerId})`,
+          message: `subagente "${resolved.agentName}" invocado (pane ${workerId}, parent ${caller.terminalId})`,
         })
-        return json({ terminalId: workerId })
+        // terminalId mantido p/ retrocompat; subagentId/parentId/relation explicitam o modelo.
+        // Orquestrador NÃO deve "brewing" esperando: o wake chega no handoff (ou stall).
+        return json({
+          terminalId: workerId,
+          subagentId: workerId,
+          parentId: caller.terminalId,
+          agent: resolved.agentName,
+          relation: 'subagent',
+          wait: 'handoff_or_stall_wake',
+          hint: 'Não fique em loop cogitando. Pare o turno; o Maestro acorda você no handoff (ou se o worker travar/sair sem entrega).',
+        })
       } catch (e) {
         return err(e instanceof Error ? e.message : String(e))
       }
     }
     handlers['agent_invoke'] = agentInvoke
     mcp.registerTool('agent_invoke', {
-      title: 'Invoke agent',
-      description: 'Spawn a roster/catalog agent in a new pane with a briefing (orchestrator only). The worker delivers back via handoff_submit; its pane auto-closes ~30s after an accepted handoff. Route by task complexity: pass a cheaper/faster model for simple work (model), reserve the strong default for hard tasks; effort dials reasoning depth. If the automatic harness is enabled (see the task-type table in your preamble) and you omit model/effort, pass taskType (fix/feature/refactor/investigate/review/test/docs/design/ops) and/or complexity (trivial/simples/media/complexa/fronteira) to route by the table instead of the default; a plain-text briefing with no ## headers also gets auto-structured into the standard template.',
+      title: 'Invoke subagent',
+      description: 'Spawn a roster/catalog agent as YOUR SUBAGENT (child pane: parentId = you). Orchestrator only. The subagent receives the briefing, works alone, and MUST return via handoff_submit — that wakes you and restores control. Pane auto-closes ~30s after an accepted handoff. Prefer this over spawn_sub_agent/spawn_terminal for mission work. Route by complexity: cheaper model for simple work; strong default for hard tasks; effort dials reasoning. With automatic harness enabled, omit model/effort and pass taskType (fix/feature/refactor/investigate/review/test/docs/design/ops) and/or complexity (trivial/simples/media/complexa/fronteira). Plain-text briefings without ## headers get auto-structured. Returns { subagentId, parentId, agent, relation:"subagent" }.',
       inputSchema: {
         agent: z.string(),
         briefing: z.string().min(1),
@@ -556,7 +589,7 @@ export function registerQueenTools(mcp: McpServer, deps: QueenToolDeps, caller: 
 
   reg('handoff_submit', {
     title: 'Submit handoff',
-    description: 'Deliver a structured result to your orchestrator. Invalid payloads are rejected with fix instructions. On acceptance your pane auto-closes ~30s later (pass keepPane:true to stay open).',
+    description: 'Subagent → parent: deliver a structured result to your orchestrator (parent in the agent tree). Invalid payloads are rejected with fix instructions. On acceptance control returns to the parent and your pane auto-closes ~30s later (pass keepPane:true to stay open).',
     inputSchema: {
       // frouxo de propósito — validação estrita roda no handler (F4 §4.5) para a recusa
       // sair como refação amigável em PT-BR em vez do erro de protocolo do SDK.
@@ -594,10 +627,25 @@ export function registerQueenTools(mcp: McpServer, deps: QueenToolDeps, caller: 
       details: payload.details,
       nextSteps: payload.nextSteps,
     })
+    // cancela watchdog idle/timeout — entrega válida
+    deps.squad.markHandoffDone(caller.terminalId)
     // fallback durável para read_inbox (await_agent/mailbox seguem funcionando)
     deps.mailbox.send({ from: caller.terminalId, to, text: `handoff ${handoff.id}: ${payload.summary}` })
-    const truncated = payload.summary.length > 200 ? `${payload.summary.slice(0, 200)}…` : payload.summary
-    deps.wake.wake(to, `[maestro] handoff recebido de "${agentName}" (${payload.status}): ${truncated} — use handoff_list para detalhes.`)
+    const truncated = payload.summary.length > 280 ? `${payload.summary.slice(0, 280)}…` : payload.summary
+    // Wake deferred (espera silêncio no PTY do orquestrador). Mensagem acionável: id do
+    // handoff + ordem explícita para NÃO só "anotar" — retomar o loop agora.
+    const woke = deps.wake.wake(
+      to,
+      `[maestro] HANDOFF ${handoff.id} de "${agentName}" (${payload.status}). ${truncated} ` +
+        `Aja AGORA: 1) handoff_list 2) task_update na task em doing 3) próximo agent_invoke OU mission_set_status gate/done. Não espere o humano.`,
+    )
+    if (!woke) {
+      // orquestrador sumiu do AgentTree — ainda persiste handoff/mailbox; log p/ debug
+      deps.history.logActivity({
+        category: 'handoff', level: 'warn', missionId, paneId: caller.terminalId,
+        message: `handoff ${handoff.id} aceito mas wake falhou (orquestrador ${to} não running)`,
+      })
+    }
     if (!payload.keepPane) deps.squad.scheduleClose(caller.terminalId)
     deps.onHandoffsChanged()
     deps.history.logActivity({

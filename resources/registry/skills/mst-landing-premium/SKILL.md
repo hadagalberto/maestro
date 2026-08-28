@@ -1,35 +1,58 @@
 ---
 name: mst-landing-premium
-description: Checklist de heurísticas para landing pages de alta conversão — hierarquia, prova social, CTA, performance — antes de considerar a página pronta.
-version: 1.0.0
+description: Checklist de landing/site premium com barra Awwwards (design, usabilidade, criatividade, conteúdo) + conversão e performance — antes de considerar a página pronta.
+version: 1.1.0
 ---
 
-# Landing premium
+# Landing premium (barra Awwwards + conversão)
 
-Use esta skill quando o usuário pedir para revisar, ajustar ou construir uma landing page /
-página de marketing focada em conversão.
+Use ao **construir ou revisar** landing/página de marketing. Combine conversão com o nível de
+acabamento esperado em Sites of the Day — sem virar carousel de efeitos.
 
-## Heurísticas
+Referência de latência visual e de craft: coleções em
+https://www.awwwards.com/websites/sites_of_the_day/ e single-page em
+https://www.awwwards.com/websites/single-page/ (princípios, não clones).
 
-1. **Hierarquia** — em até 3 segundos de leitura, o visitante entende o que é o produto e
-   para quem ele é? Se não, a seção de topo (hero) precisa de ajuste antes de qualquer outra.
-2. **Prova social** — depoimentos, logos de cliente ou números concretos aparecem perto da
-   decisão (não escondidos no fim da página)? Nunca invente prova social — sinalize a
-   ausência de conteúdo real em vez de preencher com dados fictícios.
-3. **CTA** — existe uma ação principal clara, repetida em pontos estratégicos da página
-   (não uma a cada seção sem hierarquia entre elas), com texto específico do que acontece ao
-   clicar?
-4. **Objeções** — a página responde às 2-3 dúvidas mais óbvias que impedem a conversão
-   (preço, tempo de setup, segurança) antes que o visitante precise ir procurar em outro lugar?
-5. **Performance** — a primeira renderização não depende de recursos pesados desnecessários
-   (imagem não otimizada, fonte bloqueante); teste em condição de rede comum, não só local.
-6. **Mobile** — a experiência em tela pequena é tratada como primeira classe, não como
-   versão reduzida da desktop.
+## Heurísticas de conversão
 
-## Checklist
+1. **Hierarquia (≤3s)** — produto + para quem + o que fazer a seguir no hero.
+2. **Prova social** — perto da decisão; **nunca invente** depoimento, logo ou métrica.
+3. **CTA** — uma ação principal, texto específico do que acontece ao clicar, repetida nos
+   pontos certos (não um botão genérico a cada seção sem hierarquia).
+4. **Objeções** — 2–3 dúvidas óbvias (preço, setup, risco) respondidas na própria página.
+5. **Performance** — LCP razoável; imagens otimizadas; fontes sem bloquear leitura; sem
+   WebGL/vídeo autoplay pesado sem necessidade.
+6. **Mobile-first** — primeira classe, não desktop encolhido.
 
-- [ ] O hero comunica produto + público em poucos segundos?
-- [ ] Toda prova social é real (nada inventado)?
-- [ ] O CTA principal é único, claro e repetido nos pontos certos?
-- [ ] As objeções mais óbvias são endereçadas no próprio conteúdo?
-- [ ] A página carrega rápido e funciona bem em mobile?
+## Heurísticas Awwwards (craft)
+
+7. **Tipografia** — escala intencional (display vs body); contraste de peso; ritmo de títulos;
+   evitar “Inter + card cinza” genérico sem identidade.
+8. **Espaço** — respiro e grid coerentes; assimetria **controlada** se couber no tom da marca.
+9. **Motion com propósito** — entrada/scroll/hover que reforçam narrativa; zero confete.
+10. **Direção de arte** — uma escolha ousada coerente (tipo **ou** layout **ou** motion), não
+    três ao mesmo tempo brigando.
+11. **Estados e detalhes** — hover, foco, erro, vazio; foco visível; contraste AA quando texto.
+12. **Originalidade honesta** — se usou refs Awwwards, o resultado não deve ser reconhecível
+    como clone de um SOTD específico.
+
+## Checklist final
+
+### Conversão
+- [ ] Hero: produto + público + CTA em poucos segundos?
+- [ ] Prova social real (ou lacuna explícita, sem fake)?
+- [ ] CTA principal único, claro, com destino real?
+- [ ] Objeções óbvias endereçadas no conteúdo?
+- [ ] Mobile e performance aceitáveis em rede comum?
+
+### Craft (Awwwards-minded)
+- [ ] Tipografia e hierarquia passam “site de estúdio”?
+- [ ] Layout/respiro intencionais (não template default)?
+- [ ] Motion só onde agrega?
+- [ ] Screenshots desktop **e** mobile anexados/descritos no handoff?
+- [ ] Lista “inspirado em X princípio / não copiado de Y site”?
+
+## Entrega
+
+No handoff, inclua: caminhos dos arquivos, o que foi placeholder, screenshots ou passos para
+abrir o preview, e pontuação honesta 1–5 nos eixos Design / Usabilidade / Criatividade / Conteúdo.

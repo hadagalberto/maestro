@@ -173,35 +173,50 @@ export function App() {
   }, [project.trusted, project.currentProject, project.profiles])
 
   return (
-    <div className="flex h-full w-full flex-col">
-      <ProjectBar />
+    <div className="m-shell flex h-full w-full flex-col">
+      {/* Barra única de cockpit: marca + projeto + ferramentas + agentes */}
+      <header className="m-topbar">
+        <div className="m-brand" title="Maestro">
+          <span className="m-brand-mark" aria-hidden />
+          <span className="m-brand-name">Mae<span>stro</span></span>
+        </div>
+        <span className="m-sep" aria-hidden />
+        <ProjectBar />
+        <span className="m-sep" aria-hidden />
+        <DiscussionsButton onClick={() => { setShowDiscussions((v) => !v); void refreshDiscussions() }} />
+        <button type="button" onClick={() => setShowModal(true)} className="m-btn m-btn-primary">+ discussão</button>
+        <button type="button" onClick={() => setShowGit(true)} className="m-btn">Git</button>
+        <button type="button" onClick={() => setShowFinder(true)} className="m-btn">Arquivos</button>
+        <button type="button" onClick={() => setShowOrchestration(true)} className="m-btn">Orquestração</button>
+        <button type="button" onClick={() => openCockpit()} className="m-btn" title="Configurações (Ctrl+,)">Config</button>
+        <div className="ml-auto flex items-center gap-1.5">
+          <Toolbar
+            onPickProfile={pickProfile}
+            pickerOpen={pickerOpen}
+            setPickerOpen={setPickerOpen}
+            onOpenRecipes={() => openCockpit('receitas')}
+            compact
+          />
+          <button
+            type="button"
+            onClick={() => { const v = !taskNotify; setTaskNotify(v); void window.term.invoke('config:set', { patch: { settings: { taskNotify: v } } }) }}
+            title="Notificar quando a IA concluir uma tarefa (só com a janela em background)"
+            className="m-btn m-btn-ghost"
+          >{taskNotify ? 'Notif on' : 'Notif off'}</button>
+        </div>
+      </header>
       <MaestroProblems />
       <RestrictedBanner />
-      <div className="flex items-center gap-2 border-b border-zinc-800 px-3 py-1">
-        <DiscussionsButton onClick={() => { setShowDiscussions((v) => !v); void refreshDiscussions() }} />
-        <button onClick={() => setShowModal(true)} className="rounded bg-amber-700/70 px-2 py-0.5 text-xs text-white">+ discussão</button>
-        <button onClick={() => setShowGit(true)} className="rounded bg-zinc-800 px-2 py-0.5 text-xs text-zinc-200">Git</button>
-        <button onClick={() => setShowFinder(true)} className="rounded bg-zinc-800 px-2 py-0.5 text-xs text-zinc-200">Arquivos</button>
-        <button onClick={() => setShowOrchestration(true)} className="rounded bg-zinc-800 px-2 py-0.5 text-xs text-zinc-200">Orquestração</button>
-        <button onClick={() => openCockpit()} className="rounded bg-zinc-800 px-2 py-0.5 text-xs text-zinc-200">⚙ Config</button>
-        <button
-          onClick={() => { const v = !taskNotify; setTaskNotify(v); void window.term.invoke('config:set', { patch: { settings: { taskNotify: v } } }) }}
-          title="Notificar quando a IA concluir uma tarefa (só com a janela em background)"
-          className="ml-auto rounded bg-zinc-800 px-2 py-0.5 text-xs text-zinc-200"
-        >{taskNotify ? '🔔' : '🔕'} Notif</button>
-      </div>
-      <Toolbar
-        onPickProfile={pickProfile}
-        pickerOpen={pickerOpen}
-        setPickerOpen={setPickerOpen}
-        onOpenRecipes={() => openCockpit('receitas')}
-      />
       <div className="flex min-h-0 flex-1">
         <Sidebar />
-        <main className="min-w-0 flex-1">{openId ? <DiscussionView id={openId} /> : <Grid />}</main>
+        <main className="min-w-0 flex-1 bg-[var(--m-bg)]">{openId ? <DiscussionView id={openId} /> : <Grid />}</main>
         {showDiscussions && <DiscussionList onOpen={(id) => setOpenId(id)} />}
       </div>
-      {openId && <button onClick={() => setOpenId(null)} className="absolute bottom-2 right-2 z-40 rounded bg-zinc-800 px-2 py-0.5 text-[10px] text-zinc-300">← terminais</button>}
+      {openId && (
+        <button type="button" onClick={() => setOpenId(null)} className="m-btn absolute bottom-3 right-3 z-40 shadow-lg">
+          ← terminais
+        </button>
+      )}
       {showModal && <NewDiscussionModal onClose={() => setShowModal(false)} onStarted={(id) => { setShowModal(false); setShowDiscussions(true); setOpenId(id); void refreshDiscussions() }} />}
       {showGit && <GitPanel onClose={() => setShowGit(false)} />}
       {showFinder && <FileFinder onClose={() => setShowFinder(false)} />}
@@ -219,15 +234,16 @@ export function App() {
         <MissionWizard initialRecipeId={wizardRecipeId} onClose={() => setWizardRecipeId(null)} />
       )}
       {switchPrompt && (
-        <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/50">
-          <div className="w-96 rounded border border-zinc-700 bg-zinc-900 p-4 text-sm">
-            <div className="mb-2 font-semibold">Projeto alterado</div>
-            <div className="mb-3 text-xs text-zinc-400">Fechar os {switchPrompt.oldIds.length} terminal(is) do projeto anterior? Eles continuam na pasta antiga.</div>
+        <div className="m-modal-backdrop">
+          <div className="m-modal w-96 p-4 text-sm">
+            <div className="mb-2 font-semibold text-[var(--m-text)]">Projeto alterado</div>
+            <div className="mb-3 text-xs text-[var(--m-text-dim)]">Fechar os {switchPrompt.oldIds.length} terminal(is) do projeto anterior? Eles continuam na pasta antiga.</div>
             <div className="flex justify-end gap-2">
-              <button onClick={() => setSwitchPrompt(null)} className="rounded bg-zinc-800 px-2 py-0.5 text-zinc-200">Manter</button>
+              <button type="button" onClick={() => setSwitchPrompt(null)} className="m-btn">Manter</button>
               <button
+                type="button"
                 onClick={() => { const g = useGrid.getState(); for (const id of switchPrompt.oldIds) { void window.term.invoke('pty:kill', { id }); g.removePane(id) } setSwitchPrompt(null) }}
-                className="rounded bg-red-700 px-2 py-0.5 text-white"
+                className="m-btn m-btn-danger"
               >Fechar</button>
             </div>
           </div>

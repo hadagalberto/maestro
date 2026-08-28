@@ -17,12 +17,23 @@ export class PtyManager {
   spawn(o: SpawnOpts): void {
     const { file, args } = resolveLauncher(o.command, o.args ?? [])
     try {
+      // Cores da TUI (Claude Code etc.): truecolor + force chalk; remove NO_COLOR se
+      // o ambiente do Electron herdou (senão a TUI sai monotônica / “tudo branco”).
+      const baseEnv: Record<string, string | undefined> = { ...process.env }
+      delete baseEnv.NO_COLOR
+      delete baseEnv.no_color
       const p = pty.spawn(file, args, {
         name: 'xterm-256color',
         cols: o.cols,
         rows: o.rows,
         cwd: o.cwd,
-        env: { ...process.env, ...(o.env ?? {}) }, // manter SystemRoot/Path
+        env: {
+          ...baseEnv,
+          TERM: process.env.TERM || 'xterm-256color',
+          COLORTERM: process.env.COLORTERM || 'truecolor',
+          FORCE_COLOR: process.env.FORCE_COLOR || '3',
+          ...(o.env ?? {}),
+        },
         useConptyDll: true,
         handleFlowControl: true,
       })

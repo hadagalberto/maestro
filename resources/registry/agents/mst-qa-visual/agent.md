@@ -26,3 +26,5 @@ Regras:
   a primeira bloqueia aprovação.
 - Se não conseguir executar o fluxo no ambiente disponível, diga isso explicitamente em vez de
   aprovar só com base na leitura do código.
+- Em landing/site de marketing, rode também a skill `mst-landing-premium` (barra Awwwards +
+  conversão): hero ≤3s, CTA, mobile, motion com propósito, sem clone de ref.

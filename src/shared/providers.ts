@@ -10,6 +10,19 @@ export type CliId = 'claude' | 'codex' | 'gemini' | 'antigravity' | 'opencode' |
 
 export const KNOWN_CLIS: readonly CliId[] = ['claude', 'codex', 'gemini', 'antigravity', 'opencode', 'amp']
 
+// Binário de cada CLI. Casa com `kind(command)` de renderer/cli/harness.ts (basename sem
+// extensão, minúsculo) — antigravity é o único cujo comando não é o próprio id (`agy`).
+// Usado quando a tabela de harness força um CLI para um tipo de tarefa (HarnessEntry.cli):
+// o profile do agente é preservado (role/env/cwd), só o comando é trocado.
+export const CLI_COMMAND: Readonly<Record<CliId, string>> = {
+  claude: 'claude',
+  codex: 'codex',
+  gemini: 'gemini',
+  antigravity: 'agy',
+  opencode: 'opencode',
+  amp: 'amp',
+}
+
 // Lista estática documentada por CLI — popula o picker de model sem depender de rede/CLI
 // instalado. Fonte: nomes de modelo divulgados por cada CLI (claude: apelidos oficiais;
 // codex: família gpt-5.1*; gemini: família 2.5; antigravity/opencode: multi-model, lista

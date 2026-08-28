@@ -77,7 +77,8 @@ export interface RouterDeps {
   }
   // profileId (F5 §4.2): resolve role/skills do agente no main para o enforcement mecânico;
   // paneId = a.id do pty:create (allowedSkills de missão, F2/F4).
-  skillsAugment: (command: string, profileId: string | undefined, paneId: string) => { args: string[]; env: Record<string, string> }
+  // role do pane (a.role) — pure-orch: orchestrator sempre leva hook even sem allowlist
+  skillsAugment: (command: string, profileId: string | undefined, paneId: string, role?: import('@shared/types').AgentRole) => { args: string[]; env: Record<string, string> }
   emitSkillsChanged: () => void
   // --- F7 (telemetria de custo/tokens) ---
   // paneClosed = processo saiu (onExit, pode reabrir via auto-restart); paneRemoved =
@@ -154,7 +155,7 @@ export function registerIpc(deps: RouterDeps): void {
       }
     }
     const aug = deps.mcpAugment(a.command, a.cwd, a.id)
-    const sk = deps.skillsAugment(a.command, a.profileId, a.id)
+    const sk = deps.skillsAugment(a.command, a.profileId, a.id, a.role)
     const spawn = aug.args.length || Object.keys(aug.env).length || sk.args.length || Object.keys(sk.env).length
       ? { ...a, args: [...(a.args ?? []), ...aug.args, ...sk.args], env: { ...a.env, ...aug.env, ...sk.env } }
       : a
@@ -369,7 +370,10 @@ export function registerIpc(deps: RouterDeps): void {
   })
 
   // F4 §4.12 — injeta preâmbulo/intake no PTY do maestro spawnado pelo wizard.
-  handle('mission:injectBriefing', (a) => { deps.briefing.inject(a.paneId, a.briefing) })
+  // cwd do projeto: briefings longos viram .maestro/briefings/*.md + prompt curto colorido.
+  handle('mission:injectBriefing', (a) => {
+    deps.briefing.inject(a.paneId, a.briefing, { cwd: root() })
+  })
 
   handle('tasks:list', (a) => {
     const r = root()

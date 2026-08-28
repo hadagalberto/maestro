@@ -134,7 +134,8 @@ export interface AppConfig {
 export const DEFAULT_CONFIG: AppConfig = {
   schemaVersion: 3,
   panes: [],
-  settings: { fontFamily: 'JetBrains Mono, monospace', fontSize: 13, scrollback: 5000, theme: 'system', taskNotify: true, queenPort: 4517, telemetry: true },
+  // theme dark: cockpit + terminal alinhados; Claude Code mantém TUI escura com cores ANSI.
+  settings: { fontFamily: 'JetBrains Mono, monospace', fontSize: 13, scrollback: 5000, theme: 'dark', taskNotify: true, queenPort: 4517, telemetry: true },
   globalProfiles: {},
   recentProjects: [],
   currentProject: null,

@@ -69,4 +69,45 @@ describe('skill-gate.cjs (executado de verdade)', () => {
     const body = JSON.parse(r.stdout)
     expect(body.hookSpecificOutput.permissionDecision).toBe('deny')
   })
+
+  it('orchestrator + Bash → deny (pure-orch)', () => {
+    const r = runHook({ tool_name: 'Bash', tool_input: { command: 'ls' } }, {
+      MAESTRO_ROLE: 'orchestrator',
+      MAESTRO_ALLOWED_SKILLS: '*',
+    })
+    expect(r.status).toBe(0)
+    const body = JSON.parse(r.stdout)
+    expect(body.hookSpecificOutput.permissionDecision).toBe('deny')
+    expect(body.hookSpecificOutput.permissionDecisionReason).toMatch(/só orquestra/i)
+  })
+
+  it('orchestrator + Edit/Write → deny', () => {
+    for (const tool of ['Edit', 'Write', 'MultiEdit', 'NotebookEdit']) {
+      const r = runHook({ tool_name: tool, tool_input: {} }, { MAESTRO_ROLE: 'orchestrator', MAESTRO_ALLOWED_SKILLS: '*' })
+      expect(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision, tool).toBe('deny')
+    }
+  })
+
+  it('orchestrator + Read → allow (leitura não é execução)', () => {
+    const r = runHook({ tool_name: 'Read', tool_input: { file_path: 'x' } }, {
+      MAESTRO_ROLE: 'orchestrator',
+      MAESTRO_ALLOWED_SKILLS: '*',
+    })
+    expect(r.status).toBe(0)
+    expect(r.stdout.trim()).toBe('')
+  })
+
+  it('executor + Bash → allow (workers executam)', () => {
+    const r = runHook({ tool_name: 'Bash', tool_input: { command: 'ls' } }, {
+      MAESTRO_ROLE: 'executor',
+      MAESTRO_ALLOWED_SKILLS: '*',
+    })
+    expect(r.status).toBe(0)
+    expect(r.stdout.trim()).toBe('')
+  })
+
+  it('sem role + Bash → allow (retrocompat)', () => {
+    const r = runHook({ tool_name: 'Bash' }, { MAESTRO_ALLOWED_SKILLS: '*' })
+    expect(r.stdout.trim()).toBe('')
+  })
 })

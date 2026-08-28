@@ -5,7 +5,9 @@
 import type { EffortLevel } from '@shared/types'
 import type { ResolvedHarness } from '@shared/agents'
 
-const kind = (cmd: string): string =>
+/** basename do comando, sem extensão, minúsculo — a identidade do CLI usada em todo o módulo
+ *  (e por paneFromProfile, para decidir se o CLI forçado difere do CLI do profile). */
+export const kind = (cmd: string): string =>
   (cmd.split(/[\\/]/).pop() ?? cmd).replace(/\.(exe|cmd|bat|ps1)$/i, '').toLowerCase()
 
 /** Roles que restringem o pane localmente (executor não — trabalha sem flags de role). */
@@ -45,10 +47,18 @@ export function harnessInject(command: string, h: ResolvedHarness): HarnessInjec
             : 'Bash,Edit,Write,NotebookEdit'
         args.push('--disallowedTools', tools)
       }
-      // Pane com role participa de squad: as tools da Queen precisam fluir sem prompt
-      // (agent_invoke/handoff_* a cada passo). Allowlist só do servidor MCP "maestro" —
-      // não é bypass: Bash/Edit continuam regidos pelo role/permissões normais.
-      if (h.role !== undefined) args.push('--allowedTools', 'mcp__maestro')
+      // Pane com role participa de squad: tools da Queen (MCP maestro) sem prompt por tool.
+      // Nome real no Claude: mcp__<server>__<tool> — o prefixo "mcp__maestro" NÃO casa;
+      // precisa de mcp__maestro__* (ex.: mcp__maestro__list_profiles). Sem isso o Claude
+      // pede "Do you want to proceed?" a cada agent_invoke/handoff/list_*.
+      // Também libera leitura local (Read/Grep/Glob/Skill) p/ orquestrar sem shell.
+      // Bash/Edit/Write continuam no disallowedTools do role restritivo (não é yolo global).
+      if (h.role !== undefined) {
+        args.push(
+          '--allowedTools',
+          'mcp__maestro__*,Read,Grep,Glob,Skill,TodoWrite,WebSearch,WebFetch',
+        )
+      }
       break
     }
     case 'codex': {

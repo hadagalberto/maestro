@@ -3,8 +3,22 @@ import { BUILTIN_RECIPES } from './builtinRecipes'
 import { recipeInputSchema } from './schemas'
 
 describe('BUILTIN_RECIPES', () => {
-  it('tem as 3 receitas de referência', () => {
-    expect(BUILTIN_RECIPES).toHaveLength(3)
+  const EXPECTED_IDS = [
+    'builtin-site-factory',
+    'builtin-auditoria-seguranca',
+    'builtin-autopilot',
+    'builtin-triagem-bug',
+    'builtin-feature-vertical',
+    'builtin-investigacao',
+    'builtin-review-pr',
+    'builtin-refactor-seguro',
+    'builtin-cobertura-testes',
+    'builtin-docs-release',
+    'builtin-ops-ci',
+  ] as const
+
+  it('tem as 11 receitas de referência (3 originais + 8 cobrindo tipos do harness)', () => {
+    expect(BUILTIN_RECIPES).toHaveLength(EXPECTED_IDS.length)
   })
 
   it('ids estáveis prefixados builtin-', () => {
@@ -37,5 +51,18 @@ describe('BUILTIN_RECIPES', () => {
   it('builtin-autopilot instrui o maestro a entregar um cron_create', () => {
     const autopilot = BUILTIN_RECIPES.find((r) => r.id === 'builtin-autopilot')!
     expect(autopilot.description ?? '').toMatch(/cron_create/)
+  })
+
+  it('cobre os ids canônicos esperados (originais + tipos do harness)', () => {
+    const ids = new Set(BUILTIN_RECIPES.map((r) => r.id))
+    for (const id of EXPECTED_IDS) expect(ids.has(id), id).toBe(true)
+  })
+
+  it('toda receita squad tem intake, gates e roster ≥2', () => {
+    for (const r of BUILTIN_RECIPES) {
+      expect(r.intake.length, r.id).toBeGreaterThan(0)
+      expect(r.gates.length, r.id).toBeGreaterThan(0)
+      expect(r.roster.length, r.id).toBeGreaterThanOrEqual(2)
+    }
   })
 })

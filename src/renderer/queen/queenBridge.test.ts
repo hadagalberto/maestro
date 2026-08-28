@@ -44,7 +44,7 @@ describe('queenBridge terminals.spawn (F3 §4.12)', () => {
     expect(pane!.args).toEqual([
       '--model', 'opus',
       '--disallowedTools', 'Bash,Edit,Write,NotebookEdit',
-      '--allowedTools', 'mcp__maestro',
+      '--allowedTools', 'mcp__maestro__*,Read,Grep,Glob,Skill,TodoWrite,WebSearch,WebFetch',
     ])
     expect(pane!.env?.MAX_THINKING_TOKENS).toBe('16384')
     expect(pane!.env?.MAESTRO_TERMINAL_ID).toBe(r.id)
@@ -62,7 +62,7 @@ describe('queenBridge terminals.spawn (F3 §4.12)', () => {
     expect(pane.args).toEqual([
       '--model', 'sonnet',
       '--disallowedTools', 'Edit,Write,NotebookEdit',
-      '--allowedTools', 'mcp__maestro',
+      '--allowedTools', 'mcp__maestro__*,Read,Grep,Glob,Skill,TodoWrite,WebSearch,WebFetch',
     ])
     expect(pane.env?.MAX_THINKING_TOKENS).toBe('4096')
   })

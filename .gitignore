@@ -8,3 +8,5 @@ playwright-report/
 .DS_Store
 .vitest-attachments/
 __screenshots__/
+# briefings injetados no terminal (missão/squad) — não versionar
+.maestro/

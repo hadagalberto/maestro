@@ -26,7 +26,7 @@ function PaneProgressBadge({ paneId }: { paneId: string }) {
     <span
       data-testid={`pane-progress-${paneId}`}
       title={title}
-      className="shrink-0 rounded-sm bg-zinc-800/70 px-1 text-[10px] tabular-nums text-zinc-400"
+      className="m-chip shrink-0"
     >
       {label}
     </span>
@@ -43,7 +43,7 @@ function PaneStepBar({ paneId }: { paneId: string }) {
     <div
       data-testid={`pane-step-${paneId}`}
       title={view.currentStep}
-      className="shrink-0 truncate border-t border-zinc-800 bg-zinc-950/80 px-2 py-0.5 text-[10px] text-zinc-500"
+      className="m-pane-step"
     >
       {view.currentStep}
     </div>
@@ -82,7 +82,7 @@ export function PaneFrame({ pane, hidden }: { pane: PaneConfig; hidden: boolean 
 
   return (
     <div
-      className={`flex min-h-0 min-w-0 flex-col border border-zinc-800 ${active ? 'border-zinc-600' : ''} ${dragOver ? 'ring-1 ring-sky-500' : ''} ${hidden ? 'hidden' : ''}`}
+      className={`m-pane ${active ? 'm-pane-active' : ''} ${dragOver ? 'ring-1 ring-[var(--m-accent-ring)]' : ''} ${hidden ? 'hidden' : ''}`}
       onClick={() => setActive(pane.id)}
     >
       <div
@@ -95,19 +95,19 @@ export function PaneFrame({ pane, hidden }: { pane: PaneConfig; hidden: boolean 
           const from = e.dataTransfer.getData(DND_TYPE)
           if (from && from !== pane.id) { e.preventDefault(); useGrid.getState().movePane(from, pane.id) }
         }}
-        className="flex h-6 shrink-0 cursor-move select-none items-center gap-1.5 bg-zinc-900 px-2 text-xs"
+        className="m-pane-titlebar"
       >
-        <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: statusColor(st) }} title={dotTitle} />
+        <span className="h-2 w-2 shrink-0 rounded-full shadow-[0_0_6px_currentColor]" style={{ background: statusColor(st), color: statusColor(st) }} title={dotTitle} />
         <RoleBadge role={pane.role} />
         <PaneProgressBadge paneId={pane.id} />
-        <span className="flex-1 truncate text-zinc-300">{pane.name}</span>
+        <span className="flex-1 truncate font-medium text-[var(--m-text)]">{pane.name}</span>
         {ordinal > 0 && (
           <span
-            className="shrink-0 rounded-sm bg-zinc-800/70 px-1 text-[10px] text-zinc-500"
+            className="m-chip shrink-0"
             title={`pane ${ordinal} · id ${pane.id}`}
             data-testid={`pane-ordinal-${pane.id}`}
           >
-            pane-{ordinal}
+            #{ordinal}
           </span>
         )}
         <span
@@ -119,19 +119,22 @@ export function PaneFrame({ pane, hidden }: { pane: PaneConfig; hidden: boolean 
           {showDetail && <TelemetryDetail pane={pane} panes={panes} snap={snap} />}
         </span>
         <button
+          type="button"
           onClick={(e) => { e.stopPropagation(); toggleMaximize(pane.id) }}
           title={maximized ? 'restaurar' : 'maximizar'}
-          className="px-1 text-zinc-500 hover:text-zinc-200"
+          className="px-1 text-[var(--m-text-faint)] hover:text-[var(--m-text)]"
         >▣</button>
         <button
+          type="button"
           onClick={(e) => { e.stopPropagation(); setHibernated(pane.id, !pane.hibernated) }}
           title={pane.hibernated ? 'acordar' : 'hibernar'}
-          className="px-1 text-zinc-500 hover:text-zinc-200"
-        >{pane.hibernated ? '▶' : '⏾'}</button>
+          className="px-1 text-[var(--m-text-faint)] hover:text-[var(--m-text)]"
+        >{pane.hibernated ? '▶' : '◷'}</button>
         <button
+          type="button"
           onClick={(e) => { e.stopPropagation(); closePaneTree(pane.id) }}
           title="fechar"
-          className="px-1 text-zinc-500 hover:text-red-400"
+          className="px-1 text-[var(--m-text-faint)] hover:text-[var(--m-err)]"
         >×</button>
       </div>
       <div className="min-h-0 min-w-0 flex-1">

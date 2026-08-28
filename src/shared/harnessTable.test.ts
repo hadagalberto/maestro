@@ -4,6 +4,12 @@ import { TASK_TYPES } from './taskTypes'
 import type { HarnessEntry } from './harnessTable'
 
 describe('DEFAULT_HARNESS_TABLE', () => {
+  it('design usa skill mst-awwwards-inspiration e tier forte', () => {
+    expect(DEFAULT_HARNESS_TABLE.design.tier).toBe('forte')
+    expect(DEFAULT_HARNESS_TABLE.design.skills).toContain('mst-awwwards-inspiration')
+    expect(DEFAULT_HARNESS_TABLE.design.briefingProfile.enfase).toMatch(/Awwwards|inspirar/i)
+  })
+
   it('tem exatamente as 9 entradas do design, uma por tipo', () => {
     expect(Object.keys(DEFAULT_HARNESS_TABLE).sort()).toEqual([...TASK_TYPES].sort())
     for (const type of TASK_TYPES) {
@@ -94,6 +100,30 @@ describe('effectiveHarness', () => {
   it('chave de tipo desconhecida no override é ignorada', () => {
     const eff = effectiveHarness({ ['nao-existe' as unknown as keyof typeof DEFAULT_HARNESS_TABLE]: { tier: 'forte' } })
     expect(eff).toEqual(DEFAULT_HARNESS_TABLE)
+  })
+
+  it('nenhum builtin fixa cli/model — sem override o CLI é o do agente', () => {
+    for (const t of TASK_TYPES) {
+      expect(DEFAULT_HARNESS_TABLE[t].cli).toBeUndefined()
+      expect(DEFAULT_HARNESS_TABLE[t].model).toBeUndefined()
+    }
+  })
+
+  it('override de cli/model é aplicado por tipo', () => {
+    const eff = effectiveHarness({ design: { cli: 'codex', model: 'gpt-5.1-codex' } })
+    expect(eff.design.cli).toBe('codex')
+    expect(eff.design.model).toBe('gpt-5.1-codex')
+    expect(eff.fix.cli).toBeUndefined()
+  })
+
+  it('cli fora de KNOWN_CLIS é ignorado (config podre não quebra o app)', () => {
+    const eff = effectiveHarness({ fix: { cli: 'meu-cli' as unknown as HarnessEntry['cli'] } })
+    expect(eff.fix.cli).toBeUndefined()
+  })
+
+  it('model vazio conta como "não fixado" (campo limpo na UI volta ao tier)', () => {
+    const eff = effectiveHarness({ fix: { model: '' } })
+    expect(eff.fix.model).toBeUndefined()
   })
 
   it('briefingProfile faz merge raso (campo a campo), não substitui o objeto inteiro', () => {

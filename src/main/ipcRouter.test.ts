@@ -216,11 +216,11 @@ describe('ipcRouter pty:create (F3 §4.10)', () => {
     }))
   })
 
-  it('skillsAugment recebe (command, profileId, paneId=a.id)', async () => {
+  it('skillsAugment recebe (command, profileId, paneId=a.id, role)', async () => {
     const { deps, skillsAugment } = makeDeps()
     registerIpc(deps)
-    await invoke('pty:create', { ...ptyCreateBase, profileId: 'executor-1' })
-    expect(skillsAugment).toHaveBeenCalledWith('claude', 'executor-1', 'pane-1')
+    await invoke('pty:create', { ...ptyCreateBase, profileId: 'executor-1', role: 'executor' })
+    expect(skillsAugment).toHaveBeenCalledWith('claude', 'executor-1', 'pane-1', 'executor')
   })
 
   it('skillsAugment com args/env mescla no spawn junto do mcpAugment', async () => {

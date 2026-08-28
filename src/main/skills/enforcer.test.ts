@@ -37,7 +37,7 @@ describe('resolveAllowedSkills', () => {
 describe('skillsAugment', () => {
   const paths = { settingsPath: '/fake/settings.json', hookPath: '/fake/hook.cjs' }
 
-  it('allowed==null → nada, independente do CLI', () => {
+  it('allowed==null sem role → nada, independente do CLI', () => {
     expect(skillsAugment('claude', null, paths)).toEqual({ args: [], env: {} })
     expect(skillsAugment('codex', null, paths)).toEqual({ args: [], env: {} })
   })
@@ -46,12 +46,27 @@ describe('skillsAugment', () => {
     expect(r.args).toEqual(['--settings', paths.settingsPath])
     expect(r.env).toEqual({ MAESTRO_ALLOWED_SKILLS: 'a,b' })
   })
+  it('claude + role orchestrator sem allowlist → hook + MAESTRO_ROLE (pure-orch)', () => {
+    const r = skillsAugment('claude', null, paths, 'orchestrator')
+    expect(r.args).toEqual(['--settings', paths.settingsPath])
+    expect(r.env).toEqual({ MAESTRO_ALLOWED_SKILLS: '*', MAESTRO_ROLE: 'orchestrator' })
+  })
+  it('claude + executor sem allowlist → nada (só orch força hook)', () => {
+    expect(skillsAugment('claude', null, paths, 'executor')).toEqual({ args: [], env: {} })
+  })
+  it('claude + allowed + role → CSV + MAESTRO_ROLE', () => {
+    const r = skillsAugment('claude', ['a'], paths, 'orchestrator')
+    expect(r.env).toEqual({ MAESTRO_ALLOWED_SKILLS: 'a', MAESTRO_ROLE: 'orchestrator' })
+  })
   it('claude.exe (windows) também reconhece via cliKind', () => {
     const r = skillsAugment('C:\\bin\\claude.exe', ['a'], paths)
     expect(r.args).toEqual(['--settings', paths.settingsPath])
   })
   it('codex + allowed → deploy-only, nada injetado', () => {
     expect(skillsAugment('codex', ['a', 'b'], paths)).toEqual({ args: [], env: {} })
+  })
+  it('codex + orchestrator → deploy-only (sem hook)', () => {
+    expect(skillsAugment('codex', null, paths, 'orchestrator')).toEqual({ args: [], env: {} })
   })
   it('gemini + allowed → deploy-only, nada injetado', () => {
     expect(skillsAugment('gemini', ['a'], paths)).toEqual({ args: [], env: {} })
@@ -71,7 +86,7 @@ describe('ensureEnforcerFiles', () => {
     expect(existsSync(paths.hookPath)).toBe(true)
     expect(existsSync(paths.settingsPath)).toBe(true)
     const settings = JSON.parse(readFileSync(paths.settingsPath, 'utf8'))
-    expect(settings.hooks.PreToolUse[0].matcher).toBe('Skill')
+    expect(settings.hooks.PreToolUse[0].matcher).toBe('.*')
     expect(settings.hooks.PreToolUse[0].hooks[0].command).toContain(paths.hookPath)
   })
 

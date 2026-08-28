@@ -1,21 +1,16 @@
-// F8 (Cockpit de Configurações) — consolida os 18 painéis/16 botões da fileira principal
-// num único full-screen com sidebar (molde do Overclock). Cada painel migrado ganhou uma
-// prop `embedded` (ver SettingsPanel/ProvidersPanel/etc.) que remove o próprio shell
-// (fixed/absolute inset-0 + backdrop + botão fechar) e passa a ocupar 100% do container —
-// aqui. Sem prop embedded, os painéis continuam idênticos a antes (usados só por Git/
-// Arquivos/Orquestração, que NÃO entram no cockpit — ver decisão do dono do produto).
+// F8 (Cockpit de Configurações) — consolida os painéis da fileira principal num único
+// full-screen com sidebar. Cada painel migrado ganhou prop `embedded` (SettingsPanel/
+// ProvidersPanel/etc.) que remove o próprio shell e ocupa 100% do container. Sem
+// embedded, os painéis ficam iguais (Git/Arquivos/Orquestração fora do cockpit).
 //
-// "Harness automático" (SETUP) é, hoje, um bloco dentro do próprio SettingsPanel (H6) — não
-// foi extraído para um componente próprio porque SettingsPanel.browser.test.tsx depende do
-// harness ser salvo junto com o resto das configs num único clique em "salvar" (um único
-// patch combinado). Extrair quebraria esse contrato de teste ou exigiria duplicar a lógica
-// de persistência. Por isso o item "Harness automático" da sidebar aponta pro mesmo
-// conteúdo de "Geral" (SettingsPanel embedded) — o usuário rola até a seção Harness lá
-// dentro. Ver retorno da tarefa F8/cockpit para o registro dessa limitação.
+// "Harness por tipo de task" (SETUP) é tela própria (TaskHarnessPanel) com salvar próprio —
+// escolhe CLI/modelo/effort de cada tipo de tarefa. Saiu do SettingsPanel para não existirem
+// dois editores da mesma chave de settings (harnessOverride/autoHarness/modelTiers).
 
 import { useState } from 'react'
 import type { Recipe } from '@shared/recipes'
 import { SettingsPanel } from './SettingsPanel'
+import { TaskHarnessPanel } from './TaskHarnessPanel'
 import { ProvidersPanel } from './ProvidersPanel'
 import { MediaPanel } from './MediaPanel'
 import { AgentCatalog } from './AgentCatalog'
@@ -46,7 +41,7 @@ const GROUPS: CockpitGroup[] = [
       { id: 'geral', label: 'Geral' },
       { id: 'providers', label: 'Providers' },
       { id: 'media', label: 'Mídia' },
-      { id: 'harness', label: 'Harness automático' },
+      { id: 'harness', label: 'Harness por task' },
     ],
   },
   {
@@ -93,24 +88,28 @@ export function SettingsCockpit({
   const [section, setSection] = useState<CockpitSection>(initialSection ?? 'geral')
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-zinc-950 text-sm" data-testid="settings-cockpit">
-      <div className="flex items-center gap-2 border-b border-zinc-800 px-4 py-2">
-        <span className="text-sm font-semibold text-zinc-100">Configurações</span>
+    <div className="fixed inset-0 z-50 flex flex-col bg-[var(--m-bg)] text-sm text-[var(--m-text)]" data-testid="settings-cockpit">
+      <div className="m-topbar px-4">
+        <div className="m-brand">
+          <span className="m-brand-mark" aria-hidden />
+          <span className="m-brand-name">Cock<span>pit</span></span>
+        </div>
+        <span className="text-sm font-semibold text-[var(--m-text)]">Configurações</span>
         <button
           type="button"
           onClick={onClose}
           data-testid="cockpit-close"
           aria-label="fechar configurações"
-          className="ml-auto rounded px-2 py-0.5 text-lg leading-none text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+          className="m-btn m-btn-ghost ml-auto text-lg leading-none"
         >
           ×
         </button>
       </div>
       <div className="flex min-h-0 flex-1">
-        <nav className="w-56 shrink-0 overflow-y-auto border-r border-zinc-800 py-2" data-testid="cockpit-sidebar">
+        <nav className="m-rail w-56 overflow-y-auto py-2" data-testid="cockpit-sidebar">
           {GROUPS.map((g) => (
             <div key={g.label} className="mb-3">
-              <div className="px-3 pb-1 text-[10px] font-medium uppercase tracking-wide text-zinc-600">
+              <div className="px-3 pb-1 text-[10px] font-medium uppercase tracking-wider text-[var(--m-text-faint)]">
                 {g.label}
               </div>
               {g.items.map((it) => (
@@ -119,10 +118,10 @@ export function SettingsCockpit({
                   type="button"
                   data-testid={`cockpit-nav-${it.id}`}
                   onClick={() => setSection(it.id)}
-                  className={`flex w-full items-center px-3 py-1.5 text-left text-xs ${
+                  className={`flex w-full items-center border-l-2 px-3 py-1.5 text-left text-xs transition-colors ${
                     section === it.id
-                      ? 'bg-sky-900/40 text-sky-300'
-                      : 'text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200'
+                      ? 'border-[var(--m-accent)] bg-[var(--m-accent-soft)] text-[#fcd34d]'
+                      : 'border-transparent text-[var(--m-text-dim)] hover:bg-[var(--m-bg-hover)] hover:text-[var(--m-text)]'
                   }`}
                 >
                   {it.label}
@@ -131,10 +130,9 @@ export function SettingsCockpit({
             </div>
           ))}
         </nav>
-        <div className="min-h-0 flex-1 overflow-y-auto" data-testid="cockpit-content">
-          {/* SettingsPanel monta 2x (geral/harness) — barato, mesmo padrão de re-montagem
-              usado ao trocar de seção nos demais itens (cada troca desmonta o anterior). */}
-          {(section === 'geral' || section === 'harness') && <SettingsPanel embedded onClose={noop} />}
+        <div className="min-h-0 flex-1 overflow-y-auto bg-[var(--m-bg)]" data-testid="cockpit-content">
+          {section === 'geral' && <SettingsPanel embedded onClose={noop} />}
+          {section === 'harness' && <TaskHarnessPanel embedded onClose={noop} />}
           {section === 'providers' && <ProvidersPanel embedded onClose={noop} />}
           {section === 'media' && <MediaPanel embedded onClose={noop} />}
           {section === 'agentes' && <AgentCatalog embedded onClose={noop} />}
