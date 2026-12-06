@@ -1,5 +1,6 @@
 import { test as base, _electron as electron, type ElectronApplication } from '@playwright/test'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, realpathSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 type LaunchApp = (userDataDir: string, env?: { MAESTRO_TELEMETRY_CLAUDE_ROOT: string }) => Promise<ElectronApplication>
@@ -21,6 +22,8 @@ export const test = base.extend<{ launchApp: LaunchApp }>({
           XDG_DATA_HOME: home,
           GIT_CONFIG_GLOBAL: join(home, 'gitconfig'),
           GIT_CONFIG_NOSYSTEM: '1',
+          // Fixture projects without their own .git must stay outside Git discovery.
+          GIT_CEILING_DIRECTORIES: realpathSync(tmpdir()),
           ...overrides,
         }
         for (const name of ['PATH', 'PATHEXT', 'SystemRoot', 'ComSpec', 'TEMP', 'TMP', 'TMPDIR', 'DISPLAY', 'XAUTHORITY', 'LANG']) {

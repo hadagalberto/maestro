@@ -96,6 +96,26 @@ Cada terminal recebe `MAESTRO_MCP_URL` / `MAESTRO_MCP_TOKEN` no ambiente. Um age
 
 **Stack:** Electron 42 · electron-vite · React 19 · TypeScript · Tailwind 4 · zustand · zod · node-pty · @xterm/xterm · @modelcontextprotocol/sdk.
 
+Consulte a [arquitetura do projeto](docs/ARCHITECTURE.md).
+
+### Testes
+
+Use Node.js 24 e Git no `PATH`. Em um checkout novo, instale as dependências e execute as verificações nesta ordem.
+
+```sh
+npm ci
+npm run typecheck
+npm run build
+npm run test:unit
+npx --no-install playwright install chromium
+npm run test:component
+npm run test:e2e
+```
+
+No Ubuntu, use `npx --no-install playwright install --with-deps chromium` para instalar também as bibliotecas do sistema. Em ambiente Linux sem sessão gráfica, execute os testes do Electron com `xvfb-run -a npm run test:e2e`.
+
+Os testes usam projetos temporários, CLIs simuladas e serviços locais ou em memória. Depois da instalação das dependências, a suíte roda offline e sem credenciais. O [workflow de testes](.github/workflows/test.yml) executa as verificações no Ubuntu e no Windows.
+
 ## 📥 Release / build de instaladores
 
 `npm run package` constrói para a plataforma atual. O workflow [`.github/workflows/release.yml`](.github/workflows/release.yml) gera instaladores Windows/macOS/Linux e anexa a um GitHub Release ao publicar uma tag `v*`.

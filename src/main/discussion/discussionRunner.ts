@@ -20,6 +20,7 @@ export class DiscussionRunner {
   private aborts = new Map<string, AbortController>()
   private done = new Map<string, Promise<void>>()
   private approvals = new Map<string, (v: { approve: boolean }) => void>()
+  private deleted = new Set<string>()
   constructor(private deps: RunnerDeps) {}
 
   async start(a: StartArgs): Promise<{ id: string }> {
@@ -49,7 +50,11 @@ export class DiscussionRunner {
 
   private async runLoop(id: string, disc: Discussion, input: DiscussionInput, ac: AbortController): Promise<void> {
     const gen = runDiscussion(input, { adapter: this.deps.makeAdapter(), now: this.deps.now, ids: this.deps.ids, signal: ac.signal })
-    const persist = () => { disc.updatedAt = this.deps.now(); this.deps.store.upsert(disc) }
+    const persist = () => {
+      if (this.deleted.has(id)) return
+      disc.updatedAt = this.deps.now()
+      this.deps.store.upsert(disc)
+    }
     try {
       let res = await gen.next()
       while (!res.done) {
@@ -70,7 +75,16 @@ export class DiscussionRunner {
       disc.status = 'error'; persist()
       this.deps.emit(id, { type: 'error', message: e instanceof Error ? e.message : String(e) })
       this.deps.emit(id, { type: 'status', status: 'error' })
-    } finally { this.aborts.delete(id) }
+    } finally {
+      this.aborts.delete(id)
+      this.deleted.delete(id)
+    }
+  }
+
+  delete(id: string): void {
+    this.deps.store.delete(id)
+    if (this.aborts.has(id)) this.deleted.add(id)
+    this.abort(id)
   }
 
   abort(id: string): void {

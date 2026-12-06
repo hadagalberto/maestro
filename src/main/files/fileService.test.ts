@@ -1,4 +1,7 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { FileService } from './fileService'
 
 const cap = (impl: (args: string[]) => { stdout?: string; code?: number; stderr?: string }) =>
@@ -30,5 +33,64 @@ describe('FileService', () => {
     const c = cap(() => ({}))
     const r = await svc(c).read('/proj', '../../etc/passwd')
     expect(r.content).toContain('fora do projeto')
+  })
+})
+
+describe('FileService sem Git', () => {
+  const files = new FileService(undefined, () => null)
+  let root: string
+
+  beforeEach(() => { root = mkdtempSync(join(tmpdir(), 'maestro-no-git-')) })
+  afterEach(() => { rmSync(root, { recursive: true, force: true }) })
+
+  it('resolve links internos e rejeita links que saem da raiz', async () => {
+    const workspace = join(root, 'workspace')
+    const outside = join(root, 'outside')
+    const inside = join(workspace, 'inside')
+    mkdirSync(inside, { recursive: true })
+    mkdirSync(outside)
+    writeFileSync(join(inside, 'synthetic.txt'), 'inside')
+    writeFileSync(join(outside, 'synthetic.txt'), 'outside')
+    symlinkSync(inside, join(workspace, 'internal'), 'junction')
+    symlinkSync(outside, join(workspace, 'external'), 'junction')
+
+    // Containment applies to the filesystem target, regardless of the link's location.
+    expect((await files.read(workspace, 'internal/synthetic.txt')).content).toBe('inside')
+    expect((await files.read(workspace, 'external/synthetic.txt')).content).toBe('caminho fora do projeto')
+  })
+
+  it('trunca o preview sem dividir um caractere UTF-8', async () => {
+    const prefix = 'a'.repeat(512 * 1024 - 1)
+    writeFileSync(join(root, 'large.txt'), `${prefix}é\n`)
+    const preview = await files.read(root, 'large.txt')
+    // U+00E9 uses two bytes, but only one byte fits the preview budget.
+    expect(preview.truncated).toBe(true)
+    expect(preview.content.length).toBe(prefix.length)
+    expect(preview.content.endsWith('a')).toBe(true)
+  })
+
+  it('busca o texto literal sem distinguir maiúsculas em linhas consecutivas', async () => {
+    writeFileSync(join(root, 'sample.txt'), 'A.B\na.b\naxb\n')
+
+    // O ponto literal exclui "axb" e cada linha é avaliada independentemente.
+    expect(await files.search(root, 'a.b', { regex: false, caseSensitive: false, wholeWord: false })).toEqual([
+      { path: 'sample.txt', matches: [{ line: 1, text: 'A.B' }, { line: 2, text: 'a.b' }] },
+    ])
+  })
+
+  it('aplica palavra inteira a todas as alternativas da expressão', async () => {
+    writeFileSync(join(root, 'sample.txt'), 'alphabet\nprebeta\nalpha\nbeta\nAlpha\n')
+
+    // A opção de palavra inteira exige os dois limites para cada alternativa.
+    expect(await files.search(root, 'alpha|beta', { regex: true, caseSensitive: true, wholeWord: true })).toEqual([
+      { path: 'sample.txt', matches: [{ line: 3, text: 'alpha' }, { line: 4, text: 'beta' }] },
+    ])
+  })
+
+  it('não encontra resultados para uma expressão inválida, mesmo em arquivo com linha vazia', async () => {
+    writeFileSync(join(root, 'sample.txt'), 'a\n\nb\n')
+
+    // Um grupo sem fechamento é inválido e não pode casar com qualquer linha.
+    expect(await files.search(root, '(', { regex: true, caseSensitive: true, wholeWord: false })).toEqual([])
   })
 })

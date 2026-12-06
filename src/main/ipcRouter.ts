@@ -228,7 +228,7 @@ export function registerIpc(deps: RouterDeps): void {
   handle('discussion:list', () => deps.discussionStore.list())
   handle('discussion:get', (a) => deps.discussionStore.get(a.id))
   handle('discussion:abort', (a) => { deps.discussion.abort(a.id) })
-  handle('discussion:delete', (a) => { deps.discussion.abort(a.id); deps.discussionStore.delete(a.id) })
+  handle('discussion:delete', (a) => { deps.discussion.delete(a.id) })
   handle('discussion:approve', (a) => { deps.discussion.approve(a.id, a.approve) })
 
   handle('queen:info', () => deps.queenInfo())

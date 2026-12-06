@@ -25,6 +25,9 @@ vi.mock('electron-store', () => ({
 
 import { registerIpc, type RouterDeps } from './ipcRouter'
 import { MissionStore } from './missions/missionStore'
+import { DiscussionRunner } from './discussion/discussionRunner'
+import { DiscussionStore } from './discussion/discussionStore'
+import { MockAdapter } from '@shared/discussion/mockAdapter'
 
 const ROOT = '/proj/a'
 
@@ -150,6 +153,43 @@ function makeDeps(opts?: {
 beforeEach(() => {
   handlers.clear()
   mem.clear()
+})
+
+describe('ipcRouter ciclo de vida da discussão', () => {
+  it.each(['abort', 'delete'] as const)('%s enquanto aguarda aprovação', async (action) => {
+    const { deps } = makeDeps()
+    const store = new DiscussionStore()
+    let signalApprovalGate!: () => void
+    const atApprovalGate = new Promise<void>((resolve) => { signalApprovalGate = resolve })
+    let nextId = 0
+    const discussion = new DiscussionRunner({
+      store,
+      makeAdapter: () => new MockAdapter((req) => req.role === 'orchestrator'
+        ? '{"kind":"decision","title":"Tab policy","body":"Use spaces"}'
+        : 'Use spaces for indentation'),
+      projectProfileIds: () => [],
+      projectRoot: () => null,
+      isTrusted: () => true,
+      emit: (_id, event) => {
+        if (event.type === 'status' && event.status === 'awaiting-approval') signalApprovalGate()
+      },
+      now: () => 1,
+      ids: () => `discussion-fixture-${nextId++}`,
+    })
+    registerIpc({ ...deps, discussion, discussionStore: store })
+    const { id } = await invoke<{ id: string }>('discussion:start', {
+      topic: 'Indentation', templateKind: 'decision', orchestratorProfileId: 'moderator',
+      participantProfileIds: ['pro', 'con'], autonomous: false,
+    })
+    await atApprovalGate
+
+    await invoke(`discussion:${action}`, { id })
+    await discussion.waitFor(id)
+
+    // Cancelar preserva o histórico. Excluir deve removê-lo mesmo depois de o runner terminar.
+    if (action === 'abort') expect(store.get(id)?.status).toBe('aborted')
+    else expect(store.get(id)).toBeNull()
+  })
 })
 
 const ptyCreateBase = {
