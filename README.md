@@ -111,6 +111,7 @@ npm run build
 npm run test:unit
 npx --no-install playwright install chromium
 npm run test:component
+npx --no-install install-electron
 npm run test:e2e
 ```
 
