@@ -2,19 +2,15 @@ import { describe, it, expect, beforeAll } from 'vitest'
 import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { execFileSync } from 'node:child_process'
-import which from 'which'
+import { runGit } from '../../../test-support/git'
 import { FileService } from './fileService'
 
-const git = which.sync('git', { nothrow: true })
-const run = (cwd: string, ...a: string[]) => execFileSync(git!, a, { cwd })
-
-describe.skipIf(!git)('FileService (real repo)', () => {
+describe('FileService (real repo)', () => {
   let root: string
   const svc = new FileService()
   beforeAll(() => {
     root = mkdtempSync(join(tmpdir(), 'maestro-files-'))
-    run(root, 'init', '-q'); run(root, 'config', 'user.email', 't@t'); run(root, 'config', 'user.name', 'T')
+    runGit(root, 'init', '-q')
     mkdirSync(join(root, 'src'))
     writeFileSync(join(root, 'src', 'app.ts'), 'const greet = "hello"\n')
     writeFileSync(join(root, 'keep.md'), '# hello world\n')

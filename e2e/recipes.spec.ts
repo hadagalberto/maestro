@@ -1,4 +1,5 @@
-import { test, expect, _electron as electron } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { test } from './app'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -7,10 +8,10 @@ import { join } from 'node:path'
  * F8 §7 — app sobe → botão "Receitas" → painel lista as 3 receitas da casa. Disparo real
  * por relógio fica fora do e2e (coberto pelo unit de cronService com driver fake).
  */
-test('painel Receitas mostra as 3 receitas da casa', async () => {
+test('painel Receitas mostra as 3 receitas da casa', async ({ launchApp }) => {
   const userDataDir = mkdtempSync(join(tmpdir(), 'maestro-e2e-'))
 
-  const app = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`] })
+  const app = await launchApp(userDataDir)
   const win = await app.firstWindow()
   await win.waitForSelector('text=Config', { timeout: 20_000 })
 
@@ -22,5 +23,4 @@ test('painel Receitas mostra as 3 receitas da casa', async () => {
     await expect(win.getByTestId(`badge-builtin-${id}`)).toContainText('da casa')
   }
 
-  await app.close()
 })

@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { StringDecoder } from 'node:string_decoder'
 import stripAnsi from 'strip-ansi'
 import which from 'which'
@@ -31,6 +31,7 @@ export class CaptureError extends Error {
 }
 
 export function captureOnce(o: CaptureOpts): Promise<CaptureResult> {
+  if (o.signal?.aborted) return Promise.reject(new CaptureError('aborted', 'capture aborted'))
   const t0 = Date.now()
   const timeoutMs = o.timeoutMs ?? 120_000
   const maxBytes = o.maxBytes ?? 25 * 1024 * 1024
@@ -45,14 +46,18 @@ export function captureOnce(o: CaptureOpts): Promise<CaptureResult> {
       cwd: o.cwd, env: { ...process.env, ...(o.env ?? {}) },
       windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], detached: !win, shell: false,
     })
-    let exited = false, settled = false, total = 0
+    let exited = false, settled = false
+    let stdoutBytes = 0, stderrBytes = 0
     const outDec = new StringDecoder('utf8'), errDec = new StringDecoder('utf8')
     const out: string[] = [], err: string[] = []
 
     const treeKill = () => {
       if (exited || child.pid == null) return
-      if (win) spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true })
-      else { try { process.kill(-child.pid, 'SIGTERM') } catch { /* ignore */ } setTimeout(() => { try { process.kill(-child.pid!, 'SIGKILL') } catch { /* ignore */ } }, 2000) }
+      if (win) {
+        execFile('taskkill', ['/PID', String(child.pid), '/T', '/F'], {
+          windowsHide: true, timeout: 5000, maxBuffer: 16 * 1024,
+        }, (error) => { if (error && !exited) child.kill() })
+      } else { try { process.kill(-child.pid, 'SIGTERM') } catch { /* ignore */ } setTimeout(() => { try { process.kill(-child.pid!, 'SIGKILL') } catch { /* ignore */ } }, 2000) }
     }
     const cleanup = () => combined.removeEventListener('abort', onAbort)
     const fail = (reason: CaptureError['reason'], msg: string) => { if (settled) return; settled = true; cleanup(); treeKill(); reject(new CaptureError(reason, msg)) }
@@ -60,8 +65,18 @@ export function captureOnce(o: CaptureOpts): Promise<CaptureResult> {
     combined.addEventListener('abort', onAbort, { once: true })
 
     child.on('error', (e) => fail('spawn', e.message))
-    child.stdout.on('data', (c: Buffer) => { total += c.length; if (total > maxBytes) return fail('overflow', `stdout > ${maxBytes} bytes`); out.push(outDec.write(c)) })
-    child.stderr.on('data', (c: Buffer) => { err.push(errDec.write(c)) })
+    child.stdout.on('data', (c: Buffer) => {
+      if (settled) return
+      stdoutBytes += c.length
+      if (stdoutBytes > maxBytes) return fail('overflow', `stdout > ${maxBytes} bytes`)
+      out.push(outDec.write(c))
+    })
+    child.stderr.on('data', (c: Buffer) => {
+      if (settled) return
+      stderrBytes += c.length
+      if (stderrBytes > maxBytes) return fail('overflow', `stderr > ${maxBytes} bytes`)
+      err.push(errDec.write(c))
+    })
     child.on('exit', () => { exited = true })
     child.on('close', (code, sig) => {
       if (settled) return; settled = true; cleanup()

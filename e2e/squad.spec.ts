@@ -1,4 +1,5 @@
-import { test, expect, _electron as electron } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { test } from './app'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -8,7 +9,7 @@ import { join } from 'node:path'
  * maestro (role orchestrator) no grid, com o dot da missão na sidebar. O handoff real de
  * uma CLL é manual (fora do e2e, como a conexão de CLI no spec da Queen).
  */
-test('wizard squad → 1 pane maestro no grid + dot da missão na sidebar', async () => {
+test('wizard squad → 1 pane maestro no grid + dot da missão na sidebar', async ({ launchApp }) => {
   const userDataDir = mkdtempSync(join(tmpdir(), 'maestro-e2e-'))
   const proj = mkdtempSync(join(tmpdir(), 'maestro-proj-'))
   // maestro.yml com um agente role orchestrator (o maestro) + um executor (o roster)
@@ -35,7 +36,7 @@ test('wizard squad → 1 pane maestro no grid + dot da missão na sidebar', asyn
     ].join('\n'),
   )
 
-  const app = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`] })
+  const app = await launchApp(userDataDir)
   await app.evaluate(async ({ dialog }, dir) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] })
   }, proj)
@@ -73,5 +74,4 @@ test('wizard squad → 1 pane maestro no grid + dot da missão na sidebar', asyn
   // attachPane promoveu draft→running
   await expect(win.locator('[data-status="running"]').first()).toBeVisible({ timeout: 10_000 })
 
-  await app.close()
 })

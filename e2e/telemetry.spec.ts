@@ -1,13 +1,14 @@
-import { test, expect, _electron as electron } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { test } from './app'
 import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, chmodSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 // F7 §7 — e2e da telemetria de custo/tokens.
 
-test('shell: badge de estimativa (~N out) aparece sem depender de CLI de IA', async () => {
+test('shell: badge de estimativa (~N out) aparece sem depender de CLI de IA', async ({ launchApp }) => {
   const userDataDir = mkdtempSync(join(tmpdir(), 'maestro-e2e-telemetry-'))
-  const app = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`] })
+  const app = await launchApp(userDataDir)
   await app.evaluate(async ({ dialog }) => {
     dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] })
   })
@@ -28,13 +29,12 @@ test('shell: badge de estimativa (~N out) aparece sem depender de CLI de IA', as
   // não por texto corrido. Dual-mount (PaneFrame + AgentTreeView) → .first().
   await expect(win.locator('[data-testid="tele-estimate"]').first()).toBeVisible({ timeout: 10_000 })
 
-  await app.close()
 })
 
 // Marcado slow (Playwright triplica o timeout) — correlação depende de 2 hits em polls de
 // 2s + escrita real em disco pela fixture; instável em CI sob carga (§7, "opcional se
 // instável no CI").
-test('fixture "fake claude": badge com $ aparece após bind + parse do session file', async () => {
+test('fixture "fake claude": badge com $ aparece após bind + parse do session file', async ({ launchApp }) => {
   test.slow()
   const userDataDir = mkdtempSync(join(tmpdir(), 'maestro-e2e-telemetry-'))
   const proj = mkdtempSync(join(tmpdir(), 'maestro-proj-telemetry-'))
@@ -53,10 +53,7 @@ test('fixture "fake claude": badge com $ aparece após bind + parse do session f
   )
   mkdirSync(claudeRoot, { recursive: true })
 
-  const app = await electron.launch({
-    args: ['.', `--user-data-dir=${userDataDir}`],
-    env: { ...process.env, MAESTRO_TELEMETRY_CLAUDE_ROOT: claudeRoot },
-  })
+  const app = await launchApp(userDataDir, { MAESTRO_TELEMETRY_CLAUDE_ROOT: claudeRoot })
   await app.evaluate(async ({ dialog }, dir) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] })
   }, proj)
@@ -80,5 +77,4 @@ test('fixture "fake claude": badge com $ aparece após bind + parse do session f
     win.locator('[data-testid="tele-cost"]').first(),
   ).toBeVisible({ timeout: 30_000 })
 
-  await app.close()
 })

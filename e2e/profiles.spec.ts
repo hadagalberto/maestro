@@ -1,15 +1,16 @@
-import { test, expect, _electron as electron } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { test } from './app'
 import { mkdtempSync, mkdirSync, copyFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-test('abre projeto, modo restrito, confia, perfil shell roda', async () => {
+test('abre projeto, modo restrito, confia, perfil shell roda', async ({ launchApp }) => {
   const userDataDir = mkdtempSync(join(tmpdir(), 'maestro-e2e-'))
   // monta um projeto temporário com maestro.yml
   const proj = mkdtempSync(join(tmpdir(), 'maestro-proj-'))
   copyFileSync(join(process.cwd(), 'e2e/fixtures/sample/maestro.yml'), join(proj, 'maestro.yml'))
 
-  const app = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`] })
+  const app = await launchApp(userDataDir)
   // stub do diálogo de pasta para retornar o projeto temporário
   await app.evaluate(async ({ dialog }, dir) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] })
@@ -37,13 +38,12 @@ test('abre projeto, modo restrito, confia, perfil shell roda', async () => {
   await expect(win.locator('.xterm-rows')).toContainText(/\$|>|PS /, { timeout: 20000 })
   await win.keyboard.type('echo MAESTROOK\r')
   await expect(win.locator('.xterm-rows')).toContainText('MAESTROOK', { timeout: 20000 })
-  await app.close()
 })
 
 // F3 §7 — catálogo via Toolbar "Agentes" (substitui o botão flutuante "perfis globais")
-test('catálogo Agentes: presets com badge, cria global com role e aparece no picker', async () => {
+test('catálogo Agentes: presets com badge, cria global com role e aparece no picker', async ({ launchApp }) => {
   const userDataDir = mkdtempSync(join(tmpdir(), 'maestro-e2e-agents-'))
-  const app = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`] })
+  const app = await launchApp(userDataDir)
   const errors: string[] = []
   const win = await app.firstWindow()
   win.on('pageerror', (e) => errors.push(e.message))
@@ -75,5 +75,4 @@ test('catálogo Agentes: presets com badge, cria global com role e aparece no pi
   await expect(win.getByRole('button', { name: /scout-node/ })).toBeVisible()
 
   expect(errors.join('\n')).not.toMatch(/Minified React error|Maximum update depth/)
-  await app.close()
 })

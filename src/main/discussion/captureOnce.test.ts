@@ -16,6 +16,27 @@ describe('captureOnce', () => {
     const r = await captureOnce({ command: node, args: ['-e', "process.stdout.write('OUT');process.stderr.write('ERR')"], cwd: process.cwd() })
     expect(r.stdout).toBe('OUT'); expect(r.stderr).toBe('ERR')
   })
+  it.each(['stdout', 'stderr'])('limita bytes capturados de %s', async (stream) => {
+    // The ASCII fixture writes 65 bytes to one stream against a 64-byte limit.
+    await expect(captureOnce({
+      command: node,
+      args: ['-e', `process.${stream}.write('x'.repeat(65))`],
+      cwd: process.cwd(),
+      timeoutMs: 3000,
+      maxBytes: 64,
+    })).rejects.toMatchObject({ reason: 'overflow' })
+  })
+
+  it('rejeita uma captura cujo sinal já foi abortado', async () => {
+    // An already canceled request must reject even when the command would succeed.
+    await expect(captureOnce({
+      command: node,
+      args: ['-e', "process.stdout.write('ready')"],
+      cwd: process.cwd(),
+      timeoutMs: 3000,
+      signal: AbortSignal.abort(),
+    })).rejects.toMatchObject({ reason: 'aborted' })
+  })
   it('timeout mata o processo e rejeita', async () => {
     await expect(captureOnce({ command: node, args: ['-e', 'setTimeout(()=>{}, 60000)'], cwd: process.cwd(), timeoutMs: 300 }))
       .rejects.toMatchObject({ reason: 'timeout' })

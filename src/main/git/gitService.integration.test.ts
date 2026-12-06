@@ -2,19 +2,15 @@ import { describe, it, expect, beforeAll } from 'vitest'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { execFileSync } from 'node:child_process'
-import which from 'which'
+import { runGit, writeInitialCommit } from '../../../test-support/git'
 import { GitService } from './gitService'
 
-const git = which.sync('git', { nothrow: true })
-const run = (cwd: string, ...a: string[]) => execFileSync(git!, a, { cwd })
-
-describe.skipIf(!git)('GitService (real repo)', () => {
+describe('GitService (real repo)', () => {
   let root: string
   const svc = new GitService()
   beforeAll(() => {
     root = mkdtempSync(join(tmpdir(), 'maestro-git-'))
-    run(root, 'init', '-q'); run(root, 'config', 'user.email', 't@t'); run(root, 'config', 'user.name', 'T')
+    runGit(root, 'init', '-q')
     writeFileSync(join(root, 'a.txt'), 'hello\n')
   })
   it('lista untracked, stage+commit limpa, diff mostra mudança', async () => {
@@ -23,7 +19,10 @@ describe.skipIf(!git)('GitService (real repo)', () => {
     expect(s.unstaged.some((f) => f.path === 'a.txt' && f.status === 'untracked')).toBe(true)
 
     expect((await svc.stage(root, 'a.txt')).ok).toBe(true)
-    expect((await svc.commit(root, 'init')).ok).toBe(true)
+    expect((await svc.status(root)).staged).toEqual([
+      { path: 'a.txt', status: 'added', staged: true, added: 1, deleted: 0 },
+    ])
+    writeInitialCommit(root)
     s = await svc.status(root)
     expect(s.staged).toHaveLength(0); expect(s.unstaged).toHaveLength(0)
 

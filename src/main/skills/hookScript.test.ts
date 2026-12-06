@@ -26,6 +26,8 @@ function runHook(input: unknown, env: Record<string, string | undefined>): { std
       input: JSON.stringify(input),
       env: merged,
       encoding: 'utf8',
+      timeout: 3000,
+      maxBuffer: 16 * 1024,
     })
     return { stdout, status: 0 }
   } catch (e) {
