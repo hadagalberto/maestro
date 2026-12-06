@@ -15,6 +15,15 @@ describe('parseClaudeLine', () => {
   it('ignora isApiErrorMessage', () => { expect(parseClaudeLine(fixture[4])).toBeNull() })
   it('ignora JSON quebrado', () => { expect(parseClaudeLine(fixture[5])).toBeNull() })
   it('ignora JSON válido mas shape inesperado', () => { expect(parseClaudeLine('{"type":"assistant","message":{}}')).toBeNull() })
+  it('rejects invalid counters so they cannot corrupt sums or prices', () => {
+    const entry = (usage: string) => '{"type":"assistant","message":{"id":"fixture","model":"fixture","usage":' + usage + '}}'
+    for (const usage of [
+      '{"input_tokens":1e309,"output_tokens":1}',
+      '{"input_tokens":-1,"output_tokens":1}',
+      '{"input_tokens":1,"output_tokens":1,"cache_read_input_tokens":"4"}',
+    ]) expect(parseClaudeLine(entry(usage))).toBeNull()
+    expect(parseClaudeLine(entry('{"input_tokens":0,"output_tokens":1}'))).toMatchObject({ usage: { input_tokens: 0, output_tokens: 1 } })
+  })
   it('nunca lança em entrada arbitrária', () => {
     expect(() => parseClaudeLine('')).not.toThrow()
     expect(() => parseClaudeLine('{}')).not.toThrow()
@@ -58,5 +67,8 @@ describe('ClaudeAccumulator', () => {
     const t = acc.totals()
     expect(t.tokensIn).toBe(N)
     expect(t.tokensOut).toBe(N)
+    // Each of the N independent records contributes one token to this model on every read.
+    expect(t.perModel.get('claude-sonnet-5')?.tokensIn).toBe(N)
+    expect(acc.totals().perModel.get('claude-sonnet-5')?.tokensIn).toBe(N)
   })
 })

@@ -75,6 +75,15 @@ function makeDeps(over: Partial<CronServiceDeps> = {}) {
 }
 
 describe('CronService', () => {
+  it('ignores a queued callback for a job that has just been deleted', () => {
+    const { deps, store, calls, startMission } = makeDeps()
+    const job = store.create({ name: 'x', schedule: '0 7 * * *', action: { kind: 'recipe', recipeId: 'r1' }, projectRoot: '/proj', enabled: true })
+    const service = new CronService(deps)
+    service.start()
+    service.delete(job.id)
+    calls[0].fn()
+    expect(startMission).not.toHaveBeenCalled()
+  })
   it('start() agenda só os jobs enabled', () => {
     const { deps, store, calls } = makeDeps()
     store.create({ name: 'on', schedule: '0 7 * * *', action: { kind: 'recipe', recipeId: 'r1' }, projectRoot: '/proj', enabled: true })
@@ -156,7 +165,23 @@ describe('CronService', () => {
     const service = new CronService(deps)
     const run = await service.fire(job.id)
     expect(run).toMatchObject({ ok: false, skipped: 'overlap' })
+    expect(await service.fire(job.id)).toMatchObject({ ok: false, skipped: 'overlap', missionId: 'm-old' })
     expect(notifyFailure).not.toHaveBeenCalled()
+  })
+
+  it('allows only one in-flight start for a job before the first result persists', async () => {
+    let release!: (mission: { id: string }) => void
+    const startMission = vi.fn(() => new Promise<{ id: string }>((resolve) => { release = resolve }))
+    const { deps, store } = makeDeps({ startMission })
+    const job = store.create({ name: 'x', schedule: '0 7 * * *', action: { kind: 'recipe', recipeId: 'r1' }, projectRoot: '/proj', enabled: true })
+    const service = new CronService(deps)
+    const first = service.fire(job.id)
+    const second = service.fire(job.id)
+    release({ id: 'only-mission' })
+    expect(await first).toMatchObject({ ok: true, missionId: 'only-mission' })
+    expect(startMission).toHaveBeenCalledOnce()
+    expect(await second).toMatchObject({ ok: false, skipped: 'overlap' })
+    expect(store.get(job.id)?.lastRun?.missionId).toBe('only-mission')
   })
 
   it('fire com receita apagada → lastRun.error + notifyFailure', async () => {

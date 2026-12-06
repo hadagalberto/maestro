@@ -63,6 +63,19 @@ describe('KeyStore', () => {
     expect(ks.has('p1')).toBe(false)
   })
 
+  it('rejects Linux basic_text while preserving an existing stored key', () => {
+    // Electron documents basic_text as encryption with a hard-coded password.
+    // https://www.electronjs.org/docs/latest/api/safe-storage
+    const safe = fakeSafe()
+    const realVault = new KeyStore({ ...safe, getSelectedStorageBackend: () => 'gnome_libsecret' }, 'linux')
+    realVault.set('provider', 'original-fixture')
+    const encrypted = data.keys
+    const unsafeVault = new KeyStore({ ...safe, getSelectedStorageBackend: () => 'basic_text' }, 'linux')
+    expect(() => unsafeVault.set('provider', 'new-fixture')).toThrow(/cofre/i)
+    expect(data.keys).toBe(encrypted)
+    expect(realVault.reveal('provider')).toBe('original-fixture')
+  })
+
   it('múltiplos providers não colidem', () => {
     const ks = new KeyStore(fakeSafe())
     ks.set('p1', 'sk-1')

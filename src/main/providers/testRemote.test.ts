@@ -85,4 +85,21 @@ describe('testConnectivity', () => {
     await testConnectivity(provider('https://api.example.com/v1///'), 'sk-1', fetchImpl)
     expect(seenUrls[0]).toBe('https://api.example.com/v1/models')
   })
+
+  it('never follows a provider redirect carrying a credential', async () => {
+    const fetchImpl = vi.fn(async (_url: string, init: RequestInit) => init.redirect === 'manual'
+      ? new Response(null, { status: 302, headers: { Location: 'http://api.example.invalid/models' } })
+      : new Response(null, { status: 200 }))
+    expect(await testConnectivity(provider('https://api.example.invalid/v1'), 'fixture-key', fetchImpl as FetchImpl))
+      .toEqual({ ok: false, message: 'HTTP 302' })
+  })
+
+  it('rejects non-HTTP protocols and keeps credentials from exception messages', async () => {
+    const key = 'fixture-api-key'
+    const fetchImpl = vi.fn(async () => { throw new Error(`unexpected header value ${key}`) })
+    expect(await testConnectivity(provider('file:///fixture'), key, fetchImpl)).toMatchObject({ ok: false })
+    expect(fetchImpl).not.toHaveBeenCalled()
+    const result = await testConnectivity(provider('https://api.example.invalid'), key, fetchImpl)
+    expect(result.message).not.toContain(key)
+  })
 })

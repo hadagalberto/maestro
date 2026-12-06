@@ -28,19 +28,24 @@ const COMPACT_FACTOR = 1.5
 export class JsonlStore<T> {
   private rows: T[]
   private appendedSinceCompact = 0
+  private needsSeparator = false
 
-  constructor(private file: string, private cap: number) {
+  constructor(private file: string, private cap: number, private accepts: (row: unknown) => boolean = (row) => row != null) {
     this.rows = this.readAll()
   }
 
   private readAll(): T[] {
     let raw: string
     try { raw = readFileSync(this.file, 'utf8') } catch { return [] }
+    this.needsSeparator = raw.length > 0 && !raw.endsWith('\n')
     const out: T[] = []
     for (const line of raw.split('\n')) {
       const trimmed = line.trim()
       if (!trimmed) continue
-      try { out.push(JSON.parse(trimmed) as T) } catch { /* linha corrompida — tolerante, pula */ }
+      try {
+        const row: unknown = JSON.parse(trimmed)
+        if (this.accepts(row)) out.push(row as T)
+      } catch { /* linha corrompida — tolerante, pula */ }
     }
     return out.slice(-this.cap)
   }
@@ -50,10 +55,15 @@ export class JsonlStore<T> {
     if (this.rows.length > this.cap) this.rows = this.rows.slice(-this.cap)
     try {
       mkdirSync(dirname(this.file), { recursive: true })
-      appendFileSync(this.file, `${JSON.stringify(row)}\n`, 'utf8')
+      appendFileSync(this.file, `${this.needsSeparator ? '\n' : ''}${JSON.stringify(row)}\n`, 'utf8')
+      this.needsSeparator = false
       this.appendedSinceCompact += 1
       if (this.appendedSinceCompact > this.cap * COMPACT_FACTOR) this.compact()
-    } catch (e) { console.error('[history] append', e) }
+    } catch (e) {
+      // An interrupted write may have left a partial line.
+      this.needsSeparator = true
+      console.error('[history] append', e)
+    }
   }
 
   private compact(): void {

@@ -1,4 +1,5 @@
-import { readFile, writeFile } from 'node:fs/promises'
+import { writeFile } from 'node:fs/promises'
+import { readBoundedFile } from './files/readBoundedFile'
 import { parseDocument, stringify, type YAMLParseError } from 'yaml'
 import { maestroConfigSchema } from '@shared/schemas'
 import type { ConfigProblem, ProfileEntry } from '@shared/types'
@@ -10,8 +11,11 @@ export type LoadResult =
 
 export async function loadMaestroConfig(file: string): Promise<LoadResult> {
   let text: string
-  try { text = await readFile(file, 'utf8') }
-  catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return { ok: 'absent' }; throw e }
+  try { text = (await readBoundedFile(file, 1024 * 1024)).toString('utf8') }
+  catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return { ok: 'absent' }
+    return { ok: false, problems: [{ kind: 'syntax', line: 1, col: 1, message: (e as Error).message }] }
+  }
 
   const doc = parseDocument(text, { prettyErrors: true, uniqueKeys: true, strict: true })
   if (doc.errors.length) {
@@ -19,7 +23,9 @@ export async function loadMaestroConfig(file: string): Promise<LoadResult> {
       kind: 'syntax', line: e.linePos?.[0]?.line ?? 0, col: e.linePos?.[0]?.col ?? 0, message: e.message,
     })) }
   }
-  const data = doc.toJS()
+  let data: unknown
+  try { data = doc.toJS() }
+  catch (e) { return { ok: false, problems: [{ kind: 'syntax', line: 1, col: 1, message: (e as Error).message }] } }
   if (data == null) return { ok: false, problems: [{ kind: 'syntax', line: 1, col: 1, message: 'maestro.yml está vazio' }] }
 
   const parsed = maestroConfigSchema.safeParse(data)

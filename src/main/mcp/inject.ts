@@ -1,6 +1,6 @@
-import { writeFileSync, readFileSync, existsSync, mkdirSync, statSync } from 'node:fs'
+import { chmodSync, writeFileSync, readFileSync, mkdirSync, statSync, lstatSync } from 'node:fs'
 import { join, dirname } from 'node:path'
-import { paneToken } from '@shared/queen'
+import type { QueenAuth } from '../queen/auth'
 
 // Auto-conecta cada CLI aberto ao servidor MCP da Queen, com a estratégia que cada um
 // suporta de forma não-interativa (verificado nas docs oficiais):
@@ -20,12 +20,19 @@ const NAME = 'maestro'
 const URL_ENV = 'MAESTRO_MCP_URL'
 const TOKEN_ENV = 'MAESTRO_MCP_TOKEN'
 
+export function augmentPaneMcp(command: string, cwd: string, url: string | undefined, auth: QueenAuth, configPath: string | null, id: string): SpawnAug {
+  if (!url) return { args: [], env: {} }
+  const token = auth.issuePaneToken(id)
+  const aug = applyMcp(command, cwd, { url, token }, configPath)
+  return { args: aug.args, env: { ...aug.env, [URL_ENV]: url, [TOKEN_ENV]: token } }
+}
+
 export function cliKind(command: string): string {
   return (command.split(/[\\/]/).pop() ?? command).replace(/\.(exe|cmd|bat|ps1)$/i, '').toLowerCase()
 }
 
 // --- flag/env (puro) ---
-// F4: a identidade do pane vem do token por-pane no env (MAESTRO_MCP_TOKEN = <base>.<tid>),
+// A identidade vem da credencial individual do pane no env (MAESTRO_MCP_TOKEN),
 // não mais de `?tid=` na URL. codex/opencode usam a URL crua; o bearer via env herda o token
 // por-pane. terminalId é mantido na assinatura só por compat de call site (não afeta a URL).
 export function flagEnvFor(command: string, queen: QueenLive, claudeConfigPath: string | null, _terminalId?: string): SpawnAug {
@@ -60,54 +67,66 @@ export function mergeAmp(existing: string | null): string | null {
   cfg['amp.mcpServers'] = { ...obj(cfg['amp.mcpServers']), [NAME]: { url: `\${${URL_ENV}}`, headers: { Authorization: `Bearer \${${TOKEN_ENV}}` } } }
   return JSON.stringify(cfg, null, 2)
 }
-// F4: antigravity é o único que grava o token LITERAL (não expande env). Passa a receber o
-// token por-pane <base>.<tid> quando há terminalId — sem F3 ele não tinha identidade nenhuma.
+// Antigravity grava a credencial do pane porque o CLI não expande env aqui.
 // Limitação (apêndice): o arquivo é por-cwd; dois panes antigravity no mesmo cwd sobrescrevem-se.
-export function mergeAntigravity(existing: string | null, queen: QueenLive, terminalId?: string): string | null {
+export function mergeAntigravity(existing: string | null, queen: QueenLive): string | null {
   const cfg = parseObj(existing); if (!cfg) return null
-  const token = terminalId ? paneToken(queen.token, terminalId) : queen.token
-  cfg.mcpServers = { ...obj(cfg.mcpServers), [NAME]: { serverUrl: queen.url, headers: { Authorization: `Bearer ${token}` } } }
+  cfg.mcpServers = { ...obj(cfg.mcpServers), [NAME]: { serverUrl: queen.url, headers: { Authorization: `Bearer ${queen.token}` } } }
   return JSON.stringify(cfg, null, 2)
 }
 
 interface FileTarget { rel: string; ignore: string; merge: (existing: string | null) => string | null }
-export function fileTargetsFor(command: string, queen: QueenLive, terminalId?: string): FileTarget[] {
+export function fileTargetsFor(command: string, queen: QueenLive): FileTarget[] {
   switch (cliKind(command)) {
     case 'gemini': return [{ rel: '.gemini/settings.json', ignore: '.gemini/', merge: mergeGemini }]
     case 'amp': return [{ rel: '.amp/settings.json', ignore: '.amp/', merge: mergeAmp }]
-    case 'antigravity': case 'agy': return [{ rel: '.agents/mcp_config.json', ignore: '.agents/', merge: (e) => mergeAntigravity(e, queen, terminalId) }]
+    case 'antigravity': case 'agy': return [{ rel: '.agents/mcp_config.json', ignore: '.agents/', merge: (e) => mergeAntigravity(e, queen) }]
     default: return []
   }
 }
 
 const isDir = (p: string): boolean => { try { return statSync(p).isDirectory() } catch { return false } }
 
+function statIfPresent(path: string) {
+  try { return lstatSync(path) }
+  catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null; throw e }
+}
+
+function regularFileText(file: string): string | null {
+  const stat = statIfPresent(file)
+  if (stat && (!stat.isFile() || stat.size > 1024 * 1024)) throw new Error('arquivo de configuração inválido')
+  return stat ? readFileSync(file, 'utf8') : null
+}
+
 function ensureGitignore(cwd: string, line: string): void {
-  try {
-    const gi = join(cwd, '.gitignore')
-    const cur = existsSync(gi) ? readFileSync(gi, 'utf8') : ''
-    if (cur.split(/\r?\n/).some((l) => l.trim() === line.trim())) return
-    writeFileSync(gi, cur + (cur && !cur.endsWith('\n') ? '\n' : '') + line + '\n')
-  } catch { /* ignore */ }
+  const gi = join(cwd, '.gitignore')
+  const cur = regularFileText(gi) ?? ''
+  // Git's last matching rule wins (see gitignore(5)). Append after any negation.
+  if (cur.trimEnd().split(/\r?\n/).at(-1) === line) return
+  writeFileSync(gi, cur + (cur && !cur.endsWith('\n') ? '\n' : '') + line + '\n')
 }
 
 // Aplica a injeção: devolve args/env p/ o spawn e escreve os arquivos de config necessários.
-// terminalId: repassado ao merge do antigravity (token literal por-pane); os demais CLIs
-// herdam o token por-pane do env (MAESTRO_MCP_TOKEN) sem tocar aqui.
 export function applyMcp(command: string, cwd: string, queen: QueenLive | null, claudeConfigPath: string | null, terminalId?: string): SpawnAug {
   if (!queen) return { args: [], env: {} }
   const aug = flagEnvFor(command, queen, claudeConfigPath, terminalId)
-  const targets = fileTargetsFor(command, queen, terminalId)
+  const targets = fileTargetsFor(command, queen)
   if (targets.length && isDir(cwd)) {
     for (const t of targets) {
       try {
         const abs = join(cwd, t.rel)
-        const existing = existsSync(abs) ? readFileSync(abs, 'utf8') : null
+        const parent = dirname(abs)
+        const parentStat = statIfPresent(parent)
+        if (parentStat && !parentStat.isDirectory()) continue
+        const existing = regularFileText(abs)
         const next = t.merge(existing)
         if (next == null) continue // não corromper config existente inválido
-        mkdirSync(dirname(abs), { recursive: true })
-        writeFileSync(abs, next)
         ensureGitignore(cwd, t.ignore)
+        mkdirSync(parent, { recursive: true })
+        if (t.ignore === '.agents/') {
+          if (existing !== null) chmodSync(abs, 0o600)
+          writeFileSync(abs, next, { mode: 0o600 })
+        } else writeFileSync(abs, next)
       } catch { /* best-effort por CLI */ }
     }
   }

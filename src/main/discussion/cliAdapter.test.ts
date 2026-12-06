@@ -19,6 +19,13 @@ async function drain(it: AsyncIterable<{ type: string; text?: string; message?: 
 }
 
 describe('CliAdapter', () => {
+  it('does not record partial stdout from an unsuccessful turn as a final answer', async () => {
+    vi.mocked(captureOnce).mockResolvedValue({ stdout: 'partial', stderr: 'fixture failed', code: 2, signal: null, durationMs: 1 })
+    const adapter = new CliAdapter(() => profiles.claude)
+    expect(await drain(adapter.run({
+      participantId: 'p', profileId: 'claude', role: 'x', prompt: 'test', cwd: '/x', signal: new AbortController().signal,
+    }))).toEqual([{ type: 'error', message: 'fixture failed' }])
+  })
   it('substitui {{prompt}} nos args e emite final com stdout', async () => {
     ;(captureOnce as any).mockReset()
     ;(captureOnce as any).mockResolvedValue({ stdout: 'resposta', stderr: '', code: 0 })

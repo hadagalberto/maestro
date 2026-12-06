@@ -138,6 +138,18 @@ describe('MultiRegistry.index — merge/precedência/dedup', () => {
 })
 
 describe('MultiRegistry.fetchItemFiles', () => {
+  it('downloads from the source that supplied the item when a higher-priority source is unavailable', async () => {
+    const { fetchText, fetchBin } = routedFetch({ 'https://b.example': indexOf([item('from-b')]) })
+    const sources = [
+      { id: 'a', name: 'A', url: 'https://a.example', enabled: true },
+      { id: 'b', name: 'B', url: 'https://b.example', enabled: true },
+    ]
+    const mr = new MultiRegistry(() => sources, { fetchText, fetchBin, now: () => 1, cache: fakeCache() })
+    const { index } = await mr.index()
+    expect(await mr.fetchItemFiles(index.items[0])).toEqual([{ rel: 'SKILL.md', content: Buffer.from('conteudo') }])
+    expect(fetchBin).toHaveBeenCalledExactlyOnceWith('https://b.example/skills/from-b/SKILL.md')
+    await expect(mr.fetchItemFiles({ ...index.items[0], dir: 'other' })).rejects.toThrow(/alterado/)
+  })
   it('roteia pra fonte que de fato contém o item', async () => {
     const a: RegistrySourceConfig = { id: 'a', name: 'A', url: 'https://a.example', enabled: true }
     const b: RegistrySourceConfig = { id: 'b', name: 'B', url: 'https://b.example', enabled: true }

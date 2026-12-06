@@ -2,14 +2,10 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname, basename } from 'node:path'
-import { execFileSync } from 'node:child_process'
-import which from 'which'
+import { runGit, writeInitialCommit } from '../../../test-support/git'
 import { WorktreeService } from './worktreeService'
 
-const git = which.sync('git', { nothrow: true })
-const run = (cwd: string, ...a: string[]) => execFileSync(git!, a, { cwd })
-
-describe.skipIf(!git)('WorktreeService (real repo)', () => {
+describe('WorktreeService (real repo)', () => {
   let root: string
   let parent: string
   const svc = new WorktreeService()
@@ -19,13 +15,11 @@ describe.skipIf(!git)('WorktreeService (real repo)', () => {
     root = join(parent, 'app')
     // pasta do repo (não o tmpdir em si) para a pasta irmã *-worktrees ficar sob parent
     mkdirSync(root)
-    run(root, 'init', '-q')
-    run(root, 'config', 'user.email', 't@t')
-    run(root, 'config', 'user.name', 'T')
+    runGit(root, 'init', '-q')
     // worktree add exige commit no HEAD
     writeFileSync(join(root, 'a.txt'), 'hello\n')
-    run(root, 'add', 'a.txt')
-    run(root, 'commit', '-q', '-m', 'init')
+    runGit(root, 'add', 'a.txt')
+    writeInitialCommit(root)
   })
 
   afterAll(() => {

@@ -45,6 +45,16 @@ describe('prepareBriefingPayload', () => {
 })
 
 describe('BriefingInjector', () => {
+  it('disposes a nudge between the wake keystroke and the delayed paste', () => {
+    const write = vi.fn()
+    const injector = new BriefingInjector({ write, maxWaitMs: 100, nudgeMs: 100 })
+    injector.inject('pane', 'fixture')
+    vi.advanceTimersByTime(200)
+    expect(write).toHaveBeenCalledTimes(2)
+    injector.dispose()
+    vi.advanceTimersByTime(200)
+    expect(write).toHaveBeenCalledTimes(2)
+  })
   it('espera quietMs após primeiro output antes de injetar', () => {
     const write = vi.fn()
     const b = new BriefingInjector({ write, quietMs: 2200, maxWaitMs: 16_000, nudgeMs: 60_000 })

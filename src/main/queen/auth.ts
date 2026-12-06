@@ -4,22 +4,28 @@ import { randomBytes, timingSafeEqual } from 'node:crypto'
 export interface TokenIdentity { ok: boolean; terminalId: string | null }
 
 export class QueenAuth {
+  private readonly panes = new Map<string, string>()
+
   constructor(public readonly token: string = randomBytes(24).toString('hex')) {}
 
-  /**
-   * F4 §4.1 — aceita token puro (`<base>`, identidade null: compat config manual/QueenPanel)
-   * ou token por-pane (`<base>.<terminalId>`). O UUID do pane não contém `.`, então o split
-   * é no PRIMEIRO `.`. Compara SEMPRE a parte base com timingSafeEqual.
-   */
+  issuePaneToken(terminalId: string): string {
+    const token = randomBytes(24).toString('hex')
+    this.panes.set(terminalId, token)
+    return `${token}.${terminalId}`
+  }
+
+  revokePaneToken(terminalId: string): void { this.panes.delete(terminalId) }
+
   resolveToken(header: string | undefined): TokenIdentity {
     if (!header || !header.startsWith('Bearer ')) return { ok: false, terminalId: null }
     const raw = header.slice('Bearer '.length)
     const dot = raw.indexOf('.')
     const base = dot >= 0 ? raw.slice(0, dot) : raw
-    const rest = dot >= 0 ? raw.slice(dot + 1) : ''
-    const terminalId = rest.length > 0 ? rest : null
+    const terminalId = dot >= 0 ? raw.slice(dot + 1) : null
+    const secret = terminalId === null ? this.token : this.panes.get(terminalId)
+    if (!secret) return { ok: false, terminalId: null }
     const provided = Buffer.from(base)
-    const expected = Buffer.from(this.token)
+    const expected = Buffer.from(secret)
     if (provided.length !== expected.length) return { ok: false, terminalId: null }
     const ok = timingSafeEqual(provided, expected)
     return { ok, terminalId: ok ? terminalId : null }

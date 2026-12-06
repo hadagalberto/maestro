@@ -67,4 +67,19 @@ describe('JsonlStore', () => {
     const s2 = new JsonlStore<Row>(file, 100)
     expect(s2.all()).toEqual([{ id: 'a', n: 1 }])
   })
+
+  it.each([
+    { tail: '{"id":"truncated', expected: [{ id: 'a', n: 1 }, { id: 'c', n: 3 }] },
+    { tail: '{"id":"b","n":2}', expected: [{ id: 'a', n: 1 }, { id: 'b', n: 2 }, { id: 'c', n: 3 }] },
+  ])('preserva o primeiro append após uma linha sem quebra final: $tail', ({ tail, expected }) => {
+    const file = join(dir, 'recovered.jsonl')
+    writeFileSync(file, '{"id":"a","n":1}\n' + tail, 'utf8')
+
+    new JsonlStore<Row>(file, 100).append({ id: 'c', n: 3 })
+
+    // Each JSON value needs its own line. A partial line is ignored, while a
+    // complete value is valid even if the file originally ended without LF.
+    // https://jsonlines.org/
+    expect(new JsonlStore<Row>(file, 100).all()).toEqual(expected)
+  })
 })

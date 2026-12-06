@@ -6,6 +6,10 @@ import { parseCodexLine } from './codexParser'
 const fixture = readFileSync(join(__dirname, 'fixtures/codex-rollout.jsonl'), 'utf8').split('\n').filter(Boolean)
 
 describe('parseCodexLine', () => {
+  it('keeps valid counts and treats malformed cumulative fields as absent', () => {
+    const input = '{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":3,"cached_input_tokens":-1,"output_tokens":1e309}}}}'
+    expect(parseCodexLine(input)).toEqual({ kind: 'tokens', in_: 3, cachedIn: 0, cacheWrite: 0, out: 0 })
+  })
   it('session_meta → cwd + sessionId', () => {
     expect(parseCodexLine(fixture[0])).toEqual({ kind: 'meta', cwd: 'E:\\proj', sessionId: 'abc-123' })
   })

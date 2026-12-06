@@ -1,7 +1,7 @@
 // F7 §4.10 — orquestra tudo: descoberta de candidatos, binding, leitura incremental,
 // parsing, precificação e emissão pro renderer. Telemetria nunca é motivo de erro
 // visível (§6) — poll() inteiro é tolerante por pane.
-import { readdirSync, statSync, readFileSync } from 'node:fs'
+import { readdirSync, statSync, constants, openSync, closeSync, fstatSync, readSync } from 'node:fs'
 import { join } from 'node:path'
 import type { TelemetrySnapshot, PaneTelemetry } from '@shared/telemetry'
 import { cliKindOf, type CliKind } from './cliKind'
@@ -19,6 +19,7 @@ const GRACE_MS = 30_000               // grace antes do fallback estimator (clau
 const REBIND_STALE_MS = 60_000        // arquivo vinculado sem crescer → tenta rebind/unbind
 const BAD_LINES_LIMIT = 50
 const DIR_CACHE_MS = 5_000
+const MAX_SESSION_HEADER_BYTES = 64 * 1024
 
 interface CodexFileTotals { in_: number; cachedIn: number; cacheWrite: number; out: number }
 
@@ -221,7 +222,7 @@ export class TelemetryService {
       if (pane.blacklisted.has(file)) continue
       try {
         const st = statSync(file)
-        if (st.mtimeMs < pane.spawnedAt - 2000) continue
+        if (!st.isFile() || st.mtimeMs < pane.spawnedAt - 2000) continue
         out.push({ file, mtimeMs: st.mtimeMs, sizeBytes: st.size })
       } catch { /* arquivo pode ter sumido entre readdir e stat — ignora */ }
     }
@@ -229,12 +230,24 @@ export class TelemetryService {
   }
 
   private readFirstLineCwd(file: string): string | null {
+    let fd: number | undefined
     try {
-      const fd = readFileSync(file, { encoding: 'utf8', flag: 'r' })
-      const firstLine = fd.split('\n', 1)[0]
-      const parsed = parseCodexLine(firstLine)
+      fd = openSync(file, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0))
+      if (!fstatSync(fd).isFile()) return null
+      const header = Buffer.allocUnsafe(MAX_SESSION_HEADER_BYTES)
+      let length = 0
+      while (length < header.length) {
+        const size = readSync(fd, header, length, header.length - length, length)
+        if (!size) break
+        const newline = header.subarray(length, length + size).indexOf(10)
+        if (newline !== -1) { length += newline; break }
+        length += size
+      }
+      if (length === header.length) return null
+      const parsed = parseCodexLine(header.toString('utf8', 0, length))
       return parsed?.kind === 'meta' ? parsed.cwd : null
     } catch { return null }
+    finally { if (fd !== undefined) closeSync(fd) }
   }
 
   private codexCandidates(pane: PaneState, now: number): Candidate[] {
@@ -248,7 +261,7 @@ export class TelemetryService {
         if (pane.blacklisted.has(file)) continue
         try {
           const st = statSync(file)
-          if (st.mtimeMs < pane.spawnedAt - 2000) continue
+          if (!st.isFile() || st.mtimeMs < pane.spawnedAt - 2000) continue
           const cwd = this.readFirstLineCwd(file)
           if (cwd == null || canonical(cwd) !== wantCwd) continue
           out.push({ file, mtimeMs: st.mtimeMs, sizeBytes: st.size })
@@ -260,7 +273,9 @@ export class TelemetryService {
 
   private codexDayDirs(root: string, now: number): string[] {
     const dirs: string[] = []
-    for (const d of [new Date(now), new Date(now - 24 * 60 * 60 * 1000)]) {
+    const yesterday = new Date(now)
+    yesterday.setDate(yesterday.getDate() - 1)
+    for (const d of [new Date(now), yesterday]) {
       const y = String(d.getFullYear())
       const m = String(d.getMonth() + 1).padStart(2, '0')
       const day = String(d.getDate()).padStart(2, '0')

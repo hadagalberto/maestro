@@ -15,6 +15,8 @@ import type { CatalogIndex, CatalogItem } from '@shared/skills'
 import type { RegistrySourceConfig } from '@shared/registries'
 import { RegistryClient, type RegistryDeps } from './registryClient'
 import { DEFAULT_SOURCE_ID } from './registriesConfig'
+import { catalogItemSchema } from '@shared/schemas'
+import { isDeepStrictEqual } from 'node:util'
 
 export type MultiRegistryDeps = Pick<RegistryDeps, 'fetchText' | 'fetchBin' | 'now' | 'cache'> &
   Partial<Pick<RegistryDeps, 'loadBundled' | 'readBundledFile'>>
@@ -73,12 +75,12 @@ export class MultiRegistry {
     const entries = this.clients()
     if (entries.length === 0) throw new Error('nenhuma fonte de catálogo habilitada')
     for (const { client } of entries) {
-      const { index } = await client.index()
-      if (index.items.some((it) => it.id === item.id)) return client.fetchItemFiles(item)
+      const result = await client.index().catch(() => null)
+      const match = result?.index.items.find((it) => it.id === item.id)
+      if (!match) continue
+      if (!isDeepStrictEqual(match, catalogItemSchema.parse(item))) throw new Error('item alterado no catálogo')
+      return client.fetchItemFiles(match)
     }
-    // item não achado em nenhuma fonte (o chamador normalmente já valida via index() antes
-    // — ver installFromRegistry em main/index.ts); tenta na 1ª fonte pra devolver um erro
-    // consistente com o de RegistryClient em vez de silenciar.
-    return entries[0].client.fetchItemFiles(item)
+    throw new Error('item não encontrado em uma fonte habilitada')
   }
 }

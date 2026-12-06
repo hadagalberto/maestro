@@ -1,4 +1,5 @@
-import { test, expect, _electron as electron } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { test } from './app'
 import { openCockpit } from './cockpit'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -9,11 +10,11 @@ import { join } from 'node:path'
  * Worktree real fica coberto pela integration (worktreeService.integration.test.ts);
  * o projeto de fixture do e2e não precisa ser repo git.
  */
-test('wizard free sem worktree → sidebar → pane running → tasks vazio e read-only', async () => {
+test('wizard free sem worktree → sidebar → pane running → tasks vazio e read-only', async ({ launchApp }) => {
   const userDataDir = mkdtempSync(join(tmpdir(), 'maestro-e2e-'))
   const proj = mkdtempSync(join(tmpdir(), 'maestro-proj-'))
 
-  const app = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`] })
+  const app = await launchApp(userDataDir)
   await app.evaluate(async ({ dialog }, dir) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] })
   }, proj)
@@ -68,5 +69,4 @@ test('wizard free sem worktree → sidebar → pane running → tasks vazio e re
   await expect(board.locator('input')).toHaveCount(0)
   await expect(board.locator('textarea')).toHaveCount(0)
 
-  await app.close()
 })

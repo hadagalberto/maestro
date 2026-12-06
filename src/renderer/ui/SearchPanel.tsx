@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useFiles } from '../store/filesStore'
 
 export function SearchPanel({ onClose }: { onClose: () => void }) {
-  const { results, searching, search, openFile } = useFiles()
+  const { results, searching, searchError, search, openFile } = useFiles()
   const [q, setQ] = useState('')
   const [opts, setOpts] = useState({ regex: false, caseSensitive: false, wholeWord: false })
   const toggle = (k: keyof typeof opts) => setOpts((o) => ({ ...o, [k]: !o[k] }))
@@ -19,7 +19,8 @@ export function SearchPanel({ onClose }: { onClose: () => void }) {
         </div>
         <div className="min-h-0 flex-1 overflow-auto p-1 text-xs">
           {searching && <div className="px-2 py-1 text-zinc-500">buscando…</div>}
-          {!searching && results.length === 0 && <div className="px-2 py-1 text-zinc-600">sem resultados</div>}
+          {searchError && <div role="alert" className="px-2 py-1 text-red-300">{searchError}</div>}
+          {!searching && !searchError && results.length === 0 && <div className="px-2 py-1 text-zinc-600">sem resultados</div>}
           {results.map((f) => (
             <div key={f.path} className="mb-1">
               <div className="cursor-pointer px-2 py-0.5 font-mono text-zinc-300 hover:bg-zinc-800" onClick={() => void openFile(f.path)}>{f.path} <span className="text-zinc-600">({f.matches.length})</span></div>

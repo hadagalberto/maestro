@@ -2,19 +2,15 @@ import { describe, it, expect, beforeAll } from 'vitest'
 import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { execFileSync } from 'node:child_process'
-import which from 'which'
+import { runGit } from '../../../test-support/git'
 import { FileService } from './fileService'
 
-const git = which.sync('git', { nothrow: true })
-const run = (cwd: string, ...a: string[]) => execFileSync(git!, a, { cwd })
-
-describe.skipIf(!git)('FileService (real repo)', () => {
+describe('FileService (real repo)', () => {
   let root: string
   const svc = new FileService()
   beforeAll(() => {
     root = mkdtempSync(join(tmpdir(), 'maestro-files-'))
-    run(root, 'init', '-q'); run(root, 'config', 'user.email', 't@t'); run(root, 'config', 'user.name', 'T')
+    runGit(root, 'init', '-q')
     mkdirSync(join(root, 'src'))
     writeFileSync(join(root, 'src', 'app.ts'), 'const greet = "hello"\n')
     writeFileSync(join(root, 'keep.md'), '# hello world\n')
@@ -35,5 +31,12 @@ describe.skipIf(!git)('FileService (real repo)', () => {
   it('read devolve conteúdo', async () => {
     const c = await svc.read(root, 'src/app.ts')
     expect(c.content).toContain('greet'); expect(c.binary).toBe(false)
+  })
+  it('returns a selectable path for Git matches in non-ASCII filenames', async () => {
+    writeFileSync(join(root, 'café [1].md'), 'unique: search text\n')
+    // git-grep(1) defines -z as verbatim path output without core.quotePath encoding.
+    // https://git-scm.com/docs/git-grep#Documentation/git-grep.txt--z
+    expect(await svc.search(root, 'unique:', { regex: false, caseSensitive: true, wholeWord: false }))
+      .toEqual([{ path: 'café [1].md', matches: [{ line: 1, text: 'unique: search text' }] }])
   })
 })

@@ -1,23 +1,25 @@
 import { describe, it, expect } from 'vitest'
-import { projectPathFromArgs, userArgs } from './cliArgs'
+import { readProjectArgs, userArgs } from './cliArgs'
 import { resolve } from 'node:path'
 
-describe('projectPathFromArgs', () => {
+describe('readProjectArgs', () => {
   const isDir = (p: string) => p === resolve('/cwd', '.') || p === resolve('/cwd', 'proj') || p === 'C:\\abs'
   it('sem args → null', () => {
-    expect(projectPathFromArgs([], '/cwd', isDir)).toBeNull()
+    expect(readProjectArgs([], '/cwd', isDir)).toEqual({ path: null })
   })
   it('"." → cwd resolvido', () => {
-    expect(projectPathFromArgs(['.'], '/cwd', isDir)).toBe(resolve('/cwd', '.'))
+    expect(readProjectArgs(['.'], '/cwd', isDir)).toEqual({ path: resolve('/cwd') })
   })
   it('pasta relativa existente → resolvida', () => {
-    expect(projectPathFromArgs(['proj'], '/cwd', isDir)).toBe(resolve('/cwd', 'proj'))
+    expect(readProjectArgs(['proj'], '/cwd', isDir)).toEqual({ path: resolve('/cwd', 'proj') })
   })
   it('ignora flags e pega a primeira pasta', () => {
-    expect(projectPathFromArgs(['--foo', 'C:\\abs'], '/cwd', () => true)).toBe(resolve('/cwd', 'C:\\abs'))
+    expect(readProjectArgs(['--foo', 'absent', 'proj', '.'], '/cwd', isDir)).toEqual({ path: resolve('/cwd', 'proj') })
   })
-  it('arg que não é pasta → null', () => {
-    expect(projectPathFromArgs(['nope'], '/cwd', () => false)).toBeNull()
+  it('reports the first supplied path when all project arguments are invalid', () => {
+    expect(readProjectArgs(['--foo', 'missing', 'also-missing'], '/cwd', isDir)).toEqual({
+      error: expect.stringMatching(/pasta de projeto .*missing.* deve existir/),
+    })
   })
 })
 

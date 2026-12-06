@@ -1247,10 +1247,9 @@ describe('registerQueenTools', () => {
 
     it('image_generate com fetch mockado grava o arquivo e retorna o path', async () => {
       const b64 = Buffer.from('fake-png-bytes').toString('base64')
-      fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
-        ok: true,
-        json: async () => ({ candidates: [{ content: { parts: [{ inlineData: { data: b64 } }] } }] }),
-      } as Response)
+      fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+        Response.json({ candidates: [{ content: { parts: [{ inlineData: { data: b64 } }] } }] }),
+      )
       const d = deps({
         currentProject: () => tmpRoot,
         media: {
@@ -1270,10 +1269,7 @@ describe('registerQueenTools', () => {
     })
 
     it('audio_generate com fetch mockado grava o arquivo mp3', async () => {
-      fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
-        ok: true,
-        arrayBuffer: async () => new TextEncoder().encode('fake-mp3-bytes').buffer,
-      } as Response)
+      fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('fake-mp3-bytes'))
       const d = deps({
         currentProject: () => tmpRoot,
         media: {
@@ -1311,9 +1307,9 @@ describe('registerQueenTools', () => {
       fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url: unknown) => {
         const u = String(url)
         if (u.includes('/models/bytedance/seedance-1-lite/predictions')) {
-          return { ok: true, json: async () => ({ status: 'succeeded', output: 'https://cdn.example/vid.mp4' }) } as Response
+          return Response.json({ status: 'succeeded', output: 'https://replicate.delivery/vid.mp4' })
         }
-        return { ok: true, arrayBuffer: async () => new TextEncoder().encode('fake-mp4-bytes').buffer } as Response
+        return new Response('fake-mp4-bytes')
       })
       const d = deps({
         currentProject: () => tmpRoot,
@@ -1338,9 +1334,9 @@ describe('registerQueenTools', () => {
         const u = String(url)
         if (u.includes('/predictions')) {
           calledUrl = u
-          return { ok: true, json: async () => ({ status: 'succeeded', output: 'https://cdn.example/vid-model.mp4' }) } as Response
+          return Response.json({ status: 'succeeded', output: 'https://replicate.delivery/vid-model.mp4' })
         }
-        return { ok: true, arrayBuffer: async () => new TextEncoder().encode('fake-mp4-bytes').buffer } as Response
+        return new Response('fake-mp4-bytes')
       })
       const d = deps({
         currentProject: () => tmpRoot,
@@ -1361,7 +1357,7 @@ describe('registerQueenTools', () => {
       let calledUrl = ''
       fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url: unknown) => {
         calledUrl = String(url)
-        return { ok: true, arrayBuffer: async () => new TextEncoder().encode('fake-mp3-bytes').buffer } as Response
+        return new Response('fake-mp3-bytes')
       })
       const d = deps({
         currentProject: () => tmpRoot,
