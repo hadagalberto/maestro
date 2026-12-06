@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type { FileContent, SearchFileResult, SearchOptions } from '@shared/files'
 import { useProject } from './projectStore'
+import { ipcErrorMessage } from '../util/ipcErrorMessage'
 
 interface FilesStore {
   files: string[]
@@ -8,6 +9,7 @@ interface FilesStore {
   viewer: FileContent | null
   results: SearchFileResult[]
   searching: boolean
+  searchError: string | null
   loadFiles: () => Promise<void>
   openFile: (path: string) => Promise<void>
   closeViewer: () => void
@@ -15,7 +17,7 @@ interface FilesStore {
 }
 
 let listing = 0, reading = 0, searching = 0
-const empty = { files: [], loaded: false, viewer: null, results: [], searching: false }
+const empty = { files: [], loaded: false, viewer: null, results: [], searching: false, searchError: null }
 
 export const useFiles = create<FilesStore>((set) => ({
   ...empty,
@@ -32,10 +34,12 @@ export const useFiles = create<FilesStore>((set) => ({
   closeViewer: () => { reading++; set({ viewer: null }) },
   search: async (query, opts) => {
     const request = ++searching
-    set({ searching: true })
+    set({ searching: true, searchError: null })
     try {
       const results = await window.term.invoke('files:search', { query, opts })
       if (request === searching) set({ results })
+    } catch (error) {
+      if (request === searching) set({ results: [], searchError: ipcErrorMessage(error, 'Não foi possível buscar nos arquivos.') })
     } finally {
       if (request === searching) set({ searching: false })
     }

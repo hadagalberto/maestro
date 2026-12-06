@@ -29,6 +29,11 @@ describe('FileService', () => {
     const c = cap((a) => { if (a.includes('rev-parse')) return { stdout: 'true' }; if (a[0] === 'grep') return { code: 1 }; return {} })
     expect(await svc(c).search('/r', 'zzz', { regex: false, caseSensitive: false, wholeWord: false })).toEqual([])
   })
+  it('reports a Git search failure even when the subprocess supplies no diagnostic', async () => {
+    const c = cap((args) => args[0] === 'rev-parse' ? { stdout: 'true' } : { code: 128, stderr: ' \n' })
+    await expect(svc(c).search('/r', 'literal', { regex: false, caseSensitive: true, wholeWord: false }))
+      .rejects.toThrow('O Git não conseguiu concluir a busca nos arquivos.')
+  })
   it('read rejeita path fora do projeto', async () => {
     const c = cap(() => ({}))
     const r = await svc(c).read('/proj', '../../etc/passwd')
@@ -87,10 +92,12 @@ describe('FileService sem Git', () => {
     ])
   })
 
-  it('não encontra resultados para uma expressão inválida, mesmo em arquivo com linha vazia', async () => {
+  it('distingue uma expressão inválida de uma busca válida sem resultados', async () => {
     writeFileSync(join(root, 'sample.txt'), 'a\n\nb\n')
 
     // Um grupo sem fechamento é inválido e não pode casar com qualquer linha.
-    expect(await files.search(root, '(', { regex: true, caseSensitive: true, wholeWord: false })).toEqual([])
+    const opts = { regex: true, caseSensitive: true, wholeWord: false }
+    await expect(files.search(root, '(', opts)).rejects.toThrow('Expressão regular inválida.')
+    await expect(files.search(root, '^z$', opts)).resolves.toEqual([])
   })
 })

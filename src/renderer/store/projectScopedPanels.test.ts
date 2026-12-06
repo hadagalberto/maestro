@@ -8,8 +8,9 @@ const opts = { regex: false, wholeWord: false, caseSensitive: false }
 
 function deferred<T>() {
   let resolve!: (value: T) => void
-  const promise = new Promise<T>((done) => { resolve = done })
-  return { promise, resolve }
+  let reject!: (reason: Error) => void
+  const promise = new Promise<T>((done, fail) => { resolve = done; reject = fail })
+  return { promise, resolve, reject }
 }
 
 beforeEach(() => {
@@ -42,6 +43,19 @@ describe('project file and Git panels', () => {
     pending.resolve({ path: 'one.txt', content: 'workspace one', binary: false, truncated: false })
     await reading
     expect(useFiles.getState()).toMatchObject({ files: [], loaded: false, viewer: null })
+  })
+
+  it('ignores a search failure from a previous workspace after a successful search in the current one', async () => {
+    const pending = deferred<unknown>()
+    const files = useFiles.getState()
+    const results = [{ path: 'current.txt', matches: [{ line: 1, text: 'current' }] }]
+    invoke.mockReturnValueOnce(pending.promise).mockResolvedValueOnce(results)
+    const old = files.search('old', opts)
+    useProject.setState({ currentProject: '/fixture/two' })
+    await files.search('current', opts)
+    pending.reject(new Error('old workspace is gone'))
+    await old
+    expect(useFiles.getState()).toMatchObject({ results, searchError: null, searching: false })
   })
 
   it('shows the diff for the currently selected file only', async () => {

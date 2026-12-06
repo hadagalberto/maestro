@@ -1,4 +1,5 @@
 import { join } from 'node:path'
+import { directoryExists } from '../../bin/project-args.cjs'
 import { loadMaestroConfig } from './maestroConfig'
 import { MaestroWatcher } from './maestroWatcher'
 import { mergeProfiles } from './profileMerge'
@@ -10,6 +11,10 @@ import type { ProfileEntry } from '@shared/types'
 
 const MAESTRO_FILE = 'maestro.yml'
 
+export class ProjectDirectoryError extends Error {
+  constructor() { super('A pasta do projeto não está acessível. Verifique se ela existe e tente novamente.') }
+}
+
 export class ProjectManager {
   private watcher = new MaestroWatcher()
   private projectEntries: Record<string, ProfileEntry> = {}
@@ -19,10 +24,13 @@ export class ProjectManager {
 
   maestroPath(root: string): string { return join(root, MAESTRO_FILE) }
 
-  async open(root: string): Promise<ProjectState> {
+  async open(root: string, { announce = false } = {}): Promise<ProjectState> {
+    if (!directoryExists(root)) throw new ProjectDirectoryError()
     this.config.pushRecentProject(root)
     this.watcher.start(this.maestroPath(root), () => { void this.emit() })
-    return this.state()
+    const state = await this.state()
+    if (announce) this.onChanged(state)
+    return state
   }
 
   private async emit(): Promise<void> { this.onChanged(await this.state()) }

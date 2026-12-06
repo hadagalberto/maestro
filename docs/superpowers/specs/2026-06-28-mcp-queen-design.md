@@ -1,5 +1,7 @@
 # MCP Server "Queen" — Design (sub-projeto #4)
 
+> Registro histórico de junho de 2026. Os comandos e trechos de código descrevem a proposta da época. Para instruções atuais, consulte o [README](../../../README.md) e o [guia de contribuição](../../../CONTRIBUTING.md).
+
 **Data:** 2026-06-28
 **Projeto:** Maestro — app desktop para orquestrar CLIs de IA
 **Base:** #1 grid + #2 perfis/maestro.yml/trust + #3 discussões — no `main`.

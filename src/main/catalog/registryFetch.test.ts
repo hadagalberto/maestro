@@ -6,6 +6,17 @@ import { pathToFileURL } from 'node:url'
 import { fetchRegistryBytes } from './registryFetch'
 
 describe('registry download boundary', () => {
+  it('rejects an oversized declared response before reading and cancels its body', async () => {
+    const pull = vi.fn()
+    const cancel = vi.fn()
+    const body = new ReadableStream({ pull, cancel }, { highWaterMark: 0 })
+    const response = new Response(body, { headers: { 'Content-Length': '4' } })
+    await expect(fetchRegistryBytes('https://example.invalid/item', 3, async () => response)).rejects.toThrow(/limite/)
+    expect(pull).not.toHaveBeenCalled()
+    expect(cancel).toHaveBeenCalledOnce()
+    expect(body.locked).toBe(false)
+  })
+
   it('caps decoded bytes and cancels an over-limit stream', async () => {
     const cancel = vi.fn()
     const fetchImpl = vi.fn(async () => new Response(new ReadableStream({

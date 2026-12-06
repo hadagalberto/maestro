@@ -1,8 +1,8 @@
 import { expect } from '@playwright/test'
 import { test } from './app'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 
 test('trocar de projeto com terminal aberto → pergunta e fecha os antigos', async ({ launchApp }) => {
   const userDataDir = mkdtempSync(join(tmpdir(), 'maestro-e2e-sw-'))
@@ -36,4 +36,26 @@ test('trocar de projeto com terminal aberto → pergunta e fecha os antigos', as
   // Fechar → terminal antigo some
   await win.getByRole('button', { name: 'Fechar', exact: true }).click()
   await expect(win.locator('.xterm-screen')).toHaveCount(0)
+})
+
+test('uma segunda invocação de maestro troca o projeto na janela existente', async ({ launchApp }) => {
+  const userData = mkdtempSync(join(tmpdir(), 'maestro-e2e-launch-'))
+  const project = mkdtempSync(join(tmpdir(), 'maestro-launch-project-'))
+  const app = await launchApp(userData)
+  try {
+    const window = await app.firstWindow()
+    await expect(window.getByRole('button', { name: /Abrir projeto/ })).toBeVisible()
+
+    // Simula a notificação de uma segunda instância sem criar outro processo Electron.
+    await app.evaluate(({ app }, path) => {
+      app.emit('second-instance', {}, ['electron', '.', path], path, {})
+    }, project)
+
+    await expect(window.getByRole('button').filter({ hasText: basename(project) })).toBeVisible()
+    expect(app.windows()).toHaveLength(1)
+  } finally {
+    await app.close()
+    rmSync(project, { recursive: true, force: true })
+    rmSync(userData, { recursive: true, force: true, maxRetries: 3 })
+  }
 })

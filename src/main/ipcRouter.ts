@@ -8,7 +8,7 @@ import type { MissionView } from '@shared/missions'
 import type { QueenInfo, QueenResponse } from '@shared/queen'
 import { ConfigStore } from './configStore'
 import { PtyHostBridge } from './ptyHostBridge'
-import { ProjectManager } from './projectManager'
+import { ProjectDirectoryError, type ProjectManager } from './projectManager'
 import { scaffoldMaestroConfig } from './maestroConfig'
 import { isTrusted, canonical } from './trust'
 import { DiscussionRunner } from './discussion/discussionRunner'
@@ -209,12 +209,20 @@ export function registerIpc(deps: RouterDeps): void {
   handle('scrollback:load', (a) => deps.scrollback.load(a.id))
   handle('shell:openExternal', (a) => shell.openExternal(a.url))
 
+  const openProject = async (path: string): Promise<ProjectState> => {
+    try { return await deps.project.open(path) }
+    catch (error) {
+      // Electron logs the thrown value, then sends its text to the renderer.
+      if (error instanceof ProjectDirectoryError) throw error.message
+      throw error
+    }
+  }
   handle('project:open', async (): Promise<ProjectState | null> => {
     const r = await dialog.showOpenDialog({ properties: ['openDirectory'] })
     if (r.canceled || !r.filePaths[0]) return null
-    return deps.project.open(r.filePaths[0])
+    return openProject(r.filePaths[0])
   })
-  handle('project:openPath', (a) => deps.project.open(a.path))
+  handle('project:openPath', (a) => openProject(a.path))
   handle('project:state', () => deps.project.state())
   handle('profiles:setGlobal', async (a) => { deps.config.setGlobalProfiles(a.profiles); return deps.project.state() })
   handle('profiles:getGlobal', () => deps.config.get().globalProfiles)
@@ -253,7 +261,12 @@ export function registerIpc(deps: RouterDeps): void {
   })
 
   handle('files:list', async () => { const r = deps.currentProjectRoot(); return r ? deps.files.listFiles(r) : [] })
-  handle('files:search', async (a) => { const r = deps.currentProjectRoot(); if (!r) return []; try { return await deps.files.search(r, a.query, a.opts) } catch { return [] } })
+  handle('files:search', async (a) => {
+    const r = root()
+    if (!r) return []
+    try { return await deps.files.search(r, a.query, a.opts) }
+    catch (error) { throw error instanceof Error ? error.message : 'Não foi possível buscar nos arquivos.' }
+  })
   handle('files:read', async (a) => { const r = deps.currentProjectRoot(); return r ? deps.files.read(r, a.path) : { path: a.path, content: '', truncated: false, binary: false } })
 
   const proot = () => deps.currentProjectRoot()

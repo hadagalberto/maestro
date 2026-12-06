@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 
@@ -24,11 +24,13 @@ vi.mock('electron-store', () => ({
 }))
 
 import { makeSenderGuard, registerIpc, type RouterDeps } from './ipcRouter'
-import { shell } from 'electron'
+import { dialog, shell } from 'electron'
 import { MissionStore } from './missions/missionStore'
 import { DiscussionRunner } from './discussion/discussionRunner'
 import { DiscussionStore } from './discussion/discussionStore'
 import { MockAdapter } from '@shared/discussion/mockAdapter'
+import { FileService } from './files/fileService'
+import { ProjectManager } from './projectManager'
 
 const ROOT = '/proj/a'
 
@@ -189,6 +191,43 @@ describe('privileged IPC boundary', () => {
     expect(shell.openExternal).not.toHaveBeenCalled()
     await invoke('shell:openExternal', { url: 'https://example.invalid/' })
     expect(shell.openExternal).toHaveBeenCalledExactlyOnceWith('https://example.invalid/')
+  })
+})
+
+describe('project opening IPC', () => {
+  it('reports disappeared folders from the picker and recents as a user-facing message', async ({ onTestFinished }) => {
+    const fixture = mkdtempSync(join(tmpdir(), 'maestro-project-ipc-'))
+    onTestFinished(() => rmSync(fixture, { recursive: true, force: true }))
+    const removed = join(fixture, 'removed')
+    const { deps } = makeDeps()
+    const pushRecentProject = vi.fn()
+    deps.project = new ProjectManager({ pushRecentProject } as unknown as RouterDeps['config'], vi.fn())
+    registerIpc(deps)
+    vi.mocked(dialog.showOpenDialog).mockResolvedValueOnce({ canceled: false, filePaths: [removed] })
+
+    const message = 'A pasta do projeto não está acessível. Verifique se ela existe e tente novamente.'
+    await expect(invoke('project:open', undefined)).rejects.toBe(message)
+    await expect(invoke('project:openPath', { path: removed })).rejects.toBe(message)
+    expect(pushRecentProject).not.toHaveBeenCalled()
+  })
+})
+
+describe('file search IPC', () => {
+  it('passes diagnostics to the renderer separately from a valid empty result', async ({ onTestFinished }) => {
+    const root = mkdtempSync(join(tmpdir(), 'maestro-search-ipc-'))
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }))
+    writeFileSync(join(root, 'fixture.txt'), 'hello\n')
+    const { deps } = makeDeps({ root })
+    deps.files = new FileService(undefined, () => null)
+    registerIpc(deps)
+    const opts = { regex: true, caseSensitive: true, wholeWord: false }
+
+    // An open parenthesis starts a group and requires a matching closing parenthesis.
+    await expect(invoke('files:search', { query: '(', opts })).rejects.toBe('Expressão regular inválida. Confira a sintaxe e tente novamente.')
+    await expect(invoke('files:search', { query: '^absent$', opts })).resolves.toEqual([])
+    await expect(invoke('files:search', { query: '^hello$', opts })).resolves.toEqual([
+      { path: 'fixture.txt', matches: [{ line: 1, text: 'hello' }] },
+    ])
   })
 })
 

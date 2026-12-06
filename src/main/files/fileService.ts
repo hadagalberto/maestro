@@ -65,7 +65,7 @@ export class FileService {
       const r = await this.cap({ command: this.git()!, args, cwd: root, stripEscapes: false })
       // git grep exit: 0 = matches, 1 = no matches, >1 = error (e.g. bad regex)
       if (r.code === 1) return []
-      if (r.code !== 0) throw new Error((r.stderr || 'busca falhou').trim())
+      if (r.code !== 0) throw new Error(r.stderr.trim() || 'O Git não conseguiu concluir a busca nos arquivos.')
       return parseGrep(r.stdout, 200, true).slice(0, 50)
     }
     return this.walkSearch(root, query, opts)
@@ -73,10 +73,10 @@ export class FileService {
 
   private async walkSearch(root: string, query: string, opts: SearchOptions): Promise<SearchFileResult[]> {
     const re = this.toRegExp(query, opts)
-    if (!re) return []
     const files = await this.walk(root)
     const results: SearchFileResult[] = []
-    const matcher = opts.regex ? new RegexMatcher(re, AbortSignal.timeout(10_000)) : null
+    const deadline = opts.regex ? AbortSignal.timeout(10_000) : null
+    const matcher = deadline ? new RegexMatcher(re, deadline) : null
     try {
       for (const f of files) {
         if (results.length >= 50) break
@@ -86,13 +86,17 @@ export class FileService {
         const matches = matcher ? await matcher.match(content) : matchLines(content, re)
         if (matches.length) results.push({ path: f, matches })
       }
+    } catch (error) {
+      if (deadline?.aborted) throw new Error('A busca excedeu o tempo limite. Tente uma expressão mais específica.')
+      throw error
     } finally { await matcher?.close() }
     return results
   }
-  private toRegExp(query: string, opts: SearchOptions): RegExp | null {
+  private toRegExp(query: string, opts: SearchOptions): RegExp {
     let src = opts.regex ? query : query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     if (opts.wholeWord) src = `\\b(?:${src})\\b`
-    try { return new RegExp(src, opts.caseSensitive ? '' : 'i') } catch { return null }
+    try { return new RegExp(src, opts.caseSensitive ? '' : 'i') }
+    catch { throw new Error('Expressão regular inválida. Confira a sintaxe e tente novamente.') }
   }
 
   async read(root: string, relPath: string): Promise<FileContent> {

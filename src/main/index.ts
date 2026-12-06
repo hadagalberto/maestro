@@ -32,7 +32,7 @@ import { WorktreeService } from './git/worktreeService'
 import { discussionEventChannel, type ProjectState } from '@shared/ipc'
 import type { QueenInfo } from '@shared/queen'
 import { randomUUID } from 'node:crypto'
-import { projectPathFromArgs, userArgs } from './cliArgs'
+import { readProjectArgs, userArgs } from './cliArgs'
 import { augmentPaneMcp } from './mcp/inject'
 import { SkillScanner } from './skills/scanner'
 import { uninstallSkill } from './skills/installer'
@@ -516,22 +516,38 @@ function createWindow(): void {
   else void win.loadFile(RENDERER_FILE)
 }
 
-function openProjectFromArgs(argv: string[], cwd: string): void {
-  const p = projectPathFromArgs(userArgs(argv, app.isPackaged), cwd)
-  if (p) { try { project.open(p) } catch { /* pasta inválida: ignora */ } }
+async function openLaunchProject(path: string | null): Promise<boolean> {
+  if (!path) return true
+  try {
+    await project.open(path, { announce: true })
+    return true
+  } catch (error) {
+    console.error(`maestro: ${error instanceof Error ? error.message : 'Falha ao abrir a pasta do projeto.'}`)
+    return false
+  }
 }
 
 // Instância única: `maestro <pasta>` numa segunda invocação foca a janela existente
 // e abre a pasta, em vez de subir um segundo app.
-const gotSingleInstanceLock = app.requestSingleInstanceLock()
-if (!gotSingleInstanceLock) app.quit()
+const launchProject = readProjectArgs(userArgs(process.argv, app.isPackaged), process.cwd())
+const gotSingleInstanceLock = 'path' in launchProject && app.requestSingleInstanceLock()
+if ('error' in launchProject) {
+  console.error(`maestro: ${launchProject.error}`)
+  app.exit(1)
+} else if (!gotSingleInstanceLock) app.quit()
 app.on('second-instance', (_e, argv, cwd) => {
+  const requested = readProjectArgs(userArgs(argv, app.isPackaged), cwd)
+  if ('error' in requested) {
+    console.error(`maestro: ${requested.error}`)
+    return
+  }
   if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus() }
-  openProjectFromArgs(argv, cwd)
+  void openLaunchProject(requested.path)
 })
 
 app.whenReady().then(async () => {
-  if (!gotSingleInstanceLock) return
+  if (!gotSingleInstanceLock || 'error' in launchProject) return
+  if (!await openLaunchProject(launchProject.path)) { app.exit(1); return }
   // Em dev (renderer servido pelo vite), o header CSP bloquearia o preâmbulo inline
   // do react-refresh ("can't detect preamble") — o meta CSP do index.html continua valendo.
   if (!DEV_URL) {
@@ -730,7 +746,6 @@ app.whenReady().then(async () => {
   })
   Menu.setApplicationMenu(null)
   createWindow()
-  openProjectFromArgs(process.argv, process.cwd())
   setupAutoUpdate()
   telemetry.start()
   cronService.start() // reagenda jobs persistidos (jobs perdidos com o app fechado não disparam retroativamente)
