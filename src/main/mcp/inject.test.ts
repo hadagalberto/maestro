@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync } from 'node:fs'
+import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { cliKind, flagEnvFor, mergeGemini, mergeAmp, mergeAntigravity, applyMcp } from './inject'
@@ -69,10 +69,11 @@ describe('merges (não destrutivos)', () => {
     expect(c.mcpServers.maestro.serverUrl).toBe(Q.url)
     expect(c.mcpServers.maestro.headers.Authorization).toBe(`Bearer ${Q.token}`)
   })
-  it('antigravity com terminalId → token por-pane <base>.<tid> (F4)', () => {
-    const c = JSON.parse(mergeAntigravity('', Q, 'pane-agy')!)
+  it('antigravity grava a credencial fornecida sem alterar sua identidade', () => {
+    const pane = { ...Q, token: 'pane-credential.pane-agy' }
+    const c = JSON.parse(mergeAntigravity('', pane)!)
     expect(c.mcpServers.maestro.serverUrl).toBe(Q.url)
-    expect(c.mcpServers.maestro.headers.Authorization).toBe(`Bearer ${Q.token}.pane-agy`)
+    expect(c.mcpServers.maestro.headers.Authorization).toBe('Bearer pane-credential.pane-agy')
   })
   it('conteúdo inválido → null (não corromper)', () => {
     expect(mergeGemini('{bad json')).toBeNull()
@@ -81,6 +82,30 @@ describe('merges (não destrutivos)', () => {
 })
 
 describe('applyMcp', () => {
+  it('does not write an Antigravity credential through a project junction or before the ignore rule', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mcp-containment-'))
+    try {
+      const project = join(dir, 'project')
+      const outside = join(dir, 'other')
+      mkdirSync(project)
+      mkdirSync(outside)
+      const agents = join(project, '.agents')
+      symlinkSync(outside, agents, 'junction')
+      applyMcp('agy', project, Q, null)
+      expect(existsSync(join(outside, 'mcp_config.json'))).toBe(false)
+      rmSync(agents)
+      const ignore = join(project, '.gitignore')
+      mkdirSync(ignore)
+      applyMcp('agy', project, Q, null)
+      expect(existsSync(join(agents, 'mcp_config.json'))).toBe(false)
+      rmSync(ignore, { recursive: true })
+      writeFileSync(ignore, '.agents/\n!.agents/\n')
+      applyMcp('agy', project, Q, null)
+      expect(readFileSync(ignore, 'utf8')).toBe('.agents/\n!.agents/\n.agents/\n')
+      expect(JSON.parse(readFileSync(join(agents, 'mcp_config.json'), 'utf8')).mcpServers.maestro.headers.Authorization)
+        .toBe('Bearer tok_abc')
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
   it('queen ausente → vazio', () => {
     expect(applyMcp('claude', '.', null, '/u/mcp.json')).toEqual({ args: [], env: {} })
   })
@@ -123,6 +148,6 @@ describe('applyMcp', () => {
     const cfg = JSON.parse(readFileSync(join(dir, '.agents/mcp_config.json'), 'utf8'))
     expect(cfg.mcpServers.maestro.serverUrl).toBe(Q.url)
     expect(cfg.mcpServers.maestro.serverUrl).not.toContain('tid=')
-    expect(cfg.mcpServers.maestro.headers.Authorization).toBe(`Bearer ${Q.token}.tid-3`)
+    expect(cfg.mcpServers.maestro.headers.Authorization).toBe('Bearer tok_abc')
   })
 })

@@ -19,7 +19,10 @@ interface RawLine {
 function isUsage(u: unknown): u is RawUsage {
   if (!u || typeof u !== 'object') return false
   const r = u as Record<string, unknown>
-  return typeof r['input_tokens'] === 'number' && typeof r['output_tokens'] === 'number'
+  const validCount = (n: unknown) => Number.isSafeInteger(n) && (n as number) >= 0
+  return validCount(r.input_tokens) && validCount(r.output_tokens) &&
+    (r.cache_creation_input_tokens === undefined || validCount(r.cache_creation_input_tokens)) &&
+    (r.cache_read_input_tokens === undefined || validCount(r.cache_read_input_tokens))
 }
 
 // null para qualquer linha que não seja assistant+usage válida (nunca lança): filtra
@@ -77,7 +80,7 @@ export class ClaudeAccumulator {
   }
 
   totals(): { perModel: Map<string, RawUsageTotals>; tokensIn: number; tokensOut: number; cacheRead: number; cacheWrite: number } {
-    const perModel = new Map<string, RawUsageTotals>(this.frozenPerModel)
+    const perModel = new Map([...this.frozenPerModel].map(([model, totals]) => [model, { ...totals }]))
     let tokensIn = this.frozen.tokensIn
     let tokensOut = this.frozen.tokensOut
     let cacheRead = this.frozen.cacheRead

@@ -51,6 +51,14 @@ describe('captureOnce', () => {
     const r = await captureOnce({ command: node, args: ['-e', "let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>process.stdout.write(d.toUpperCase()))"], cwd: process.cwd(), stdin: 'abc' })
     expect(r.stdout).toBe('ABC')
   })
+  it('captures exit status when the child closes stdin before consuming its input', async () => {
+    const result = await captureOnce({
+      command: node, args: ['-e', 'process.exit(3)'], cwd: process.cwd(),
+      stdin: 'x'.repeat(512 * 1024), timeoutMs: 3000,
+    })
+    // The child declares exit 3 even though it deliberately never reads the pipe.
+    expect(result.code).toBe(3)
+  })
 })
 
 // win32: shims .cmd (CLIs npm) devem resolver via resolveLauncher (cmd.exe /d /s /c)
@@ -58,7 +66,7 @@ describe.runIf(process.platform === 'win32')('captureOnce win32 .cmd shim', () =
   let dir: string
   let oldPath: string | undefined
   beforeAll(() => {
-    dir = mkdtempSync(join(tmpdir(), 'maestro-shim-'))
+    dir = mkdtempSync(join(tmpdir(), 'maestro shim-'))
     writeFileSync(join(dir, 'foo.cmd'), '@echo ok %1\r\n')
     oldPath = process.env.PATH
     process.env.PATH = `${dir};${oldPath ?? ''}`
@@ -71,6 +79,12 @@ describe.runIf(process.platform === 'win32')('captureOnce win32 .cmd shim', () =
     const r = await captureOnce({ command: 'foo', args: ['x'], cwd: process.cwd() })
     expect(r.stdout.trim()).toBe('ok x')
     expect(r.code).toBe(0)
+  })
+  it('keeps a batch argument containing an ampersand and space together', async () => {
+    const result = await captureOnce({ command: 'foo', args: ['Rock & Roll'], cwd: process.cwd(), timeoutMs: 3000 })
+    // cmd.exe treats an ampersand enclosed in double quotes as literal argument text.
+    expect(result.stdout.trim()).toBe('ok "Rock & Roll"')
+    expect(result.code).toBe(0)
   })
   it('comando inexistente sai com code != 0 (erro visível, sem crash)', async () => {
     const r = await captureOnce({ command: 'nao-existe-xyz', args: [], cwd: process.cwd() }).catch((e) => e)

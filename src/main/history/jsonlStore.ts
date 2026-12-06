@@ -30,7 +30,7 @@ export class JsonlStore<T> {
   private appendedSinceCompact = 0
   private needsSeparator = false
 
-  constructor(private file: string, private cap: number) {
+  constructor(private file: string, private cap: number, private accepts: (row: unknown) => boolean = (row) => row != null) {
     this.rows = this.readAll()
   }
 
@@ -42,7 +42,10 @@ export class JsonlStore<T> {
     for (const line of raw.split('\n')) {
       const trimmed = line.trim()
       if (!trimmed) continue
-      try { out.push(JSON.parse(trimmed) as T) } catch { /* linha corrompida — tolerante, pula */ }
+      try {
+        const row: unknown = JSON.parse(trimmed)
+        if (this.accepts(row)) out.push(row as T)
+      } catch { /* linha corrompida — tolerante, pula */ }
     }
     return out.slice(-this.cap)
   }

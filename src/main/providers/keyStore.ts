@@ -13,6 +13,7 @@ const Store = (ElectronStore as unknown as { default?: typeof ElectronStore }).d
 // plano violaria o requisito "nunca em texto plano" — a key fica "ausente" no painel.
 export interface SafeStorageLike {
   isEncryptionAvailable(): boolean
+  getSelectedStorageBackend?(): string
   encryptString(plain: string): Buffer
   decryptString(enc: Buffer): string
 }
@@ -20,14 +21,15 @@ export interface SafeStorageLike {
 export class KeyStore {
   private store = new Store<{ keys: Record<string, string> }>({ name: 'maestro-provider-keys' })
 
-  constructor(private safe: SafeStorageLike = safeStorage) {}
+  constructor(private safe: SafeStorageLike = safeStorage, private platform = process.platform) {}
 
   has(id: string): boolean {
     return Boolean((this.store.get('keys') ?? {})[id])
   }
 
   set(id: string, key: string): void {
-    if (!this.safe.isEncryptionAvailable()) {
+    if (!this.safe.isEncryptionAvailable() ||
+      (this.platform === 'linux' && this.safe.getSelectedStorageBackend?.() === 'basic_text')) {
       throw new Error('cofre de credenciais do sistema indisponível — não é possível salvar a API key com segurança')
     }
     const enc = this.safe.encryptString(key).toString('base64')

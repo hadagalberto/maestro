@@ -1,6 +1,6 @@
 // F7 §4.4 — leitura incremental de JSONL por offset de bytes. Puro exceto fs.
 // Erros de IO (ENOENT/EBUSY/EPERM) são engolidos — telemetria nunca lança (§6).
-import { openSync, closeSync, fstatSync, readSync } from 'node:fs'
+import { constants, openSync, closeSync, fstatSync, readSync } from 'node:fs'
 import { StringDecoder } from 'node:string_decoder'
 
 const READ_BYTES = 1024 * 1024
@@ -25,9 +25,10 @@ export class TailReader {
   read(): string[] {
     this._truncated = false
     let fd: number
-    try { fd = openSync(this.file, 'r') } catch { return [] }
+    try { fd = openSync(this.file, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0)) } catch { return [] }
     try {
       const stat = fstatSync(fd, { bigint: true })
+      if (!stat.isFile()) return []
       const replaced = this.identity && (stat.dev !== this.identity.dev || stat.ino !== this.identity.ino)
       this.identity = { dev: stat.dev, ino: stat.ino }
       if (replaced || stat.size < this._offset) {

@@ -2,6 +2,8 @@ import { describe, it, expect, vi } from 'vitest'
 import { mkdtempSync, rmSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { Readable } from 'node:stream'
+import type { IncomingMessage } from 'node:http'
 
 const { mockStore, data } = vi.hoisted(() => {
   const data: Record<string, unknown> = {}
@@ -12,7 +14,7 @@ vi.mock('electron-store', () => ({ default: vi.fn(function () { return mockStore
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import { startQueen } from './server'
+import { readBody, startQueen } from './server'
 import { QueenAuth } from './auth'
 import { Mailbox } from './mailbox'
 import { AgentTree } from './agentTree'
@@ -23,7 +25,6 @@ import { HandoffStore } from './handoffStore'
 import { SquadRuntime } from './squadRuntime'
 import { WakeWriter } from './wake'
 import { BriefingInjector } from './briefing'
-import { paneToken } from '@shared/queen'
 import { RegistryClient } from '../catalog/registryClient'
 import { CatalogStore } from '../catalog/catalogStore'
 import { installSkill } from '../skills/installer'
@@ -76,6 +77,23 @@ async function connect(url: string, token: string) {
 }
 
 describe('Queen integration (real MCP client)', () => {
+  it('decodes UTF-8 correctly when a character spans request chunks', async () => {
+    // RFC 8259 section 8.1 defines UTF-8 JSON on the wire. U+00E9 encodes to C3 A9.
+    const stream = Readable.from([Buffer.from('{"name":"caf'), Buffer.of(0xc3), Buffer.of(0xa9), Buffer.from('"}')])
+    expect(await readBody(stream as IncomingMessage)).toEqual({ name: 'café' })
+  })
+
+  it('returns client errors for invalid and oversized JSON over loopback', async () => {
+    const h = await startQueen(deps(), new QueenAuth('fixture-admin'))
+    try {
+      const post = (body: string) => fetch(h.url, {
+        method: 'POST', body, signal: AbortSignal.timeout(3000),
+        headers: { Authorization: 'Bearer fixture-admin', 'Content-Type': 'application/json' },
+      })
+      expect((await post('{')).status).toBe(400)
+      expect((await post(' '.repeat(4 * 1024 * 1024 + 1))).status).toBe(413)
+    } finally { await h.close() }
+  })
   it('lista tools e chama main-owned tools via Streamable HTTP + bearer', async () => {
     const notify = vi.fn()
     const auth = new QueenAuth('tok')
@@ -151,7 +169,7 @@ describe('Queen integration (real MCP client)', () => {
       expect(fullNames.length).toBe(45)
 
       // sessão B: token por-pane de nó scout → só matriz scout (+ handoff_* + catalog_search + recipe/cron leitura)
-      const scout = await connect(h.url, paneToken('tok', 'scout-pane'))
+      const scout = await connect(h.url, auth.issuePaneToken('scout-pane'))
       const scoutNames = (await scout.client.listTools()).tools.map((t) => t.name)
       expect(scoutNames).toContain('list_terminals')
       expect(scoutNames).toContain('read_inbox')
@@ -193,13 +211,14 @@ describe('Queen integration (real MCP client)', () => {
     const d = deps()
     d.agentTree.open({ id: 'orch-pane', name: 'maestro', command: 'claude', role: 'orchestrator' })
     d.agentTree.open({ id: 'worker-pane', name: 'exec', command: 'claude', role: 'executor' })
-    const h = await startQueen(d, new QueenAuth('tok'))
+    const auth = new QueenAuth('tok')
+    const h = await startQueen(d, auth)
     try {
-      const orch = await connect(h.url, paneToken('tok', 'orch-pane'))
+      const orch = await connect(h.url, auth.issuePaneToken('orch-pane'))
       const orchNames = (await orch.client.listTools()).tools.map((t) => t.name)
       expect(orchNames).toContain('agent_invoke')
 
-      const worker = await connect(h.url, paneToken('tok', 'worker-pane'))
+      const worker = await connect(h.url, auth.issuePaneToken('worker-pane'))
       const workerNames = (await worker.client.listTools()).tools.map((t) => t.name)
       expect(workerNames).not.toContain('agent_invoke')
       expect(workerNames).toContain('handoff_submit')
@@ -213,9 +232,10 @@ describe('Queen integration (real MCP client)', () => {
     const d = deps()
     d.agentTree.open({ id: 'orch-pane', name: 'maestro', command: 'claude', role: 'orchestrator' })
     d.agentTree.open({ id: 'worker-pane', name: 'exec-1', command: 'claude', role: 'executor', parentId: 'orch-pane' })
-    const h = await startQueen(d, new QueenAuth('tok'))
+    const auth = new QueenAuth('tok')
+    const h = await startQueen(d, auth)
     try {
-      const w = await connect(h.url, paneToken('tok', 'worker-pane'))
+      const w = await connect(h.url, auth.issuePaneToken('worker-pane'))
       const bad = await w.client.callTool({ name: 'handoff_submit', arguments: { status: 'done', summary: 'curto', artifacts: [] } })
       expect(bad.isError).toBe(true)
       expect((bad.content as { text?: string }[]).map((c) => c.text ?? '').join(' ')).toMatch(/refaça/)

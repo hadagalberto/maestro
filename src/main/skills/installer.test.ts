@@ -39,6 +39,19 @@ afterEach(() => { rmSync(root, { recursive: true, force: true }) })
 const withMarker = (body: string) => `${body}\n<!-- managed-by: maestro -->\n`
 
 describe('installSkill', () => {
+  it('rejects a destination outside the skills directory and Windows device or stream paths', () => {
+    const targetDir = join(root, 'skills')
+    mkdirSync(targetDir)
+    const files = [{ rel: 'SKILL.md', content: Buffer.from('fixture skill') }]
+    expect(() => installSkill({ id: '../sibling', files, targetDir })).toThrow(/inválido/)
+    expect(existsSync(join(root, 'sibling'))).toBe(false)
+    // Windows reserves device names and uses a colon to name an alternate data stream.
+    // https://learn.microsoft.com/windows/win32/fileio/naming-a-file
+    for (const rel of ['nested/NUL.txt', 'nested/file.txt:stream', 'nested/.. /file']) {
+      expect(safeRel(rel)).toBeNull()
+    }
+    expect(safeRel('nested/.metadata')).toBe('nested/.metadata')
+  })
   it('staging→rename: escreve os arquivos e injeta o marker no SKILL.md', () => {
     const r = installSkill({
       id: 'my-skill',

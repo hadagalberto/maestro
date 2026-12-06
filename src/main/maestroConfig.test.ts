@@ -2,14 +2,28 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const files = new Map<string, string>()
 vi.mock('node:fs/promises', () => ({
-  readFile: vi.fn(async (p: string) => { if (!files.has(p)) { const e: any = new Error('ENOENT'); e.code = 'ENOENT'; throw e } return files.get(p) }),
   writeFile: vi.fn(async (p: string, c: string) => { files.set(p, c) }),
+}))
+vi.mock('./files/readBoundedFile', () => ({
+  readBoundedFile: async (p: string) => {
+    const data = files.get(p)
+    if (data === undefined) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
+    return Buffer.from(data, 'utf8')
+  },
 }))
 import { loadMaestroConfig, scaffoldMaestroConfig } from './maestroConfig'
 
 beforeEach(() => files.clear())
 
 describe('loadMaestroConfig', () => {
+  it('reports an unresolved YAML alias as a configuration problem', async () => {
+    // YAML 1.2.2 section 7.1 requires a prior anchor for every alias.
+    // https://yaml.org/spec/1.2.2/#71-alias-nodes
+    files.set('/m.yml', 'version: 1\nprofiles: *unknown\n')
+    expect(await loadMaestroConfig('/m.yml')).toMatchObject({
+      ok: false, problems: [{ kind: 'syntax', message: expect.stringMatching(/alias/i) }],
+    })
+  })
   it('ausente -> {ok:absent}', async () => {
     expect(await loadMaestroConfig('/no.yml')).toEqual({ ok: 'absent' })
   })

@@ -128,7 +128,7 @@ export const configSet = z.object({
 const scrollbackId = z.string().regex(/^[a-zA-Z0-9-]{1,64}$/)
 export const scrollbackSave = z.object({ id: scrollbackId, data: z.string() })
 export const scrollbackLoad = z.object({ id: scrollbackId })
-export const shellOpen = z.object({ url: z.url() })
+export const shellOpen = z.object({ url: z.url({ protocol: /^https?$/ }) })
 
 export const profileEntrySchema = z.object({
   name: z.string().optional(),

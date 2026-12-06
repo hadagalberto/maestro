@@ -1,13 +1,15 @@
 import which from 'which'
 import { constants } from 'node:fs'
-import { open, readFile, readdir, realpath } from 'node:fs/promises'
+import { open, readdir, realpath } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 import { captureOnce, type CaptureResult } from '../discussion/captureOnce'
 import { parseGrep } from './parseGrep'
+import { readBoundedFile } from './readBoundedFile'
+import { matchLines, RegexMatcher } from './searchMatches'
 import type { SearchFileResult, SearchOptions, FileContent } from '@shared/files'
 
-type Capture = (o: { command: string; args?: string[]; cwd: string; timeoutMs?: number }) => Promise<CaptureResult>
+type Capture = (o: { command: string; args?: string[]; cwd: string; timeoutMs?: number; stripEscapes?: boolean }) => Promise<CaptureResult>
 const SKIP = new Set(['node_modules', '.git', 'dist', 'out', 'release', '.planning'])
 const MAX_FILES = 20_000
 const MAX_BYTES = 512 * 1024
@@ -29,7 +31,7 @@ export class FileService {
 
   async listFiles(root: string): Promise<string[]> {
     if (await this.isRepo(root)) {
-      const r = await this.cap({ command: this.git()!, args: ['ls-files', '--cached', '--others', '--exclude-standard', '-z'], cwd: root })
+      const r = await this.cap({ command: this.git()!, args: ['ls-files', '--cached', '--others', '--exclude-standard', '-z'], cwd: root, stripEscapes: false })
       return r.stdout.split('\0').filter(Boolean).slice(0, MAX_FILES)
     }
     return this.walk(root)
@@ -56,14 +58,15 @@ export class FileService {
   async search(root: string, query: string, opts: SearchOptions): Promise<SearchFileResult[]> {
     if (!query) return []
     if (await this.isRepo(root)) {
-      const args = ['grep', '-n', '-I', '--untracked']
+      const args = ['grep', '-n', '-z', '-I', '--no-color', '--untracked']
       if (!opts.caseSensitive) args.push('-i')
       if (opts.wholeWord) args.push('-w')
       args.push(opts.regex ? '-E' : '-F', '-e', query)
-      const r = await this.cap({ command: this.git()!, args, cwd: root })
+      const r = await this.cap({ command: this.git()!, args, cwd: root, stripEscapes: false })
       // git grep exit: 0 = matches, 1 = no matches, >1 = error (e.g. bad regex)
-      if ((r.code ?? 0) > 1) throw new Error((r.stderr || 'busca falhou').trim())
-      return parseGrep(r.stdout).slice(0, 50)
+      if (r.code === 1) return []
+      if (r.code !== 0) throw new Error((r.stderr || 'busca falhou').trim())
+      return parseGrep(r.stdout, 200, true).slice(0, 50)
     }
     return this.walkSearch(root, query, opts)
   }
@@ -73,14 +76,17 @@ export class FileService {
     if (!re) return []
     const files = await this.walk(root)
     const results: SearchFileResult[] = []
-    for (const f of files) {
-      if (results.length >= 50) break
-      let content: string
-      try { content = await readFile(join(root, f), 'utf8') } catch { continue }
-      if (content.includes('\0')) continue
-      const matches = content.split('\n').map((text, i) => ({ line: i + 1, text })).filter((m) => re.test(m.text)).slice(0, 200)
-      if (matches.length) results.push({ path: f, matches })
-    }
+    const matcher = opts.regex ? new RegexMatcher(re, AbortSignal.timeout(10_000)) : null
+    try {
+      for (const f of files) {
+        if (results.length >= 50) break
+        let content: string
+        try { content = (await readBoundedFile(join(root, f), MAX_BYTES)).toString('utf8') } catch { continue }
+        if (content.includes('\0')) continue
+        const matches = matcher ? await matcher.match(content) : matchLines(content, re)
+        if (matches.length) results.push({ path: f, matches })
+      }
+    } finally { await matcher?.close() }
     return results
   }
   private toRegExp(query: string, opts: SearchOptions): RegExp | null {

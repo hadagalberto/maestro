@@ -17,7 +17,8 @@ export function safeRel(rel: string): string | null {
   if (rel.startsWith('/') || rel.startsWith('\\')) return null
   if (/^[a-zA-Z]:/.test(rel)) return null
   const segments = rel.split(/[\\/]/)
-  if (segments.some((s) => s === '..' || s === '')) return null
+  if (segments.some((s) => !s || s === '..' || s.includes(':') ||
+    (s !== '.' && /[. ]$/.test(s)) || /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(s))) return null
   return rel
 }
 
@@ -38,6 +39,7 @@ export interface InstallInput {
 
 export function installSkill(input: InstallInput): { path: string } {
   const { id, files, targetDir } = input
+  if (!/^[a-z0-9][a-z0-9-]*$/i.test(id) || safeRel(id) == null) throw new Error('id de skill inválido')
   const dest = join(targetDir, id)
 
   if (existsSync(dest)) {

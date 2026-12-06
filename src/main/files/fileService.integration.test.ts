@@ -32,4 +32,11 @@ describe('FileService (real repo)', () => {
     const c = await svc.read(root, 'src/app.ts')
     expect(c.content).toContain('greet'); expect(c.binary).toBe(false)
   })
+  it('returns a selectable path for Git matches in non-ASCII filenames', async () => {
+    writeFileSync(join(root, 'café [1].md'), 'unique: search text\n')
+    // git-grep(1) defines -z as verbatim path output without core.quotePath encoding.
+    // https://git-scm.com/docs/git-grep#Documentation/git-grep.txt--z
+    expect(await svc.search(root, 'unique:', { regex: false, caseSensitive: true, wholeWord: false }))
+      .toEqual([{ path: 'café [1].md', matches: [{ line: 1, text: 'unique: search text' }] }])
+  })
 })

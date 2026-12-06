@@ -51,9 +51,17 @@ describe('ConfigStore v3', () => {
   it('getOrCreateQueenToken gera uma vez e reusa', () => {
     const cs = new ConfigStore()
     const t1 = cs.getOrCreateQueenToken()
-    expect(t1).toMatch(/^[0-9a-f]{48}$/)
+    expect(t1).toMatch(/^q1_[0-9a-f]{48}$/)
     expect(cs.getOrCreateQueenToken()).toBe(t1)
     expect(cs.get().queenToken).toBe(t1)
+  })
+  it('rotates the legacy admin credential once and preserves other stored fields', () => {
+    const oldToken = '0'.repeat(48)
+    data.config = { ...DEFAULT_CONFIG, currentProject: '/fixture', queenToken: oldToken }
+    const token = new ConfigStore().getOrCreateQueenToken()
+    expect(token).not.toBe(oldToken)
+    expect(new ConfigStore().getOrCreateQueenToken()).toBe(token)
+    expect(new ConfigStore().get().currentProject).toBe('/fixture')
   })
   it('queenPort default 4517', () => {
     expect(new ConfigStore().get().settings.queenPort).toBe(4517)

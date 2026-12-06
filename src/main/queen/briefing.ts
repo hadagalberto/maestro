@@ -167,14 +167,14 @@ export class BriefingInjector {
   private doNudge(terminalId: string): void {
     const p = this.pending.get(terminalId)
     if (!p) return
-    p.nudgeTimer = null
-    this.pending.delete(terminalId)
-    if (!p.nudge) return
+    if (!p.nudge) { this.clear(terminalId); return }
     // segundo CR solto às vezes libera paste pendente; depois o nudge textual
     this.deps.write(terminalId, '\r')
-    setTimeout(() => {
+    p.nudgeTimer = setTimeout(() => {
+      this.pending.delete(terminalId)
       submit(this.deps.write, terminalId, p.nudge)
-    }, 200).unref?.()
+    }, 200)
+    this.unref(p.nudgeTimer)
   }
 
   private clear(terminalId: string): void {

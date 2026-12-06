@@ -23,7 +23,8 @@ vi.mock('electron-store', () => ({
   }),
 }))
 
-import { registerIpc, type RouterDeps } from './ipcRouter'
+import { makeSenderGuard, registerIpc, type RouterDeps } from './ipcRouter'
+import { shell } from 'electron'
 import { MissionStore } from './missions/missionStore'
 import { DiscussionRunner } from './discussion/discussionRunner'
 import { DiscussionStore } from './discussion/discussionStore'
@@ -111,6 +112,7 @@ function makeDeps(opts?: {
     suggestProfile: () => null,
     notifyTask: vi.fn(),
     mcpAugment,
+    revokePaneToken: vi.fn(),
     skillsAugment,
     emitSkillsChanged,
     skills: {
@@ -153,6 +155,41 @@ function makeDeps(opts?: {
 beforeEach(() => {
   handlers.clear()
   mem.clear()
+})
+
+describe('privileged IPC boundary', () => {
+  function sender(url: string, id = 12, parent: object | null = null) {
+    return { sender: { id }, senderFrame: { url, parent } } as unknown as Electron.IpcMainInvokeEvent
+  }
+
+  it('allows the actual top-level document and rejects lookalike origins and subframes', () => {
+    // Electron security recommendations 13 and 17 require the intended IPC sender.
+    // https://www.electronjs.org/docs/latest/tutorial/security
+    const guard = makeSenderGuard('http://localhost:5173', () => 12)
+    expect(guard(sender('http://localhost:5173/#pane'))).toBe(true)
+    expect(guard(sender('http://localhost:51730/'))).toBe(false)
+    expect(guard(sender('http://localhost:5173/other'))).toBe(false)
+    expect(guard(sender('http://localhost:5173/', 13))).toBe(false)
+    expect(guard(sender('http://localhost:5173/', 12, {}))).toBe(false)
+    expect(guard(sender('file:///fixture/renderer/index.html'))).toBe(false)
+  })
+
+  it('recognizes only its own packaged file', () => {
+    const guard = makeSenderGuard('file:///fixture/renderer/index.html', () => 12)
+    expect(guard(sender('file:///fixture/renderer/index.html'))).toBe(true)
+    expect(guard(sender('file:///fixture/project/index.html'))).toBe(false)
+  })
+
+  it('hands only HTTP(S) links to the system browser', async () => {
+    const { deps } = makeDeps()
+    vi.mocked(shell.openExternal).mockClear().mockResolvedValue(undefined)
+    registerIpc(deps)
+    expect(() => invoke('shell:openExternal', { url: 'fixture-handler:open' })).toThrow()
+    expect(() => invoke('shell:openExternal', { url: 'file:///fixture/document' })).toThrow()
+    expect(shell.openExternal).not.toHaveBeenCalled()
+    await invoke('shell:openExternal', { url: 'https://example.invalid/' })
+    expect(shell.openExternal).toHaveBeenCalledExactlyOnceWith('https://example.invalid/')
+  })
 })
 
 describe('ipcRouter ciclo de vida da discussão', () => {

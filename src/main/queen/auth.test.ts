@@ -27,11 +27,11 @@ describe('QueenAuth.resolveToken (F4 token por-pane)', () => {
     expect(a.resolveToken('Bearer secrettoken')).toEqual({ ok: true, terminalId: null })
   })
   it('token por-pane → ok, terminalId preservado', () => {
-    expect(a.resolveToken('Bearer secrettoken.pane-42')).toEqual({ ok: true, terminalId: 'pane-42' })
+    expect(a.resolveToken('Bearer ' + a.issuePaneToken('pane-42'))).toEqual({ ok: true, terminalId: 'pane-42' })
   })
   it('split no PRIMEIRO ponto (UUID do pane não contém ".")', () => {
     // (defensivo) mesmo que houvesse ponto extra, a base é só até o 1º ponto
-    const r = a.resolveToken('Bearer secrettoken.abc.def')
+    const r = a.resolveToken('Bearer ' + a.issuePaneToken('abc.def'))
     expect(r.ok).toBe(true)
     expect(r.terminalId).toBe('abc.def')
   })
@@ -45,11 +45,16 @@ describe('QueenAuth.resolveToken (F4 token por-pane)', () => {
     expect(a.resolveToken(undefined)).toEqual({ ok: false, terminalId: null })
     expect(a.resolveToken('secrettoken.p')).toEqual({ ok: false, terminalId: null })
   })
-  it('trailing dot → terminalId null (não string vazia)', () => {
-    expect(a.resolveToken('Bearer secrettoken.')).toEqual({ ok: true, terminalId: null })
+  it('recusa token admin alterado e troca de identidade em um token de pane', () => {
+    // A credential issued for one pane authorizes exactly that pane.
+    const [secret] = a.issuePaneToken('scout').split('.')
+    a.issuePaneToken('orchestrator')
+    for (const token of ['secrettoken.', 'secrettoken.orchestrator', secret, secret + '.orchestrator']) {
+      expect(a.resolveToken('Bearer ' + token)).toEqual({ ok: false, terminalId: null })
+    }
   })
   it('checkToken delega a resolveToken', () => {
-    expect(a.checkToken('Bearer secrettoken.pane-9')).toBe(true)
+    expect(a.checkToken('Bearer ' + a.issuePaneToken('pane-9'))).toBe(true)
     expect(a.checkToken('Bearer wrong')).toBe(false)
   })
 })

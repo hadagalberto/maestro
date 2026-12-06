@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ActivityLog } from './activityLog'
@@ -10,6 +10,12 @@ beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'maestro-al-')); file = join
 afterEach(() => { rmSync(dir, { recursive: true, force: true }) })
 
 describe('ActivityLog', () => {
+  it('skips null and non-record JSON when filtering a restored log', () => {
+    writeFileSync(file, 'null\n"junk"\n{"id":"one","ts":1,"category":"pane","level":"info","message":"fixture"}\n')
+    expect(new ActivityLog(file).list({ category: 'pane' })).toEqual([
+      { id: 'one', ts: 1, category: 'pane', level: 'info', message: 'fixture' },
+    ])
+  })
   it('append gera id + ts do now injetado', () => {
     const log = new ActivityLog(file, () => 42)
     const r = log.append({ category: 'pane', level: 'info', message: 'pane encerrado' })

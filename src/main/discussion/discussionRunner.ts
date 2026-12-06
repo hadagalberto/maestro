@@ -64,7 +64,9 @@ export class DiscussionRunner {
         else if (ev.type === 'card') { disc.cards.push(ev.card); persist() }
         if (ev.type === 'awaiting-approval') {
           disc.status = 'awaiting-approval'; persist(); this.deps.emit(id, { type: 'status', status: 'awaiting-approval' })
-          const approval = await new Promise<{ approve: boolean }>((r) => this.approvals.set(id, r))
+          const approval = ac.signal.aborted
+            ? { approve: false }
+            : await new Promise<{ approve: boolean }>((r) => this.approvals.set(id, r))
           this.approvals.delete(id)
           res = await gen.next(approval as never)
         } else { res = await gen.next() }
@@ -78,6 +80,7 @@ export class DiscussionRunner {
     } finally {
       this.aborts.delete(id)
       this.deleted.delete(id)
+      this.done.delete(id)
     }
   }
 

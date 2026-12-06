@@ -13,12 +13,15 @@ export function parseBranchLine(line: string): BranchInfo {
   return { branch, ahead: ahead ? Number(ahead) : 0, behind: behind ? Number(behind) : 0 }
 }
 
-export function parseNumstat(s: string): Record<string, { added: number; deleted: number }> {
-  const out: Record<string, { added: number; deleted: number }> = {}
-  for (const line of s.split('\n')) {
-    if (!line.trim()) continue
-    const [a, d, ...rest] = line.split('\t')
-    const path = rest.join('\t')
+export function parseNumstat(s: string, nul = false): Record<string, { added: number; deleted: number }> {
+  const out: Record<string, { added: number; deleted: number }> = Object.create(null)
+  const records = s.split(nul ? '\0' : '\n')
+  for (let i = 0; i < records.length; i++) {
+    const fields = /^(\d+|-)\t(\d+|-)\t([\s\S]*)$/.exec(records[i])
+    if (!fields) continue
+    const [, a, d, name] = fields
+    // diff-format(5): an empty pathname field prefixes the old and new paths of a rename.
+    const path = nul && !name ? records[i += 2] : name
     if (!path) continue
     out[path] = { added: a === '-' ? 0 : Number(a), deleted: d === '-' ? 0 : Number(d) }
   }
@@ -45,7 +48,7 @@ export function parsePorcelain(z: string): { branch: BranchInfo; files: Porcelai
     const t = tokens[i]
     if (!t) continue
     const x = t[0]; const y = t[1]; const path = t.slice(3)
-    if (x === 'R' || x === 'C') i++ // rename/copy: next token is the original path — consume it
+    if (x === 'R' || x === 'C' || y === 'R' || y === 'C') i++ // rename/copy has a second pathname token
     // unstaged = Y not space OR untracked (?? has x === '?'); the latter is implied by y !== ' ' but kept explicit for clarity
     files.push({ path, x, y, status: codeToStatus(x, y), staged: x !== ' ' && x !== '?', unstaged: y !== ' ' || x === '?' })
   }

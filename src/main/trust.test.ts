@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
-import { isTrusted, isUnder } from './trust'
+import { resolve, parse, join } from 'node:path'
+import { canonical, isTrusted, isUnder } from './trust'
 
 // realpath is mocked to identity (no FS) so tests are deterministic and cross-platform.
 vi.mock('node:fs', () => ({ realpathSync: { native: (p: string) => p } }))
@@ -11,6 +12,13 @@ describe('isUnder', () => {
   it('subpasta conta', () => expect(isUnder('/a/b/c', '/a/b')).toBe(true))
   it('prefixo de string que NÃO é subpasta não conta', () => expect(isUnder('/a/bc', '/a/b')).toBe(false))
   it('fora não conta', () => expect(isUnder('/x', '/a/b')).toBe(false))
+  it('recognizes the filesystem root and descendants named with two leading dots', () => {
+    const root = parse(resolve('.')).root
+    expect(canonical(root)).toBe(process.platform === 'win32' ? root.toLowerCase() : root)
+    const parent = join(root, 'fixture')
+    expect(isUnder(join(parent, '..cache'), parent)).toBe(true)
+    expect(isUnder(join(root, 'sibling'), parent)).toBe(false)
+  })
 })
 
 describe('isTrusted', () => {

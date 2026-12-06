@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { FileContent, SearchFileResult, SearchOptions } from '@shared/files'
+import { useProject } from './projectStore'
 
 interface FilesStore {
   files: string[]
@@ -13,10 +14,38 @@ interface FilesStore {
   search: (query: string, opts: SearchOptions) => Promise<void>
 }
 
+let listing = 0, reading = 0, searching = 0
+const empty = { files: [], loaded: false, viewer: null, results: [], searching: false }
+
 export const useFiles = create<FilesStore>((set) => ({
-  files: [], loaded: false, viewer: null, results: [], searching: false,
-  loadFiles: async () => { const files = await window.term.invoke('files:list', undefined); set({ files, loaded: true }) },
-  openFile: async (path) => { const viewer = await window.term.invoke('files:read', { path }); set({ viewer }) },
-  closeViewer: () => set({ viewer: null }),
-  search: async (query, opts) => { set({ searching: true }); try { set({ results: await window.term.invoke('files:search', { query, opts }) }) } finally { set({ searching: false }) } },
+  ...empty,
+  loadFiles: async () => {
+    const request = ++listing
+    const files = await window.term.invoke('files:list', undefined)
+    if (request === listing) set({ files, loaded: true })
+  },
+  openFile: async (path) => {
+    const request = ++reading
+    const viewer = await window.term.invoke('files:read', { path })
+    if (request === reading) set({ viewer })
+  },
+  closeViewer: () => { reading++; set({ viewer: null }) },
+  search: async (query, opts) => {
+    const request = ++searching
+    set({ searching: true })
+    try {
+      const results = await window.term.invoke('files:search', { query, opts })
+      if (request === searching) set({ results })
+    } finally {
+      if (request === searching) set({ searching: false })
+    }
+  },
 }))
+
+useProject.subscribe((next, previous) => {
+  if (next.currentProject === previous.currentProject) return
+  listing++
+  reading++
+  searching++
+  useFiles.setState(empty)
+})

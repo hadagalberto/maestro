@@ -14,7 +14,7 @@ describe('FileService', () => {
     expect(await svc(c).listFiles('/r')).toEqual(['a.ts', 'b.ts'])
   })
   it('search monta flags (regex/case/word) e parseia', async () => {
-    const c = cap((a) => { if (a.includes('rev-parse')) return { stdout: 'true' }; if (a[0] === 'grep') return { stdout: 'a.ts:1:hello\n' }; return {} })
+    const c = cap((a) => { if (a.includes('rev-parse')) return { stdout: 'true' }; if (a[0] === 'grep') return { stdout: ['a.ts', '1', 'hello\n'].join('\0') }; return {} })
     const r = await svc(c).search('/r', 'hello', { regex: true, caseSensitive: false, wholeWord: true })
     expect(r).toEqual([{ path: 'a.ts', matches: [{ line: 1, text: 'hello' }] }])
     const grepCall = c.mock.calls.find((x) => (x[0] as { args: string[] }).args[0] === 'grep')!

@@ -32,4 +32,14 @@ describe('GitService (real repo)', () => {
     s = await svc.status(root)
     expect(s.unstaged.find((f) => f.path === 'a.txt')?.added).toBeGreaterThanOrEqual(1)
   })
+  it('stages only the literal filename when other files match its Git pathspec', async () => {
+    writeFileSync(join(root, 'file[1].txt'), 'literal\n')
+    writeFileSync(join(root, 'file1.txt'), 'distinct\n')
+    // Git treats [1] as a pattern unless --literal-pathspecs precedes the subcommand.
+    // https://git-scm.com/docs/git#Documentation/git.txt---literal-pathspecs
+    expect(await svc.stage(root, 'file[1].txt')).toEqual({ ok: true })
+    expect(runGit(root, 'diff', '--cached', '--name-only').trim()).toBe('file[1].txt')
+    expect(await svc.unstage(root, 'file[1].txt')).toEqual({ ok: true })
+    expect(runGit(root, 'diff', '--cached', '--name-only').trim()).toBe('')
+  })
 })

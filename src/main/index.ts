@@ -1,7 +1,7 @@
 import { app, BrowserWindow, Menu, session, Notification, net } from 'electron'
 import { join, dirname, sep } from 'node:path'
 import { homedir } from 'node:os'
-import { fileURLToPath } from 'node:url'
+import { pathToFileURL } from 'node:url'
 import { writeFileSync, rmSync, readFileSync } from 'node:fs'
 import { ConfigStore } from './configStore'
 import { ScrollbackStore } from './scrollbackStore'
@@ -33,7 +33,7 @@ import { discussionEventChannel, type ProjectState } from '@shared/ipc'
 import type { QueenInfo } from '@shared/queen'
 import { randomUUID } from 'node:crypto'
 import { projectPathFromArgs, userArgs } from './cliArgs'
-import { applyMcp } from './mcp/inject'
+import { augmentPaneMcp } from './mcp/inject'
 import { SkillScanner } from './skills/scanner'
 import { uninstallSkill } from './skills/installer'
 import { ensureEnforcerFiles, resolveAllowedSkills, skillsAugment as computeSkillsAugment } from './skills/enforcer'
@@ -42,6 +42,7 @@ import { cliFromCommand } from './skills/cliAdapters'
 import { CatalogStore } from './catalog/catalogStore'
 import { MultiRegistry } from './catalog/multiRegistry'
 import { effectiveRegistrySources, addRegistrySource, removeRegistrySource, toggleRegistrySource } from './catalog/registriesConfig'
+import { fetchRegistryBytes, MAX_FILE_BYTES, MAX_INDEX_BYTES } from './catalog/registryFetch'
 import { installCatalogItem, installedClisForCatalogItem, uninstallCatalogItem } from './catalog/installByType'
 import type { SkillCli, SkillInfo, CatalogSearchResult, CatalogIndex, CatalogItemType } from '@shared/skills'
 import type { RegistrySourceConfig } from '@shared/registries'
@@ -64,7 +65,8 @@ import { ActivityLog, type ActivityInput } from './history/activityLog'
 import type { TokenUsageFilter, ActivityFilter } from '@shared/history'
 import { StatusService } from './status/statusService'
 
-const DEV_URL = process.env['ELECTRON_RENDERER_URL'] ?? 'http://localhost:5173'
+const DEV_URL = app.isPackaged ? undefined : process.env['ELECTRON_RENDERER_URL']
+const RENDERER_FILE = join(__dirname, '../renderer/index.html')
 const scrollbackStore = new ScrollbackStore(join(app.getPath('userData'), 'scrollback'))
 
 let win: BrowserWindow | null = null
@@ -90,7 +92,10 @@ const project = new ProjectManager(config, (s: ProjectState) => {
 const discussionStore = new DiscussionStore()
 const discussion = new DiscussionRunner({
   store: discussionStore,
-  makeAdapter: () => new CliAdapter((pid) => project.effectiveEntries()[pid]),
+  makeAdapter: () => {
+    const entries = project.effectiveEntries()
+    return new CliAdapter((pid) => Object.hasOwn(entries, pid) ? entries[pid] : undefined)
+  },
   projectProfileIds: () => project.projectEntryIds(),
   projectRoot: () => config.get().currentProject,
   isTrusted: (root) => isTrusted(root, config.get().trust),
@@ -150,16 +155,6 @@ const telemetry = new TelemetryService({
 // F5 — skills instaladas + catálogo (marketplace OSS).
 const skillScanner = new SkillScanner({ home: homedir(), projectRoot: () => config.get().currentProject })
 const catalogStore = new CatalogStore()
-const FETCH_TIMEOUT_MS = 10_000
-async function fetchViaNet(url: string): Promise<Response> {
-  const ac = new AbortController()
-  const timer = setTimeout(() => ac.abort(), FETCH_TIMEOUT_MS)
-  try {
-    const res = await net.fetch(url, { signal: ac.signal })
-    if (!res.ok) throw new Error(`HTTP ${res.status} ao buscar ${url}`)
-    return res
-  } finally { clearTimeout(timer) }
-}
 // core (marketplace unificado) — index bundled em resources/registry (empacotado via
 // electron-builder.yml extraResources, FORA do asar). Dev: resolve relativo à raiz do
 // projeto (app.getAppPath() aponta pra lá antes do build); empacotado: process.resourcesPath.
@@ -188,13 +183,11 @@ function readBundledRegistryFile(rel: string): Buffer | null {
 // permite uma fonte apontar direto pro index.json de um checkout local do maestro-registry
 // sem precisar de um servidor HTTP — ver docs no topo de registriesConfig.ts sobre o formato
 // de URL esperado (`file:///C:/caminho/sem/barra/final`).
-async function fetchTextMulti(url: string): Promise<string> {
-  if (url.startsWith('file://')) return readFileSync(fileURLToPath(url), 'utf8')
-  return (await fetchViaNet(url)).text()
+async function fetchTextMulti(url: string, localBase?: string): Promise<string> {
+  return (await fetchRegistryBytes(url, MAX_INDEX_BYTES, net.fetch, localBase)).toString('utf8')
 }
-async function fetchBinMulti(url: string): Promise<Buffer> {
-  if (url.startsWith('file://')) return readFileSync(fileURLToPath(url))
-  return Buffer.from(await (await fetchViaNet(url)).arrayBuffer())
+async function fetchBinMulti(url: string, localBase?: string): Promise<Buffer> {
+  return fetchRegistryBytes(url, MAX_FILE_BYTES, net.fetch, localBase)
 }
 // F8 — substitui o RegistryClient único por um MultiRegistry: uma instância de
 // RegistryClient por fonte HABILITADA em settings.registries (ou o fallback singular
@@ -375,6 +368,7 @@ ptyHost.onData = (id, data) => {
   statusService?.noteOutput(id, data)
 }
 ptyHost.onExit = (id, code) => {
+  queenAuth?.revokePaneToken(id)
   const node = agentTree.get(id)
   // HISTÓRICO: captura ANTES de markExited apagar o node do AgentTree caso `close` já
   // tenha sido chamado por outro caminho — missionId/node.name precisam estar vivos aqui.
@@ -463,6 +457,7 @@ const cronService = new CronService({
   onChanged: emitCronChanged,
 })
 let queen: QueenHandle | null = null
+let queenAuth: QueenAuth | null = null
 let mcpConfigPath: string | null = null
 let enforcerPaths: { settingsPath: string; hookPath: string } | null = null
 function queenInfo(): QueenInfo {
@@ -504,6 +499,9 @@ function createWindow(): void {
     },
   })
   win.once('ready-to-show', () => win?.show())
+  win.webContents.on('will-navigate', (event) => event.preventDefault())
+  win.webContents.on('will-redirect', (event) => event.preventDefault())
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   // Menu de contexto (botão direito): copiar/colar/selecionar tudo. Necessário em
   // terminais (Ctrl+V é literal ^V no shell) e como a menu bar nativa foi removida.
   win.webContents.on('context-menu', (_e, params) => {
@@ -514,8 +512,8 @@ function createWindow(): void {
       { role: 'selectAll' },
     ]).popup({ window: win ?? undefined })
   })
-  if (process.env['ELECTRON_RENDERER_URL']) win.loadURL(DEV_URL)
-  else win.loadFile(join(__dirname, '../renderer/index.html'))
+  if (DEV_URL) void win.loadURL(DEV_URL)
+  else void win.loadFile(RENDERER_FILE)
 }
 
 function openProjectFromArgs(argv: string[], cwd: string): void {
@@ -536,7 +534,7 @@ app.whenReady().then(async () => {
   if (!gotSingleInstanceLock) return
   // Em dev (renderer servido pelo vite), o header CSP bloquearia o preâmbulo inline
   // do react-refresh ("can't detect preamble") — o meta CSP do index.html continua valendo.
-  if (!process.env['ELECTRON_RENDERER_URL']) {
+  if (!DEV_URL) {
     session.defaultSession.webRequest.onHeadersReceived((d, cb) =>
       cb({ responseHeaders: { ...d.responseHeaders,
         'Content-Security-Policy': ["default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:"],
@@ -549,6 +547,8 @@ app.whenReady().then(async () => {
   // estilo "Originals", idempotente): ambos precisam rodar antes do 1º spawn de pane.
   enforcerPaths = ensureEnforcerFiles(app.getPath('userData'))
   seedRoleSkills(homedir())
+  const auth = new QueenAuth(config.getOrCreateQueenToken())
+  queenAuth = auth
   queen = await startQueen({
     discussionRunner: discussion,
     discussionStore,
@@ -621,7 +621,7 @@ app.whenReady().then(async () => {
     },
     // --- HISTÓRICO ---
     history: { logActivity: history.logActivity },
-  }, new QueenAuth(config.getOrCreateQueenToken()), { port: config.get().settings.queenPort })
+  }, auth, { port: config.get().settings.queenPort })
   // publish url+token for agents/users (the panel references this file)
   try {
     const queenFile = join(app.getPath('userData'), 'queen.json')
@@ -636,7 +636,8 @@ app.whenReady().then(async () => {
   } catch { /* non-fatal */ }
   registerIpc({
     config, ptyHost, project, discussion, discussionStore, agentTree,
-    isTrustedSender: makeSenderGuard(DEV_URL, app.isPackaged),
+    isTrustedSender: makeSenderGuard(DEV_URL ?? pathToFileURL(RENDERER_FILE).href,
+      () => win && !win.isDestroyed() ? win.webContents.id : undefined),
     scrollback: scrollbackStore,
     queenInfo,
     bridge,
@@ -654,17 +655,11 @@ app.whenReady().then(async () => {
     briefing,
     emitHandoffsChanged,
     currentProjectRoot: () => config.get().currentProject,
-    suggestProfile: () => {
-      const entries = project.effectiveEntries()
-      const e = entries['claude'] ?? Object.values(entries).find((x) => x.discuss)
-      if (!e?.discuss) return null
-      // stdin quando o perfil declara stdin:true OU o template não tem {{prompt}}
-      const stdin = e.discuss.stdin === true || !e.discuss.argsTemplate.includes('{{prompt}}')
-      return { command: e.command, args: [...(e.args ?? []), ...e.discuss.argsTemplate], stdin }
-    },
+    suggestProfile: () => project.suggestProfile(),
     notifyTask: maybeNotify,
     mcpAugment: (command, cwd, terminalId) =>
-      applyMcp(command, cwd, queen ? { url: queen.url, token: queen.token } : null, mcpConfigPath, terminalId),
+      augmentPaneMcp(command, cwd, queen?.url, auth, mcpConfigPath, terminalId),
+    revokePaneToken: (id) => auth.revokePaneToken(id),
     // --- F5 ---
     skills: { scan: () => skillScanner.scan(), uninstall: skillsUninstall },
     catalog: {

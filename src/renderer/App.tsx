@@ -27,7 +27,6 @@ import { useTelemetry } from './store/telemetryStore'
 import { useStatus } from './store/statusStore'
 import { resumeIdFromSessionFile } from './cli/resume'
 import { mountQueenBridge } from './queen/queenBridge'
-import { loadQueenEnv } from './queen/queenInfo'
 import { paneFromProfile, resolveActiveMission } from './missions/paneFromProfile'
 import type { AppConfig, PaneConfig } from '@shared/types'
 import type { Profile, ProjectState } from '@shared/ipc'
@@ -73,7 +72,6 @@ export function App() {
       useSettings.getState().hydrate(cfg.settings)
       cfg.panes.forEach(addPane)
       await useProject.getState().hydrate()
-      await loadQueenEnv()
       void useMissions.getState().refresh()
       void useTelemetry.getState().hydrate()
       void useStatus.getState().hydrate()
@@ -109,6 +107,8 @@ export function App() {
     // trocou de projeto com terminais abertos → pergunta o que fazer com os antigos
     // (snapshot ANTES do autoStart do novo projeto, que roda no effect declarado abaixo)
     if (prev && project.currentProject && prev !== project.currentProject) {
+      setShowGit(false)
+      setShowSearch(false)
       const oldIds = useGrid.getState().panes.map((p) => p.id)
       if (oldIds.length) setSwitchPrompt({ oldIds })
     }

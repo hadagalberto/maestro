@@ -6,8 +6,31 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { setTimeout as delay } from 'node:timers/promises'
+import { readResponseBytes } from '../readResponseBytes'
 
 export type FetchImpl = typeof fetch
+const MAX_IMAGE_JSON = 32 * 1024 * 1024
+const MAX_AUDIO_BYTES = 32 * 1024 * 1024
+const MAX_VIDEO_BYTES = 128 * 1024 * 1024
+const MAX_PREDICTION_JSON = 1024 * 1024
+
+async function request(fetchImpl: FetchImpl, url: string, label: string, init: RequestInit): Promise<Response> {
+  let response: Response
+  try { response = await fetchImpl(url, { ...init, redirect: 'error' }) }
+  catch { throw new Error(`${label}: falha na requisição`) }
+  if (!response.ok) {
+    void response.body?.cancel().catch(() => {})
+    throw new Error(`${label} HTTP ${response.status}`)
+  }
+  return response
+}
+
+async function readJson<T>(response: Response, limit: number): Promise<T> {
+  const content = await readResponseBytes(response, limit)
+  try { return JSON.parse(content.toString('utf8')) as T }
+  catch { throw new Error('resposta JSON inválida do provedor') }
+}
 
 export interface GenerateImageOpts {
   provider: 'imageGoogle' | 'imageOpenai'
@@ -52,18 +75,16 @@ function aspectToOpenAiSize(aspect?: string): string {
 const GEMINI_ASPECTS = new Set(['1:1', '16:9', '9:16', '4:3', '3:4'])
 
 export async function generateImage(opts: GenerateImageOpts, fetchImpl: FetchImpl = fetch): Promise<{ path: string }> {
+  const signal = AbortSignal.timeout(120_000)
   if (opts.provider === 'imageOpenai') {
-    const res = await fetchImpl('https://api.openai.com/v1/images/generations', {
+    const res = await request(fetchImpl, 'https://api.openai.com/v1/images/generations', 'OpenAI image', {
+      signal,
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${opts.apiKey}` },
       body: JSON.stringify({ model: 'gpt-image-1', prompt: opts.prompt, size: aspectToOpenAiSize(opts.aspect), n: 1 }),
     })
-    if (!res.ok) {
-      const detail = await res.text().catch(() => '')
-      throw new Error(`OpenAI image HTTP ${res.status}: ${detail.slice(0, 300)}`)
-    }
-    const body = (await res.json()) as { data?: { b64_json?: string }[] }
-    const b64 = body.data?.[0]?.b64_json
+    const body = await readJson<{ data?: { b64_json?: string }[] } | null>(res, MAX_IMAGE_JSON)
+    const b64 = body?.data?.[0]?.b64_json
     if (!b64) throw new Error('OpenAI image: resposta sem imagem')
     return { path: await saveArtifact(opts.outDir, 'png', Buffer.from(b64, 'base64')) }
   }
@@ -73,20 +94,20 @@ export async function generateImage(opts: GenerateImageOpts, fetchImpl: FetchImp
   const genConfig = opts.aspect && GEMINI_ASPECTS.has(opts.aspect)
     ? { responseModalities: ['TEXT', 'IMAGE'], imageConfig: { aspectRatio: opts.aspect } }
     : { responseModalities: ['TEXT', 'IMAGE'] }
-  const res = await fetchImpl(
+  const res = await request(
+    fetchImpl,
     'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent',
+    'Google image',
     {
+      signal,
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-goog-api-key': opts.apiKey },
       body: JSON.stringify({ contents: [{ parts: [{ text: opts.prompt }] }], generationConfig: genConfig }),
     },
   )
-  if (!res.ok) {
-    const detail = await res.text().catch(() => '')
-    throw new Error(`Google image HTTP ${res.status}: ${detail.slice(0, 300)}`)
-  }
-  const body = (await res.json()) as { candidates?: { content?: { parts?: { inlineData?: { data?: string } }[] } }[] }
-  const b64 = body.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data)?.inlineData?.data
+  const body = await readJson<{ candidates?: { content?: { parts?: { inlineData?: { data?: string } }[] } }[] } | null>(res, MAX_IMAGE_JSON)
+  const parts = body?.candidates?.[0]?.content?.parts
+  const b64 = Array.isArray(parts) ? parts.find((p) => p?.inlineData?.data)?.inlineData?.data : undefined
   if (!b64) throw new Error('Google image: resposta sem imagem')
   return { path: await saveArtifact(opts.outDir, 'png', Buffer.from(b64, 'base64')) }
 }
@@ -95,7 +116,6 @@ interface ReplicatePrediction {
   status?: string
   output?: string | string[]
   urls?: { get?: string }
-  error?: string
 }
 
 // Allowlist de modelos oficiais Replicate para video_generate — o enum na tool (queen/tools.ts)
@@ -115,19 +135,18 @@ async function resolveReplicateOutput(
   first: ReplicatePrediction,
   apiKey: string,
   fetchImpl: FetchImpl,
+  signal: AbortSignal,
   maxPolls = 150,
   delayMs = 2000,
 ): Promise<string | null> {
   let cur = first
   let tries = 0
   while (cur.status !== 'succeeded' && cur.status !== 'failed' && cur.status !== 'canceled' && cur.urls?.get && tries < maxPolls) {
-    await new Promise((r) => setTimeout(r, delayMs))
-    const poll = await fetchImpl(cur.urls.get, { headers: { authorization: `Bearer ${apiKey}` } })
-    if (!poll.ok) {
-      const detail = await poll.text().catch(() => '')
-      throw new Error(`Replicate poll HTTP ${poll.status}: ${detail.slice(0, 300)}`)
-    }
-    cur = (await poll.json()) as ReplicatePrediction
+    // https://replicate.com/docs/reference/http/#predictions.get
+    const url = checkedReplicateUrl(cur.urls.get, false)
+    await delay(delayMs, undefined, { signal })
+    const poll = await request(fetchImpl, url, 'Replicate poll', { signal, headers: { authorization: `Bearer ${apiKey}` } })
+    cur = (await readJson<ReplicatePrediction | null>(poll, MAX_PREDICTION_JSON)) ?? {}
     tries++
   }
   if (cur.status === 'succeeded') {
@@ -137,26 +156,35 @@ async function resolveReplicateOutput(
   if (cur.status !== 'failed' && cur.status !== 'canceled') {
     throw new Error('Replicate: timeout aguardando o Replicate')
   }
-  return null
+  throw new Error(`Replicate: geração ${cur.status === 'canceled' ? 'cancelada' : 'falhou'}`)
+}
+
+function checkedReplicateUrl(raw: string, output: boolean): string {
+  const url = new URL(raw)
+  // https://replicate.com/docs/topics/predictions/output-files/#output-file-domains
+  const hostAllowed = output
+    ? url.hostname === 'replicate.delivery' || url.hostname.endsWith('.replicate.delivery')
+    : url.hostname === 'api.replicate.com' && /^\/v1\/predictions\/[^/]+$/.test(url.pathname)
+  if (!hostAllowed || url.protocol !== 'https:' || url.port || url.username || url.password) {
+    throw new Error('Replicate: URL inesperada')
+  }
+  return url.href
 }
 
 export async function generateVideo(opts: GenerateVideoOpts, fetchImpl: FetchImpl = fetch): Promise<{ path: string }> {
+  const signal = AbortSignal.timeout(360_000)
   const model = REPLICATE_VIDEO_MODELS[opts.model ?? 'seedance-1-lite']
-  const res = await fetchImpl(`https://api.replicate.com/v1/models/${model}/predictions`, {
+  const res = await request(fetchImpl, `https://api.replicate.com/v1/models/${model}/predictions`, 'Replicate', {
+    signal,
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${opts.apiKey}`, prefer: 'wait' },
     body: JSON.stringify({ input: { prompt: opts.prompt } }),
   })
-  if (!res.ok) {
-    const detail = await res.text().catch(() => '')
-    throw new Error(`Replicate HTTP ${res.status}: ${detail.slice(0, 300)}`)
-  }
-  const body = (await res.json()) as ReplicatePrediction
-  const output = await resolveReplicateOutput(body, opts.apiKey, fetchImpl)
-  if (!output) throw new Error(body.error ?? 'Replicate: geração sem output')
-  const bin = await fetchImpl(output)
-  if (!bin.ok) throw new Error(`Replicate download HTTP ${bin.status}`)
-  const buf = Buffer.from(await bin.arrayBuffer())
+  const body = (await readJson<ReplicatePrediction | null>(res, MAX_PREDICTION_JSON)) ?? {}
+  const output = await resolveReplicateOutput(body, opts.apiKey, fetchImpl, signal)
+  if (typeof output !== 'string' || !output) throw new Error('Replicate: geração sem output')
+  const bin = await request(fetchImpl, checkedReplicateUrl(output, true), 'Replicate download', { signal })
+  const buf = await readResponseBytes(bin, MAX_VIDEO_BYTES)
   return { path: await saveArtifact(opts.outDir, 'mp4', buf) }
 }
 
@@ -167,15 +195,13 @@ const DEFAULT_ELEVENLABS_VOICE_ID = '21m00Tcm4TlvDq8ikWAM'
 
 export async function generateAudio(opts: GenerateAudioOpts, fetchImpl: FetchImpl = fetch): Promise<{ path: string }> {
   const voiceId = opts.voiceId ?? DEFAULT_ELEVENLABS_VOICE_ID
-  const res = await fetchImpl(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}`, {
+  if (!/^[A-Za-z0-9]{10,40}$/.test(voiceId)) throw new Error('ElevenLabs: voice_id inválido')
+  const res = await request(fetchImpl, `https://api.elevenlabs.io/v1/text-to-speech/${voiceId}`, 'ElevenLabs', {
+    signal: AbortSignal.timeout(120_000),
     method: 'POST',
     headers: { 'content-type': 'application/json', 'xi-api-key': opts.apiKey },
     body: JSON.stringify({ text: opts.text, model_id: 'eleven_multilingual_v2' }),
   })
-  if (!res.ok) {
-    const detail = await res.text().catch(() => '')
-    throw new Error(`ElevenLabs HTTP ${res.status}: ${detail.slice(0, 300)}`)
-  }
-  const buf = Buffer.from(await res.arrayBuffer())
+  const buf = await readResponseBytes(res, MAX_AUDIO_BYTES)
   return { path: await saveArtifact(opts.outDir, 'mp3', buf) }
 }

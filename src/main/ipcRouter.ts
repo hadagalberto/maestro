@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs'
+import { dirname } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { ipcMain, shell, dialog, type IpcMainInvokeEvent } from 'electron'
 import { schemaByChannel } from '@shared/schemas'
@@ -66,6 +67,7 @@ export interface RouterDeps {
   notifyTask: (title: string, body: string) => void                  // OS notification (gated in main)
   // terminalId: repassado a applyMcp p/ anexar ?tid= nas URLs de codex/opencode (F3 §4.9/4.10)
   mcpAugment: (command: string, cwd: string, terminalId: string) => { args: string[]; env: Record<string, string> }
+  revokePaneToken: (id: string) => void
   // --- F5 (skills + catálogo) ---
   skills: { scan: () => SkillInfo[]; uninstall: (id: string, cli: SkillCli) => SkillInfo[] }
   catalog: {
@@ -171,6 +173,7 @@ export function registerIpc(deps: RouterDeps): void {
   // detachPane varre TODOS os roots (paneId é UUID global) — na troca de projeto o
   // root corrente já é o novo quando o renderer manda pty:kill dos panes antigos.
   handle('pty:kill', (a) => {
+    deps.revokePaneToken(a.id)
     deps.ptyHost.kill(a.id)
     // HISTÓRICO §anti-double-count: captura o total cumulativo do pane AQUI, antes de
     // agentTree.close/missions.detachPane apagarem missionId/agentName e antes de
@@ -204,7 +207,7 @@ export function registerIpc(deps: RouterDeps): void {
   handle('config:set', (a) => { deps.config.set(a.patch) })
   handle('scrollback:save', (a) => { deps.scrollback.save(a.id, a.data) })
   handle('scrollback:load', (a) => deps.scrollback.load(a.id))
-  handle('shell:openExternal', (a) => { void shell.openExternal(a.url) })
+  handle('shell:openExternal', (a) => shell.openExternal(a.url))
 
   handle('project:open', async (): Promise<ProjectState | null> => {
     const r = await dialog.showOpenDialog({ properties: ['openDirectory'] })
@@ -219,7 +222,7 @@ export function registerIpc(deps: RouterDeps): void {
   handle('trust:get', (a) => isTrusted(a.path, deps.config.get().trust))
   handle('trust:grant', async (a) => { deps.config.grantTrust(canonical(a.path)); return deps.project.state() })
   handle('trust:grantParent', async (a) => {
-    const parent = canonical(a.path).split(/[\\/]/).slice(0, -1).join('/') || canonical(a.path)
+    const parent = dirname(canonical(a.path))
     deps.config.grantTrust(parent); return deps.project.state()
   })
   handle('trust:revoke', async (a) => { deps.config.revokeTrust(canonical(a.path)); return deps.project.state() })
@@ -457,11 +460,16 @@ export function registerIpc(deps: RouterDeps): void {
   handle('history:activity', (a) => deps.history.activity(a))
 }
 
-export function makeSenderGuard(devUrl: string, isPackaged: boolean) {
+export function makeSenderGuard(rendererUrl: string, webContentsId: () => number | undefined) {
+  const expected = new URL(rendererUrl)
+  expected.hash = ''
   return (e: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent): boolean => {
-    const url = e.senderFrame?.url
-    if (!url) return false
-    if (isPackaged) return url.startsWith('file://')
-    return url.startsWith(devUrl) || url.startsWith('file://')
+    const frame = e.senderFrame
+    if (!frame?.url || frame.parent !== null || e.sender.id !== webContentsId()) return false
+    try {
+      const url = new URL(frame.url)
+      url.hash = ''
+      return url.href === expected.href
+    } catch { return false }
   }
 }
