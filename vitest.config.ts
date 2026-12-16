@@ -9,6 +9,7 @@ export default defineConfig({
   plugins: [react()],
   resolve: { alias },
   test: {
+    maxWorkers: 2,
     projects: [
       {
         resolve: { alias },

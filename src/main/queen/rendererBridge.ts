@@ -14,7 +14,12 @@ export class RendererBridge {
     return new Promise<unknown>((resolve, reject) => {
       const timer = setTimeout(() => { this.pending.delete(reqId); reject(new Error('renderer timeout')) }, timeoutMs)
       this.pending.set(reqId, { resolve, reject, timer })
-      wc.send('queen:req', { reqId, op, args })
+      try { wc.send('queen:req', { reqId, op, args }) }
+      catch (error) {
+        clearTimeout(timer)
+        this.pending.delete(reqId)
+        reject(error)
+      }
     })
   }
 

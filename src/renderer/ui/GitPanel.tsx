@@ -64,7 +64,10 @@ export function GitPanel({ onClose }: { onClose: () => void }) {
                   </div>
                 </div>
               )}
-              {prUrl && <div className="mt-1 truncate text-xs text-sky-300">PR: <a href={prUrl} target="_blank" rel="noreferrer" className="underline">{prUrl}</a></div>}
+              {prUrl && <div className="mt-1 truncate text-xs text-sky-300">PR: <a href={prUrl} onClick={(event) => {
+                event.preventDefault()
+                void window.term.invoke('shell:openExternal', { url: prUrl }).catch(() => {})
+              }} className="underline">{prUrl}</a></div>}
             </div>
           </div>
         </div>

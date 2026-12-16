@@ -50,7 +50,12 @@ export class TokenUsageStore {
   private jsonl: JsonlStore<TokenUsageRow>
 
   constructor(file: string, private now: () => number = () => Date.now(), cap = TOKEN_USAGE_CAP) {
-    this.jsonl = new JsonlStore<TokenUsageRow>(file, cap)
+    this.jsonl = new JsonlStore<TokenUsageRow>(file, cap, (row) => {
+      if (typeof row !== 'object' || row === null) return false
+      const r = row as Partial<TokenUsageRow>
+      return typeof r.createdAt === 'number' && Math.abs(r.createdAt) <= 8.64e15 &&
+        [r.inputTokens, r.outputTokens, r.cacheReadTokens, r.cacheWriteTokens, r.costUsd ?? 0].every(Number.isFinite)
+    })
   }
 
   append(input: TokenUsageInput): TokenUsageRow {

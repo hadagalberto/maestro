@@ -31,6 +31,7 @@ function formatTimestamp(ts: number): string {
 
 export class CronService {
   private handles = new Map<string, CronHandle>()
+  private starting = new Set<string>()
 
   constructor(private deps: CronServiceDeps) {}
 
@@ -46,7 +47,11 @@ export class CronService {
 
   private scheduleJob(job: CronJob): void {
     this.unschedule(job.id)
-    const handle = this.deps.driver.schedule(job.schedule, () => { void this.fire(job.id) })
+    const handle = this.deps.driver.schedule(job.schedule, () => {
+      if (this.deps.store.get(job.id)?.enabled) {
+        void this.fire(job.id).catch((error) => this.deps.notifyFailure('Maestro — agendamento falhou', String(error)))
+      }
+    })
     this.handles.set(job.id, handle)
   }
 
@@ -105,8 +110,10 @@ export class CronService {
   async fire(id: string): Promise<CronRun> {
     const job = this.deps.store.get(id)
     if (!job) throw new Error('agendamento não encontrado')
+    if (this.starting.has(id)) return { at: this.now(), ok: false, skipped: 'overlap' }
 
     const finish = (run: CronRun): CronRun => {
+      if (job.lastRun?.missionId && !run.missionId) run = { ...run, missionId: job.lastRun.missionId }
       this.deps.store.update(id, { lastRun: run })
       this.emitChanged()
       return run
@@ -127,6 +134,7 @@ export class CronService {
         return finish({ at: this.now(), ok: false, skipped: 'overlap' })
       }
     }
+    this.starting.add(id)
     try {
       const input = this.resolveAction(job.action)
       const res = await this.deps.startMission(input)
@@ -135,6 +143,8 @@ export class CronService {
       const message = e instanceof Error ? e.message : String(e)
       this.deps.notifyFailure('Maestro — agendamento falhou', `${job.name}: ${message}`)
       return finish({ at: this.now(), ok: false, error: message })
+    } finally {
+      this.starting.delete(id)
     }
   }
 

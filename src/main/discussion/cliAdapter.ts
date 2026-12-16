@@ -30,7 +30,11 @@ export class CliAdapter implements AgentAdapter {
         env: profile.env, stdin: useStdin ? prompt : undefined,
         timeoutMs: d?.timeoutMs, signal: req.signal,
       })
-      yield { type: 'final', text: r.stdout.trim() }
+      if (r.code !== 0) {
+        yield { type: 'error', message: r.stderr.trim() || `CLI encerrado (${r.signal ?? r.code})` }
+      } else {
+        yield { type: 'final', text: r.stdout.trim() }
+      }
     } catch (e) {
       const msg = e instanceof CaptureError ? `${e.reason}: ${e.message}` : e instanceof Error ? e.message : String(e)
       yield { type: 'error', message: msg }

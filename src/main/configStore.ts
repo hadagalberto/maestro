@@ -30,11 +30,11 @@ export class ConfigStore {
 
   setGlobalProfiles(profiles: Record<string, ProfileEntry>): void { this.set({ globalProfiles: profiles }) }
 
-  // Token estável da Queen: gera uma vez e persiste; reusa nos próximos launches.
+  // Tokens de versões anteriores eram compartilhados com os panes. Troca uma vez.
   getOrCreateQueenToken(): string {
     const cur = this.get().queenToken
-    if (cur) return cur
-    const token = randomBytes(24).toString('hex')
+    if (cur?.startsWith('q1_')) return cur
+    const token = 'q1_' + randomBytes(24).toString('hex')
     this.set({ queenToken: token })
     return token
   }

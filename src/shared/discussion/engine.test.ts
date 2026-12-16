@@ -113,6 +113,39 @@ describe('runDiscussion', () => {
     expect(result.status).toBe('aborted')
   })
 
+  it.each(['sequential', 'parallel'] as const)('persiste abort no fim da única rodada %s', async (mode) => {
+    const { input } = roundFlow(mode)
+    const controller = new AbortController()
+    const { result } = await collect(input, fixedDeps((role) => {
+      if (role === 'second') controller.abort()
+      return role
+    }, controller.signal))
+
+    // Both participants had been called by the time the second canceled.
+    // Keep their available replies and report cancellation even with no next phase.
+    expect(result.transcript.map((turn) => turn.text)).toEqual(['first', 'second'])
+    expect(result.status).toBe('aborted')
+  })
+
+  it('não pede outra síntese quando a primeira foi cancelada', async () => {
+    const controller = new AbortController()
+    let synthesisCalls = 0
+    const { events, result } = await collect(decisionInput(), fixedDeps((role) => {
+      if (role !== 'orchestrator') return 'reply'
+      synthesisCalls++
+      controller.abort()
+      return 'partial answer'
+    }, controller.signal))
+
+    // A cancellation keeps the recorded partial reply and prevents a retry or card.
+    expect(synthesisCalls).toBe(1)
+    expect(events).toContainEqual(expect.objectContaining({
+      type: 'synthesis', turn: expect.objectContaining({ text: 'partial answer' }),
+    }))
+    expect(result.cards).toEqual([])
+    expect(result.status).toBe('aborted')
+  })
+
   it('gate approval (não autônomo) suspende e resume', async () => {
     const participants = assignRoles('custom', ['a', 'b'])
     const orchestrator = { id: 'orch', role: 'orchestrator', profileId: 'a' }

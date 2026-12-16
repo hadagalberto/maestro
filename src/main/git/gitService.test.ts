@@ -11,8 +11,8 @@ describe('GitService', () => {
     const c = cap((args) => {
       if (args.includes('rev-parse')) return { stdout: 'true' }
       if (args.includes('--porcelain=v1')) return { stdout: ['## main...origin/main [ahead 1]', 'M  a.ts', ' M b.ts', ''].join('\0') }
-      if (args.includes('--cached') && args.includes('--numstat')) return { stdout: '5\t2\ta.ts\n' }
-      if (args.includes('--numstat')) return { stdout: '1\t1\tb.ts\n' }
+      if (args.includes('--cached') && args.includes('--numstat')) return { stdout: '5\t2\ta.ts\0' }
+      if (args.includes('--numstat')) return { stdout: '1\t1\tb.ts\0' }
       if (args[0] === 'remote') return { stdout: 'origin\n' }
       return {}
     })
@@ -24,6 +24,20 @@ describe('GitService', () => {
   it('não-repo -> isRepo false', async () => {
     const c = cap(() => ({ code: 128, stderr: 'not a git repo' }))
     expect((await svc(c).status('/r')).isRepo).toBe(false)
+  })
+  it('uses the new pathname for rename statistics and accepts Unicode verbatim', async () => {
+    // https://git-scm.com/docs/diff-format.html#_other_diff_formats
+    const before = 'old.txt'
+    const after = 'café.txt'
+    const c = cap((args) => {
+      if (args.includes('rev-parse')) return { stdout: 'true' }
+      if (args.includes('--porcelain=v1')) return { stdout: ['## main', 'R  ' + after, before, ''].join('\0') }
+      if (args.includes('--cached')) return { stdout: ['1\t0\t', before, after, ''].join('\0') }
+      return {}
+    })
+    expect((await svc(c).status('/r')).staged).toEqual([
+      { path: after, status: 'renamed', staged: true, added: 1, deleted: 0 },
+    ])
   })
   it('commit monta args e mapeia exit', async () => {
     const c = cap((args) => (args[0] === 'commit' ? { code: 0 } : {}))

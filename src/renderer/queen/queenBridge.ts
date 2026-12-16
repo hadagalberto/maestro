@@ -1,7 +1,6 @@
 import { useGrid } from '../store/gridStore'
 import { useProject } from '../store/projectStore'
 import { readTerminal } from './terminalRegistry'
-import { queenEnv } from './queenInfo'
 import { paneFromProfile } from '../missions/paneFromProfile'
 import type { EffortLevel, PaneConfig } from '@shared/types'
 import type { CliId } from '@shared/providers'
@@ -54,7 +53,7 @@ async function handle(req: QueenRequest): Promise<unknown> {
           name: a.name ?? a.command,
           command: a.command,
           cwd: proj.currentProject ?? '.',
-          env: { ...queenEnv(id), MAESTRO_TERMINAL_ID: id },
+          env: { MAESTRO_TERMINAL_ID: id },
           origin: 'user',
           projectRoot: proj.currentProject ?? undefined,
           parentId: a.parentId,

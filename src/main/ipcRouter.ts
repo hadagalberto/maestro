@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs'
+import { dirname } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { ipcMain, shell, dialog, type IpcMainInvokeEvent } from 'electron'
 import { schemaByChannel } from '@shared/schemas'
@@ -7,7 +8,7 @@ import type { MissionView } from '@shared/missions'
 import type { QueenInfo, QueenResponse } from '@shared/queen'
 import { ConfigStore } from './configStore'
 import { PtyHostBridge } from './ptyHostBridge'
-import { ProjectManager } from './projectManager'
+import { ProjectDirectoryError, type ProjectManager } from './projectManager'
 import { scaffoldMaestroConfig } from './maestroConfig'
 import { isTrusted, canonical } from './trust'
 import { DiscussionRunner } from './discussion/discussionRunner'
@@ -66,6 +67,7 @@ export interface RouterDeps {
   notifyTask: (title: string, body: string) => void                  // OS notification (gated in main)
   // terminalId: repassado a applyMcp p/ anexar ?tid= nas URLs de codex/opencode (F3 §4.9/4.10)
   mcpAugment: (command: string, cwd: string, terminalId: string) => { args: string[]; env: Record<string, string> }
+  revokePaneToken: (id: string) => void
   // --- F5 (skills + catálogo) ---
   skills: { scan: () => SkillInfo[]; uninstall: (id: string, cli: SkillCli) => SkillInfo[] }
   catalog: {
@@ -171,6 +173,7 @@ export function registerIpc(deps: RouterDeps): void {
   // detachPane varre TODOS os roots (paneId é UUID global) — na troca de projeto o
   // root corrente já é o novo quando o renderer manda pty:kill dos panes antigos.
   handle('pty:kill', (a) => {
+    deps.revokePaneToken(a.id)
     deps.ptyHost.kill(a.id)
     // HISTÓRICO §anti-double-count: captura o total cumulativo do pane AQUI, antes de
     // agentTree.close/missions.detachPane apagarem missionId/agentName e antes de
@@ -204,14 +207,22 @@ export function registerIpc(deps: RouterDeps): void {
   handle('config:set', (a) => { deps.config.set(a.patch) })
   handle('scrollback:save', (a) => { deps.scrollback.save(a.id, a.data) })
   handle('scrollback:load', (a) => deps.scrollback.load(a.id))
-  handle('shell:openExternal', (a) => { void shell.openExternal(a.url) })
+  handle('shell:openExternal', (a) => shell.openExternal(a.url))
 
+  const openProject = async (path: string): Promise<ProjectState> => {
+    try { return await deps.project.open(path) }
+    catch (error) {
+      // Electron logs the thrown value, then sends its text to the renderer.
+      if (error instanceof ProjectDirectoryError) throw error.message
+      throw error
+    }
+  }
   handle('project:open', async (): Promise<ProjectState | null> => {
     const r = await dialog.showOpenDialog({ properties: ['openDirectory'] })
     if (r.canceled || !r.filePaths[0]) return null
-    return deps.project.open(r.filePaths[0])
+    return openProject(r.filePaths[0])
   })
-  handle('project:openPath', (a) => deps.project.open(a.path))
+  handle('project:openPath', (a) => openProject(a.path))
   handle('project:state', () => deps.project.state())
   handle('profiles:setGlobal', async (a) => { deps.config.setGlobalProfiles(a.profiles); return deps.project.state() })
   handle('profiles:getGlobal', () => deps.config.get().globalProfiles)
@@ -219,7 +230,7 @@ export function registerIpc(deps: RouterDeps): void {
   handle('trust:get', (a) => isTrusted(a.path, deps.config.get().trust))
   handle('trust:grant', async (a) => { deps.config.grantTrust(canonical(a.path)); return deps.project.state() })
   handle('trust:grantParent', async (a) => {
-    const parent = canonical(a.path).split(/[\\/]/).slice(0, -1).join('/') || canonical(a.path)
+    const parent = dirname(canonical(a.path))
     deps.config.grantTrust(parent); return deps.project.state()
   })
   handle('trust:revoke', async (a) => { deps.config.revokeTrust(canonical(a.path)); return deps.project.state() })
@@ -228,7 +239,7 @@ export function registerIpc(deps: RouterDeps): void {
   handle('discussion:list', () => deps.discussionStore.list())
   handle('discussion:get', (a) => deps.discussionStore.get(a.id))
   handle('discussion:abort', (a) => { deps.discussion.abort(a.id) })
-  handle('discussion:delete', (a) => { deps.discussion.abort(a.id); deps.discussionStore.delete(a.id) })
+  handle('discussion:delete', (a) => { deps.discussion.delete(a.id) })
   handle('discussion:approve', (a) => { deps.discussion.approve(a.id, a.approve) })
 
   handle('queen:info', () => deps.queenInfo())
@@ -250,7 +261,12 @@ export function registerIpc(deps: RouterDeps): void {
   })
 
   handle('files:list', async () => { const r = deps.currentProjectRoot(); return r ? deps.files.listFiles(r) : [] })
-  handle('files:search', async (a) => { const r = deps.currentProjectRoot(); if (!r) return []; try { return await deps.files.search(r, a.query, a.opts) } catch { return [] } })
+  handle('files:search', async (a) => {
+    const r = root()
+    if (!r) return []
+    try { return await deps.files.search(r, a.query, a.opts) }
+    catch (error) { throw error instanceof Error ? error.message : 'Não foi possível buscar nos arquivos.' }
+  })
   handle('files:read', async (a) => { const r = deps.currentProjectRoot(); return r ? deps.files.read(r, a.path) : { path: a.path, content: '', truncated: false, binary: false } })
 
   const proot = () => deps.currentProjectRoot()
@@ -457,11 +473,16 @@ export function registerIpc(deps: RouterDeps): void {
   handle('history:activity', (a) => deps.history.activity(a))
 }
 
-export function makeSenderGuard(devUrl: string, isPackaged: boolean) {
+export function makeSenderGuard(rendererUrl: string, webContentsId: () => number | undefined) {
+  const expected = new URL(rendererUrl)
+  expected.hash = ''
   return (e: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent): boolean => {
-    const url = e.senderFrame?.url
-    if (!url) return false
-    if (isPackaged) return url.startsWith('file://')
-    return url.startsWith(devUrl) || url.startsWith('file://')
+    const frame = e.senderFrame
+    if (!frame?.url || frame.parent !== null || e.sender.id !== webContentsId()) return false
+    try {
+      const url = new URL(frame.url)
+      url.hash = ''
+      return url.href === expected.href
+    } catch { return false }
   }
 }

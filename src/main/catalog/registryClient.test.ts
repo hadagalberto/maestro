@@ -170,6 +170,25 @@ describe('RegistryClient — fallback/merge com index bundled', () => {
   }
   const bundledIndex: CatalogIndex = { version: 1, updatedAt: '2026-01-01', items: [bundledItem] }
 
+  it('checks the item directory before requesting files and escapes URL components', async () => {
+    const { rc, fetchBin } = client()
+    await expect(rc.fetchItemFiles({ ...item, dir: '../sibling' })).rejects.toThrow(/inválido/)
+    expect(fetchBin).not.toHaveBeenCalled()
+    await rc.fetchItemFiles({ ...item, dir: 'skills/%2e%2e', files: ['what #1.md'] })
+    // A literal percent must be encoded before URL parsing, and # is part of the filename.
+    expect(fetchBin).toHaveBeenCalledExactlyOnceWith('https://reg.example/skills/%252e%252e/what%20%231.md')
+  })
+
+  it('downloads a remote update even if a bundled file has the same relative path', async () => {
+    const fetchBin = vi.fn(async () => Buffer.from('remote'))
+    const rc = new RegistryClient(() => 'https://reg.example', {
+      fetchText: vi.fn(), fetchBin, now: () => 1, cache: fakeCache() as never,
+      loadBundled: () => bundledIndex, readBundledFile: () => Buffer.from('bundled'),
+    })
+    expect(await rc.fetchItemFiles({ ...bundledItem, version: '2' }))
+      .toEqual([{ rel: 'agent.md', content: Buffer.from('remote') }])
+  })
+
   it('remoto falha e sem cache → cai pro bundled (stale:true) — market nunca abre vazio', async () => {
     const fetchText = vi.fn().mockRejectedValue(new Error('network down'))
     const cache = fakeCache()

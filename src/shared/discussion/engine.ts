@@ -92,6 +92,7 @@ export async function* runDiscussion(input: DiscussionInput, deps: RunDeps): Asy
         }
       }
       yield { type: 'round-boundary', round }
+      if (signal.aborted) return finish('aborted')
 
       if (phase.repeat?.until === 'converged') {
         const lastSynth = [...transcript].reverse().find((t) => t.isSynthesis)
@@ -108,20 +109,23 @@ export async function* runDiscussion(input: DiscussionInput, deps: RunDeps): Asy
       const r1 = await capture(adapter, { participantId: input.orchestrator.id, profileId: input.orchestrator.profileId, role: 'orchestrator', system: first.system, prompt: first.prompt, cwd: input.cwd ?? '.', signal })
       synth.text = r1.text; synth.error = r1.error; synth.createdAt = now()
       transcript.push(synth); yield { type: 'synthesis', turn: synth }
+      if (signal.aborted) return finish('aborted')
 
       let card = parseCard(synth.text, phase.synthesize.card)
       if (!card) {
         const r2 = await capture(adapter, { participantId: input.orchestrator.id, profileId: input.orchestrator.profileId, role: 'orchestrator', prompt: `${first.prompt}\n\nReturn ONLY the JSON object, nothing else.`, system: first.system, cwd: input.cwd ?? '.', signal })
+        if (signal.aborted) return finish('aborted')
         card = parseCard(r2.text, phase.synthesize.card) ?? noteCard(synth.text, phase.synthesize.card, phase.label)
       }
       cards.push(card); yield { type: 'card', card }
     }
 
+    if (signal.aborted) return finish('aborted')
     if (phase.gate === 'approval' && !input.autonomous) {
       const approval = (yield { type: 'awaiting-approval', phaseId: phase.id }) as unknown as { approve: boolean } | undefined
       if (approval && approval.approve === false) return finish('aborted')
     }
   }
 
-  return finish('done')
+  return finish(signal.aborted ? 'aborted' : 'done')
 }

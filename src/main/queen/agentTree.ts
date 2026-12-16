@@ -41,8 +41,7 @@ export class AgentTree {
 
   close(id: string): void {
     this.nodes.delete(id)
-    const w = this.waiters.get(id)
-    if (w) { for (const r of w) r('gone'); this.waiters.delete(id) }
+    this.resolveWaiters(id, 'gone')
     this.flush()
   }
 
@@ -50,10 +49,15 @@ export class AgentTree {
     const n = this.nodes.get(id)
     if (!n) return null
     n.status = 'exited'; n.exitCode = code
-    const w = this.waiters.get(id)
-    if (w) { for (const r of w) r({ exitCode: code }); this.waiters.delete(id) }
+    this.resolveWaiters(id, { exitCode: code })
     this.flush()
     return { parentId: n.parentId }
+  }
+
+  private resolveWaiters(id: string, result: AwaitResult): void {
+    const waiters = this.waiters.get(id)
+    this.waiters.delete(id)
+    for (const resolve of waiters ?? []) resolve(result)
   }
 
   // Persistência best-effort com cap 500 MRU (Map preserva ordem de inserção).
@@ -96,7 +100,11 @@ export class AgentTree {
       const wrap = (r: AwaitResult) => {
         clearTimeout(timer)
         const arr = this.waiters.get(id)
-        if (arr) { const i = arr.indexOf(wrap); if (i >= 0) arr.splice(i, 1) }
+        if (arr) {
+          const i = arr.indexOf(wrap)
+          if (i >= 0) arr.splice(i, 1)
+          if (!arr.length) this.waiters.delete(id)
+        }
         resolve(r)
       }
       const timer = setTimeout(() => wrap('timeout'), timeoutMs)

@@ -26,29 +26,30 @@ export async function testConnectivity(
     return { ok: false, message: 'baseUrl inválida' }
   }
 
-  // Guardrail de transporte: a key viaja como Bearer — só permitimos http: em loopback
-  // (Ollama/LM Studio rodando local); qualquer host remoto exige https.
+  if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) {
+    return { ok: false, message: 'baseUrl inválida' }
+  }
   if (url.protocol === 'http:' && !isLoopbackHost(url.hostname)) {
     return { ok: false, message: 'use https' }
   }
 
-  const base = p.baseUrl.replace(/\/+$/, '')
-  const endpoint = `${base}/models`
+  url.pathname = url.pathname.replace(/\/+$/, '') + '/models'
+  url.hash = ''
 
   try {
-    const res = await fetchImpl(endpoint, {
+    const res = await fetchImpl(url.href, {
       method: 'GET',
       headers: { Authorization: `Bearer ${key}` },
       signal: AbortSignal.timeout(8000),
+      redirect: 'manual',
     })
+    await res.body?.cancel()
     if (res.ok) return { ok: true, message: 'conectado (HTTP 2xx)' }
     if (res.status === 401 || res.status === 403) {
       return { ok: false, message: `endpoint alcançável, key rejeitada (HTTP ${res.status})` }
     }
     return { ok: false, message: `HTTP ${res.status}` }
-  } catch (err) {
-    const raw = err instanceof Error ? err.message : String(err)
-    const truncated = raw.length > 120 ? `${raw.slice(0, 120)}…` : raw
-    return { ok: false, message: `não alcançável: ${truncated}` }
+  } catch {
+    return { ok: false, message: 'não alcançável: falha na requisição' }
   }
 }

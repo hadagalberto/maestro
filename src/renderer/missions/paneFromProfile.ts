@@ -1,6 +1,5 @@
 import { yoloInject } from '../cli/yolo'
 import { harnessInject, kind } from '../cli/harness'
-import { queenEnv } from '../queen/queenInfo'
 import { resolveHarness, type HarnessOverride } from '@shared/agents'
 import { CLI_COMMAND, type CliId } from '@shared/providers'
 import type { PaneConfig, Profile } from '@shared/types'
@@ -33,7 +32,7 @@ export interface PaneFromProfileOpts {
    * Ausente, ou igual ao CLI do próprio profile, = no-op.
    */
   cli?: CliId
-  /** override de queenEnv (testes); default = queenEnv(id) do cache do renderer */
+  /** Ambiente inicial opcional, antes dos valores do perfil. */
   baseEnv?: Record<string, string>
 }
 
@@ -66,9 +65,9 @@ export function paneFromProfile(p: Profile, opts: PaneFromProfileOpts): PaneConf
   // worktree da missão vence o cwd do perfil (isolamento — decisão provisória F2)
   const cwd = mission?.worktreePath ?? p.cwd ?? root ?? '.'
 
-  // ordem: queenEnv → tid → yolo → harness → p.env (usuário vence tudo)
+  // ordem: ambiente inicial → tid → yolo → harness → p.env
   const env: Record<string, string> = {
-    ...(opts.baseEnv ?? queenEnv(id)),
+    ...opts.baseEnv,
     MAESTRO_TERMINAL_ID: id,
     ...yi.env,
     ...hi.env,

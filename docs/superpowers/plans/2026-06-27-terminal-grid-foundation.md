@@ -1,6 +1,6 @@
 # Terminal Grid Foundation — Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> Registro histórico de junho de 2026. Os comandos e trechos de código descrevem a proposta da época. Para instruções atuais, consulte o [README](../../../README.md) e o [guia de contribuição](../../../CONTRIBUTING.md).
 
 **Goal:** Construir a fundação do HiveTerm clone: uma janela Electron que roda N terminais reais (PTY) em um grid redimensionável (presets 2/3/2×2), cada pane rodando uma CLI arbitrária, com layouts e terminais persistidos e baseline de segurança Electron 2026.
 

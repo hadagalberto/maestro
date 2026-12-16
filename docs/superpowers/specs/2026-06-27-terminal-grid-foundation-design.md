@@ -1,5 +1,7 @@
 # Terminal Grid Foundation — Design (sub-projeto #1)
 
+> Registro histórico de junho de 2026. Os comandos e trechos de código descrevem a proposta da época. Para instruções atuais, consulte o [README](../../../README.md) e o [guia de contribuição](../../../CONTRIBUTING.md).
+
 **Data:** 2026-06-27
 **Projeto:** HiveTerm clone — app desktop para orquestrar múltiplas CLIs de IA em um grid de terminais
 **Escopo deste doc:** sub-projeto #1 (fundação: grid de terminais multi-pane rodando qualquer CLI). Os sub-projetos #2–#8 estão no Apêndice A (roadmap), fora do escopo de implementação agora.

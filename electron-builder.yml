@@ -1,7 +1,7 @@
 appId: com.maestro.desktop
 productName: Maestro
 asar: true
-# node-pty 1.1 traz prebuild N-API (ABI-estável); rebuild quebra no winpty (sem MSVC).
+# node-pty fornece binários Node-API prontos para as plataformas distribuídas.
 npmRebuild: false
 asarUnpack:
   - "**/node_modules/node-pty/**"

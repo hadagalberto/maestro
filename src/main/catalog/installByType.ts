@@ -11,11 +11,12 @@
 
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync, copyFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import type { CatalogItem, CatalogItemType, SkillCli } from '@shared/skills'
 import { catalogItemType } from '@shared/skills'
 import type { Recipe, RecipeInput } from '@shared/recipes'
-import { recipeInputSchema } from '@shared/schemas'
+import { catalogItemSchema, recipeInputSchema } from '@shared/schemas'
 import { adapterFor } from '../skills/cliAdapters'
 import { installSkill, uninstallSkill, safeRel, injectMarker } from '../skills/installer'
 import { hasMaestroMarker } from '../skills/scanner'
@@ -41,7 +42,12 @@ export interface InstallCatalogItemInput {
 
 export interface InstallCatalogItemResult { path: string }
 
+function assertItemId(id: string): void {
+  if (!catalogItemSchema.shape.id.safeParse(id).success || safeRel(id) == null) throw new Error('id de catálogo inválido')
+}
+
 export function installCatalogItem(input: InstallCatalogItemInput): InstallCatalogItemResult {
+  assertItemId(input.item.id)
   const type = catalogItemType(input.item)
   switch (type) {
     case 'skill': return installSkillItem(input)
@@ -53,12 +59,15 @@ export function installCatalogItem(input: InstallCatalogItemInput): InstallCatal
 }
 
 export function uninstallCatalogItem(input: { type: CatalogItemType | undefined; id: string; cli: SkillCli; home: string; recipes?: RecipesStoreLike }): void {
+  assertItemId(input.id)
   const type = input.type ?? 'skill'
   switch (type) {
     case 'skill':
       // skill uninstall segue o fluxo existente (scanner resolve o path) — ver index.ts
       // skillsUninstall; esta rota só existe para completude de API, não é o caminho usado hoje.
-      uninstallSkill(join(adapterFor(input.cli).installDir(input.home), input.id))
+      const dir = join(adapterFor(input.cli).installDir(input.home), input.id)
+      const skill = join(dir, 'SKILL.md')
+      if (existsSync(skill) && hasMaestroMarker(readFileSync(skill, 'utf8'))) uninstallSkill(dir)
       return
     case 'agent':
       uninstallAgentItem(input.id, input.cli, input.home)
@@ -111,7 +120,8 @@ export function installedClisForCatalogItem(item: CatalogItem, home: string, rec
 
 /** true se algum grupo de hook no settings.json carrega o marker _maestroId === itemId. */
 function hookInstalled(itemId: string, settingsPath: string): boolean {
-  const settings = readSettingsObj(settingsPath)
+  let settings: Record<string, unknown>
+  try { settings = readSettingsObj(settingsPath) } catch { return false }
   const hooks = isObj(settings.hooks) ? (settings.hooks as Record<string, unknown>) : {}
   for (const event of Object.keys(hooks)) {
     const list = Array.isArray(hooks[event]) ? (hooks[event] as unknown[]) : []
@@ -169,7 +179,8 @@ function installAgentItem({ item, files, cli, home }: InstallCatalogItemInput): 
 function uninstallAgentItem(id: string, cli: SkillCli, home: string): void {
   const dir = adapterFor(cli).agentsDir(home)
   if (!dir) return
-  rmSync(join(dir, `${id}.md`), { force: true })
+  const path = join(dir, `${id}.md`)
+  if (existsSync(path) && hasMaestroMarker(readFileSync(path, 'utf8'))) rmSync(path, { force: true })
 }
 
 // ============================== hook ==============================
@@ -204,9 +215,11 @@ function readSettingsObj(path: string): Record<string, unknown> {
   try {
     const raw = readFileSync(path, 'utf8')
     const parsed: unknown = JSON.parse(raw)
-    return isObj(parsed) ? parsed : {}
-  } catch {
-    return {}
+    if (!isObj(parsed)) throw new Error('objeto JSON esperado')
+    return parsed
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return {}
+    throw new Error('configuração JSON inválida ou ilegível', { cause: e })
   }
 }
 
@@ -238,6 +251,24 @@ function restoreFromBackup(settingsPath: string): void {
   rmSync(bak, { force: true })
 }
 
+function finishJsonRemoval(path: string, settings: Record<string, unknown>, key: string, remaining: boolean): void {
+  const backup = path + BACKUP_SUFFIX
+  if (!remaining && existsSync(backup)) {
+    try {
+      const raw = readFileSync(backup, 'utf8')
+      const original: unknown = raw === ABSENT_SENTINEL ? {} : JSON.parse(raw)
+      if (isObj(original)) {
+        // Preserve original formatting when undo leaves the same settings.
+        const normalized = { ...original }
+        if (isObj(normalized[key]) && !Object.keys(normalized[key]).length && !(key in settings)) delete normalized[key]
+        if (isDeepStrictEqual(settings, normalized)) { restoreFromBackup(path); return }
+      }
+    } catch { /* keep the current settings if the backup isn't readable */ }
+  }
+  writeSettingsObj(path, settings)
+  if (!remaining) rmSync(backup, { force: true })
+}
+
 function pickHookDefFile(item: CatalogItem, files: { rel: string; content: Buffer }[]): HookDef {
   const jsonFile = files.find((f) => safeRel(f.rel) != null && f.rel.toLowerCase().endsWith('.json'))
   if (!jsonFile) throw new Error(`item de hook "${item.id}" não tem um arquivo .json de definição`)
@@ -260,43 +291,41 @@ function hookSettingsPath(cli: SkillCli, home: string): string {
 /** Merge idempotente: reinstalar o mesmo id SUBSTITUI o grupo (não duplica). Preserva
  *  todos os demais eventos/grupos existentes (do usuário ou de outros itens do Maestro). */
 export function mergeHookIntoSettings(itemId: string, def: HookDef, settingsPath: string): void {
-  ensureBackup(settingsPath)
+  assertItemId(itemId)
   const settings = readSettingsObj(settingsPath)
+  ensureBackup(settingsPath)
   const hooks = isObj(settings.hooks) ? { ...(settings.hooks as Record<string, unknown>) } : {}
   const list = Array.isArray(hooks[def.event]) ? [...(hooks[def.event] as unknown[])] : []
   const group: Record<string, unknown> = { ...(def.matcher ? { matcher: def.matcher } : {}), hooks: def.hooks, [MAESTRO_HOOK_TAG]: itemId }
   const idx = list.findIndex((g) => isObj(g) && g[MAESTRO_HOOK_TAG] === itemId)
   if (idx >= 0) list[idx] = group
   else list.push(group)
-  hooks[def.event] = list
-  settings.hooks = hooks
+  settings.hooks = { ...hooks, [def.event]: list }
   writeSettingsObj(settingsPath, settings)
 }
 
 /** Remove só a entrada marcada com itemId; se for a última entrada gerenciada pelo Maestro
  *  em todo o settings.json, restaura o backup (undo completo) em vez de reescrever. */
 export function removeHookFromSettings(itemId: string, settingsPath: string): void {
+  assertItemId(itemId)
   if (!existsSync(settingsPath)) return
   const settings = readSettingsObj(settingsPath)
   const hooks = isObj(settings.hooks) ? { ...(settings.hooks as Record<string, unknown>) } : {}
-  for (const event of Object.keys(hooks)) {
-    const list = Array.isArray(hooks[event]) ? (hooks[event] as unknown[]) : []
+  let removed = false
+  for (const [event, list] of Object.entries(hooks)) {
+    if (!Array.isArray(list)) continue
     const filtered = list.filter((g) => !(isObj(g) && g[MAESTRO_HOOK_TAG] === itemId))
+    if (list.length === filtered.length) continue
+    removed = true
     if (filtered.length > 0) hooks[event] = filtered
     else delete hooks[event]
   }
-  let remaining = 0
-  for (const event of Object.keys(hooks)) {
-    for (const g of hooks[event] as unknown[]) {
-      if (isObj(g) && MAESTRO_HOOK_TAG in g) remaining++
-    }
-  }
-  if (remaining === 0) {
-    restoreFromBackup(settingsPath)
-    return
-  }
-  settings.hooks = hooks
-  writeSettingsObj(settingsPath, settings)
+  if (!removed) return
+  const remaining = Object.values(hooks).some((groups) =>
+    Array.isArray(groups) && groups.some((g) => isObj(g) && Object.hasOwn(g, MAESTRO_HOOK_TAG)))
+  if (Object.keys(hooks).length) settings.hooks = hooks
+  else delete settings.hooks
+  finishJsonRemoval(settingsPath, settings, 'hooks', remaining)
 }
 
 function installHookItem({ item, files, cli, home }: InstallCatalogItemInput): InstallCatalogItemResult {
@@ -391,6 +420,7 @@ function jsonMcpServerEntry(def: McpDef, itemId: string, cli: 'claude' | 'gemini
  *  ~/.gemini/settings.json). Recusa sobrescrever uma entrada pré-existente com o mesmo nome
  *  que não foi criada pelo Maestro (mesmo espírito da recusa do installAgentItem). */
 export function mergeMcpIntoJson(itemId: string, def: McpDef, settingsPath: string, cli: 'claude' | 'gemini'): void {
+  assertItemId(itemId)
   const settings = readSettingsObj(settingsPath)
   const servers = isObj(settings.mcpServers) ? { ...(settings.mcpServers as Record<string, unknown>) } : {}
   const existing = servers[itemId]
@@ -406,21 +436,17 @@ export function mergeMcpIntoJson(itemId: string, def: McpDef, settingsPath: stri
 /** Remove só o servidor marcado com itemId; se for a última entrada gerenciada pelo Maestro
  *  neste arquivo, restaura o backup (undo completo) em vez de reescrever. */
 export function removeMcpFromJson(itemId: string, settingsPath: string): void {
+  assertItemId(itemId)
   if (!existsSync(settingsPath)) return
   const settings = readSettingsObj(settingsPath)
   const servers = isObj(settings.mcpServers) ? { ...(settings.mcpServers as Record<string, unknown>) } : {}
   const entry = servers[itemId]
-  if (isObj(entry) && entry[MAESTRO_HOOK_TAG] === itemId) delete servers[itemId]
-
-  let remaining = 0
-  for (const v of Object.values(servers)) if (isObj(v) && MAESTRO_HOOK_TAG in v) remaining++
-  if (remaining === 0) {
-    restoreFromBackup(settingsPath)
-    return
-  }
+  if (!isObj(entry) || entry[MAESTRO_HOOK_TAG] !== itemId) return
+  delete servers[itemId]
+  const remaining = Object.values(servers).some((v) => isObj(v) && Object.hasOwn(v, MAESTRO_HOOK_TAG))
   if (Object.keys(servers).length > 0) settings.mcpServers = servers
   else delete settings.mcpServers
-  writeSettingsObj(settingsPath, settings)
+  finishJsonRemoval(settingsPath, settings, 'mcpServers', remaining)
 }
 
 // --- codex (TOML textual — sem lib TOML no repo) ---
@@ -466,7 +492,7 @@ function codexMcpBlock(itemId: string, def: McpDef): string {
  *  tomlTableBody em catalog/inventory.ts. Ausente → devolve o texto inalterado. */
 function stripCodexMcpBlock(raw: string, itemId: string): string {
   const lines = raw.split(/\r?\n/)
-  const headerRe = codexMcpHeaderRe(itemId)
+  const headerRe = codexMcpMarkerRe(itemId)
   const start = lines.findIndex((l) => headerRe.test(l.trim()))
   if (start === -1) return raw
   let end = start + 1
@@ -481,6 +507,7 @@ function codexHasAnyManaged(raw: string): boolean {
 }
 
 export function mergeMcpIntoCodexToml(itemId: string, def: McpDef, tomlPath: string): void {
+  assertItemId(itemId)
   const existingRaw = existsSync(tomlPath) ? readFileSync(tomlPath, 'utf8') : ''
   const hasUnmanagedSameName = existingRaw
     .split(/\r?\n/)
@@ -496,14 +523,22 @@ export function mergeMcpIntoCodexToml(itemId: string, def: McpDef, tomlPath: str
 }
 
 export function removeMcpFromCodexToml(itemId: string, tomlPath: string): void {
+  assertItemId(itemId)
   if (!existsSync(tomlPath)) return
   const raw = readFileSync(tomlPath, 'utf8')
   const next = stripCodexMcpBlock(raw, itemId)
-  if (!codexHasAnyManaged(next)) {
-    restoreFromBackup(tomlPath)
-    return
+  if (next === raw) return
+  const remaining = codexHasAnyManaged(next)
+  const backup = tomlPath + BACKUP_SUFFIX
+  if (!remaining && existsSync(backup)) {
+    const original = readFileSync(backup, 'utf8')
+    if (next.replace(/\r\n/g, '\n').trimEnd() === original.replace(/\r\n/g, '\n').trimEnd()) {
+      restoreFromBackup(tomlPath)
+      return
+    }
   }
   writeFileSync(tomlPath, next)
+  if (!remaining) rmSync(backup, { force: true })
 }
 
 // --- dispatcher por CLI ---
@@ -535,7 +570,8 @@ function uninstallMcpItem(id: string, cli: SkillCli, home: string): void {
 
 function jsonMcpHasMarker(path: string, itemId: string): boolean {
   if (!existsSync(path)) return false
-  const settings = readSettingsObj(path)
+  let settings: Record<string, unknown>
+  try { settings = readSettingsObj(path) } catch { return false }
   const servers = isObj(settings.mcpServers) ? (settings.mcpServers as Record<string, unknown>) : {}
   const entry = servers[itemId]
   return isObj(entry) && entry[MAESTRO_HOOK_TAG] === itemId

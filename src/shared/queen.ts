@@ -4,13 +4,6 @@ export interface QueenRequest { reqId: string; op: TerminalOp; args: Record<stri
 export interface QueenResponse { reqId: string; ok: boolean; result?: unknown; error?: string }
 export interface MailMessage { id: string; from: string; to: string; text: string; ts: number; read: boolean }
 
-/**
- * Token por-pane da Queen (F4 §4.1): `<tokenBase>.<terminalId>`. O UUID do pane não
- * contém `.`; o servidor faz split no primeiro `.` e compara SÓ a base timing-safe.
- * Substitui o `?tid=` client-asserted do F3 — a identidade agora vem do token.
- */
-export const paneToken = (base: string, terminalId: string): string => `${base}.${terminalId}`
-
 /** Identidade da sessão MCP derivada do token por-pane (nunca de argumento do cliente). */
 export interface QueenCaller { terminalId: string | null }
 

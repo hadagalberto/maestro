@@ -19,6 +19,6 @@ export class NodeCronDriver implements CronDriver {
 
   schedule(expr: string, fn: () => void): CronHandle {
     const t = cron.schedule(expr, fn)
-    return { stop: () => t.stop() }
+    return { stop: () => t.destroy() }
   }
 }

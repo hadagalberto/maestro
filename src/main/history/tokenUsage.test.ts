@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { TokenUsageStore } from './tokenUsage'
@@ -23,6 +23,22 @@ const row = (patch: Partial<Parameters<TokenUsageStore['append']>[0]> = {}) => (
 })
 
 describe('TokenUsageStore', () => {
+  it('ignores corrupt on-disk records without losing valid UTC buckets or totals', () => {
+    const date = Date.UTC(2026, 11, 6, 23, 59)
+    writeFileSync(file, [
+      'null',
+      JSON.stringify({ ...row({ inputTokens: 900 }), createdAt: 9e15 }),
+      JSON.stringify({ ...row(), inputTokens: '1000', createdAt: date }),
+      JSON.stringify({ ...row(), id: 'valid', createdAt: date }),
+    ].join('\n'))
+    const store = new TokenUsageStore(file)
+    // Only the fourth line has numeric counters and a valid ECMAScript date.
+    expect(store.list().map((entry) => entry.id)).toEqual(['valid'])
+    expect(store.summary().byDay).toEqual([{
+      key: '2026-12-06', inputTokens: 100, outputTokens: 50, cacheReadTokens: 10,
+      cacheWriteTokens: 5, costUsd: 0.01, count: 1,
+    }])
+  })
   it('append gera id + createdAt do now injetado', () => {
     const s = new TokenUsageStore(file, () => 999)
     const r = s.append(row())

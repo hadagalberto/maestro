@@ -30,4 +30,14 @@ describe('RendererBridge', () => {
     const bridge = new RendererBridge(() => wc as never, () => 'req4')
     await expect(bridge.request('terminals.list', {}, 10)).rejects.toThrow(/timeout/)
   })
+  it('releases the timeout when the renderer is destroyed during send', async () => {
+    vi.useFakeTimers()
+    try {
+      const wc = fakeWebContents()
+      wc.send.mockImplementation(() => { throw new Error('renderer closed') })
+      const bridge = new RendererBridge(() => wc as never, () => 'fixture')
+      await expect(bridge.request('terminals.list', {})).rejects.toThrow('renderer closed')
+      expect(vi.getTimerCount()).toBe(0)
+    } finally { vi.useRealTimers() }
+  })
 })

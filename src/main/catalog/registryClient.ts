@@ -3,18 +3,19 @@
 // arquivos com caps de tamanho e verificação sha256 opcional.
 
 import { createHash } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import { catalogIndexSchema } from '@shared/schemas'
 import type { CatalogIndex, CatalogItem, SkillCli } from '@shared/skills'
 import type { CatalogStore } from './catalogStore'
 import { safeRel } from '../skills/installer'
+import { MAX_FILE_BYTES } from './registryFetch'
 
 const TTL_MS = 15 * 60 * 1000
-const MAX_FILE_BYTES = 512 * 1024
 const MAX_TOTAL_BYTES = 2 * 1024 * 1024
 
 export interface RegistryDeps {
-  fetchText: (url: string) => Promise<string>   // net.fetch com timeout 10s (AbortController) — implementado no main
-  fetchBin: (url: string) => Promise<Buffer>
+  fetchText: (url: string, localBase?: string) => Promise<string>
+  fetchBin: (url: string, localBase?: string) => Promise<Buffer>
   now: () => number
   cache: CatalogStore
   // core (marketplace unificado) — index bundled no app (resources/registry/index.json),
@@ -42,7 +43,9 @@ export class RegistryClient {
       return { index: cached.index, stale: false }
     }
     try {
-      const text = await this.deps.fetchText(`${base}/index.json`)
+      const text = base.startsWith('file:')
+        ? await this.deps.fetchText(`${base}/index.json`, base)
+        : await this.deps.fetchText(`${base}/index.json`)
       const data: unknown = JSON.parse(text)
       const parsed = catalogIndexSchema.safeParse(data)
       if (!parsed.success) throw new Error('índice do registry inválido — verifique registryUrl')
@@ -94,12 +97,18 @@ export class RegistryClient {
 
   async fetchItemFiles(item: CatalogItem): Promise<{ rel: string; content: Buffer }[]> {
     const base = this.baseUrl()
+    if (safeRel(item.dir) == null) throw new Error('diretório do catálogo inválido')
+    const bundled = this.tryLoadBundled()?.items.find((entry) => entry.id === item.id)
+    const useLocal = !this.deps.loadBundled || isDeepStrictEqual(bundled, item)
     let total = 0
     const out: { rel: string; content: Buffer }[] = []
     for (const rel of item.files) {
       if (safeRel(rel) == null) throw new Error(`arquivo com caminho inválido: ${rel}`)
-      const local = this.deps.readBundledFile?.(`${item.dir}/${rel}`) ?? null
-      const content = local ?? (await this.deps.fetchBin(`${base}/${item.dir}/${rel}`))
+      const local = useLocal ? this.deps.readBundledFile?.(`${item.dir}/${rel}`) : null
+      // Treat each path component as data under the configured source URL.
+      const encoded = `${item.dir}/${rel}`.split(/[\\/]/).map(encodeURIComponent).join('/')
+      const url = `${base}/${encoded}`
+      const content = local ?? (base.startsWith('file:') ? await this.deps.fetchBin(url, base) : await this.deps.fetchBin(url))
       if (content.length > MAX_FILE_BYTES) throw new Error(`arquivo "${rel}" excede o limite de 512KB`)
       total += content.length
       if (total > MAX_TOTAL_BYTES) throw new Error(`skill "${item.id}" excede o limite de 2MB`)

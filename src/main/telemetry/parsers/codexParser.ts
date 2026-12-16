@@ -21,7 +21,7 @@ interface RawTotalUsage {
   output_tokens?: unknown
 }
 
-function num(v: unknown): number { return typeof v === 'number' ? v : 0 }
+function num(v: unknown): number { return typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : 0 }
 
 export function parseCodexLine(line: string): CodexLine {
   let raw: RawLine

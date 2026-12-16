@@ -26,7 +26,9 @@ export class ActivityLog {
   private jsonl: JsonlStore<ActivityRow>
 
   constructor(file: string, private now: () => number = () => Date.now(), cap = ACTIVITY_LOG_CAP) {
-    this.jsonl = new JsonlStore<ActivityRow>(file, cap)
+    this.jsonl = new JsonlStore<ActivityRow>(file, cap, (row) =>
+      typeof row === 'object' && row !== null &&
+      'ts' in row && typeof row.ts === 'number' && 'message' in row && typeof row.message === 'string')
   }
 
   append(input: ActivityInput): ActivityRow {

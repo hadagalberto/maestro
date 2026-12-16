@@ -1,6 +1,6 @@
 # Sub-agent Trees Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> Registro histórico de junho de 2026. Os comandos e trechos de código descrevem a proposta da época. Para instruções atuais, consulte o [README](../../../README.md) e o [guia de contribuição](../../../CONTRIBUTING.md).
 
 **Goal:** Agent hierarchy — terminals carry a `parentId`; a main-process `AgentTree` tracks nodes (open on pty:create, exited on PTY exit, closed on pty:kill); Queen tools `spawn_sub_agent`/`list_agents`/`await_agent` let agents spawn children, query the tree, and wait for completion; parent gets a mailbox message when a child exits; the sidebar renders the tree.
 

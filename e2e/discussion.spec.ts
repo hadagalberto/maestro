@@ -1,14 +1,15 @@
-import { test, expect, _electron as electron } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { test } from './app'
 import { mkdtempSync, copyFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-test('inicia discussão decision com perfis echo e vê turnos + card', async () => {
+test('inicia discussão decision com perfis echo e vê turnos + card', async ({ launchApp }) => {
   const userDataDir = mkdtempSync(join(tmpdir(), 'maestro-e2e-'))
   const proj = mkdtempSync(join(tmpdir(), 'maestro-proj-'))
   copyFileSync(join(process.cwd(), 'e2e/fixtures/discuss/maestro.yml'), join(proj, 'maestro.yml'))
 
-  const app = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`] })
+  const app = await launchApp(userDataDir)
   await app.evaluate(async ({ dialog }, dir) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] }) }, proj)
   const win = await app.firstWindow()
   await win.waitForSelector('text=Config', { timeout: 20000 })
@@ -38,5 +39,4 @@ test('inicia discussão decision com perfis echo e vê turnos + card', async () 
   //  casar o body do card de decisão, não o JSON do turno)
   await expect(win.getByText('spaces vencem', { exact: true })).toBeVisible({ timeout: 30000 })
   await expect(win.getByText(/Dissensos/)).toBeVisible({ timeout: 30000 })
-  await app.close()
 })

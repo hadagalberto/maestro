@@ -1,6 +1,6 @@
 # CLI Profiles + maestro.yml Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> Registro histórico de junho de 2026. Os comandos e trechos de código descrevem a proposta da época. Para instruções atuais, consulte o [README](../../../README.md) e o [guia de contribuição](../../../CONTRIBUTING.md).
 
 **Goal:** Add CLI profiles (built-in presets + per-user global + per-project `maestro.yml`, merged), a project (open-folder) concept, a profile picker for new terminals, autoStart, live reload via `fs.watchFile`, and VS Code-style workspace trust gating project-origin spawns at the main-process `pty:create` chokepoint.
 

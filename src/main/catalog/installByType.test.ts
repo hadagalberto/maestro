@@ -2,7 +2,10 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mkdtempSync, rmSync, existsSync, readFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { installCatalogItem, uninstallCatalogItem, installedClisForCatalogItem } from './installByType'
+import {
+  installCatalogItem, uninstallCatalogItem, installedClisForCatalogItem, mergeHookIntoSettings,
+  mergeMcpIntoCodexToml, mergeMcpIntoJson, removeHookFromSettings, removeMcpFromCodexToml, removeMcpFromJson,
+} from './installByType'
 import type { RecipesStoreLike } from './installByType'
 import type { CatalogItem } from '@shared/skills'
 import type { Recipe, RecipeInput } from '@shared/recipes'
@@ -10,6 +13,49 @@ import type { Recipe, RecipeInput } from '@shared/recipes'
 let home: string
 beforeEach(() => { home = mkdtempSync(join(tmpdir(), 'maestro-installbytype-')) })
 afterEach(() => { rmSync(home, { recursive: true, force: true }) })
+
+describe('catalog configuration safety', () => {
+  it('preserves subsequent user edits when the last managed entry is removed', () => {
+    const hook = join(home, 'hook.json')
+    mergeHookIntoSettings('hook', { event: 'Stop', hooks: [{ type: 'command', command: 'fixture' }] }, hook)
+    writeFileSync(hook, JSON.stringify({ ...JSON.parse(readFileSync(hook, 'utf8')), theme: 'dark' }))
+    removeHookFromSettings('hook', hook)
+    expect(JSON.parse(readFileSync(hook, 'utf8'))).toEqual({ theme: 'dark' })
+
+    const mcp = join(home, 'mcp.json')
+    mergeMcpIntoJson('managed', { transport: 'stdio', command: 'fixture' }, mcp, 'claude')
+    writeFileSync(mcp, JSON.stringify({ ...JSON.parse(readFileSync(mcp, 'utf8')), theme: 'dark' }))
+    removeMcpFromJson('managed', mcp)
+    expect(JSON.parse(readFileSync(mcp, 'utf8'))).toEqual({ theme: 'dark' })
+  })
+
+  it('leaves malformed JSON and unmanaged TOML entries intact', () => {
+    const json = join(home, 'mcp.json')
+    writeFileSync(json, '{ fixture')
+    expect(() => mergeMcpIntoJson('managed', { transport: 'stdio', command: 'fixture' }, json, 'claude')).toThrow(/JSON inválida/)
+    expect(readFileSync(json, 'utf8')).toBe('{ fixture')
+
+    const toml = join(home, 'config.toml')
+    const unrelated = '[mcp_servers.manual]\ncommand = "fixture-manual"\n'
+    writeFileSync(toml, unrelated)
+    removeMcpFromCodexToml('manual', toml)
+    expect(readFileSync(toml, 'utf8')).toBe(unrelated)
+    mergeMcpIntoCodexToml('managed', { transport: 'stdio', command: 'fixture' }, toml)
+    writeFileSync(toml, readFileSync(toml, 'utf8') + '\n[settings]\nflag = true\n')
+    removeMcpFromCodexToml('managed', toml)
+    expect(readFileSync(toml, 'utf8')).toBe(unrelated + '\n[settings]\nflag = true\n')
+  })
+
+  it('refuses traversal-like IDs and leaves unmarked agent files intact', () => {
+    const agents = join(home, '.claude', 'agents')
+    mkdirSync(agents, { recursive: true })
+    const manual = join(agents, 'manual.md')
+    writeFileSync(manual, 'handwritten')
+    expect(() => uninstallCatalogItem({ type: 'agent', id: '../manual', cli: 'claude', home })).toThrow(/id de catálogo inválido/)
+    uninstallCatalogItem({ type: 'agent', id: 'manual', cli: 'claude', home })
+    expect(readFileSync(manual, 'utf8')).toBe('handwritten')
+  })
+})
 
 const baseItem = (over: Partial<CatalogItem>): CatalogItem => ({
   id: 'x', name: 'X', description: '', version: '1.0.0', tags: [], clis: ['claude'],

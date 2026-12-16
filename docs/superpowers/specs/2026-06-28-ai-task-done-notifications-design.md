@@ -1,5 +1,7 @@
 # Notificações de "tarefa da IA concluída" — Design
 
+> Registro histórico de junho de 2026. Os comandos e trechos de código descrevem a proposta da época. Para instruções atuais, consulte o [README](../../../README.md) e o [guia de contribuição](../../../CONTRIBUTING.md).
+
 **Data:** 2026-06-28
 **Projeto:** Maestro
 **Base:** #1–#8 + ícone/menu no `main`.

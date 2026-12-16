@@ -1,6 +1,6 @@
 # Orchestration / Discussions Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> Registro histórico de junho de 2026. Os comandos e trechos de código descrevem a proposta da época. Para instruções atuais, consulte o [README](../../../README.md) e o [guia de contribuição](../../../CONTRIBUTING.md).
 
 **Goal:** Multi-agent discussions: an orchestrator CLI drives ≥2 participant CLIs through template-driven phases (decision/brainstorm/review/plan/dev-squad/custom), each turn a one-shot headless invocation, producing a live transcript + structured summary cards; autonomous or interactive; gated by workspace trust.
 

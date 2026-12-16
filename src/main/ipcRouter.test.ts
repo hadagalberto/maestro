@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 
@@ -23,8 +23,14 @@ vi.mock('electron-store', () => ({
   }),
 }))
 
-import { registerIpc, type RouterDeps } from './ipcRouter'
+import { makeSenderGuard, registerIpc, type RouterDeps } from './ipcRouter'
+import { dialog, shell } from 'electron'
 import { MissionStore } from './missions/missionStore'
+import { DiscussionRunner } from './discussion/discussionRunner'
+import { DiscussionStore } from './discussion/discussionStore'
+import { MockAdapter } from '@shared/discussion/mockAdapter'
+import { FileService } from './files/fileService'
+import { ProjectManager } from './projectManager'
 
 const ROOT = '/proj/a'
 
@@ -108,6 +114,7 @@ function makeDeps(opts?: {
     suggestProfile: () => null,
     notifyTask: vi.fn(),
     mcpAugment,
+    revokePaneToken: vi.fn(),
     skillsAugment,
     emitSkillsChanged,
     skills: {
@@ -150,6 +157,115 @@ function makeDeps(opts?: {
 beforeEach(() => {
   handlers.clear()
   mem.clear()
+})
+
+describe('privileged IPC boundary', () => {
+  function sender(url: string, id = 12, parent: object | null = null) {
+    return { sender: { id }, senderFrame: { url, parent } } as unknown as Electron.IpcMainInvokeEvent
+  }
+
+  it('allows the actual top-level document and rejects lookalike origins and subframes', () => {
+    // Electron security recommendations 13 and 17 require the intended IPC sender.
+    // https://www.electronjs.org/docs/latest/tutorial/security
+    const guard = makeSenderGuard('http://localhost:5173', () => 12)
+    expect(guard(sender('http://localhost:5173/#pane'))).toBe(true)
+    expect(guard(sender('http://localhost:51730/'))).toBe(false)
+    expect(guard(sender('http://localhost:5173/other'))).toBe(false)
+    expect(guard(sender('http://localhost:5173/', 13))).toBe(false)
+    expect(guard(sender('http://localhost:5173/', 12, {}))).toBe(false)
+    expect(guard(sender('file:///fixture/renderer/index.html'))).toBe(false)
+  })
+
+  it('recognizes only its own packaged file', () => {
+    const guard = makeSenderGuard('file:///fixture/renderer/index.html', () => 12)
+    expect(guard(sender('file:///fixture/renderer/index.html'))).toBe(true)
+    expect(guard(sender('file:///fixture/project/index.html'))).toBe(false)
+  })
+
+  it('hands only HTTP(S) links to the system browser', async () => {
+    const { deps } = makeDeps()
+    vi.mocked(shell.openExternal).mockClear().mockResolvedValue(undefined)
+    registerIpc(deps)
+    expect(() => invoke('shell:openExternal', { url: 'fixture-handler:open' })).toThrow()
+    expect(() => invoke('shell:openExternal', { url: 'file:///fixture/document' })).toThrow()
+    expect(shell.openExternal).not.toHaveBeenCalled()
+    await invoke('shell:openExternal', { url: 'https://example.invalid/' })
+    expect(shell.openExternal).toHaveBeenCalledExactlyOnceWith('https://example.invalid/')
+  })
+})
+
+describe('project opening IPC', () => {
+  it('reports disappeared folders from the picker and recents as a user-facing message', async ({ onTestFinished }) => {
+    const fixture = mkdtempSync(join(tmpdir(), 'maestro-project-ipc-'))
+    onTestFinished(() => rmSync(fixture, { recursive: true, force: true }))
+    const removed = join(fixture, 'removed')
+    const { deps } = makeDeps()
+    const pushRecentProject = vi.fn()
+    deps.project = new ProjectManager({ pushRecentProject } as unknown as RouterDeps['config'], vi.fn())
+    registerIpc(deps)
+    vi.mocked(dialog.showOpenDialog).mockResolvedValueOnce({ canceled: false, filePaths: [removed] })
+
+    const message = 'A pasta do projeto não está acessível. Verifique se ela existe e tente novamente.'
+    await expect(invoke('project:open', undefined)).rejects.toBe(message)
+    await expect(invoke('project:openPath', { path: removed })).rejects.toBe(message)
+    expect(pushRecentProject).not.toHaveBeenCalled()
+  })
+})
+
+describe('file search IPC', () => {
+  it('passes diagnostics to the renderer separately from a valid empty result', async ({ onTestFinished }) => {
+    const root = mkdtempSync(join(tmpdir(), 'maestro-search-ipc-'))
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }))
+    writeFileSync(join(root, 'fixture.txt'), 'hello\n')
+    const { deps } = makeDeps({ root })
+    deps.files = new FileService(undefined, () => null)
+    registerIpc(deps)
+    const opts = { regex: true, caseSensitive: true, wholeWord: false }
+
+    // An open parenthesis starts a group and requires a matching closing parenthesis.
+    await expect(invoke('files:search', { query: '(', opts })).rejects.toBe('Expressão regular inválida. Confira a sintaxe e tente novamente.')
+    await expect(invoke('files:search', { query: '^absent$', opts })).resolves.toEqual([])
+    await expect(invoke('files:search', { query: '^hello$', opts })).resolves.toEqual([
+      { path: 'fixture.txt', matches: [{ line: 1, text: 'hello' }] },
+    ])
+  })
+})
+
+describe('ipcRouter ciclo de vida da discussão', () => {
+  it.each(['abort', 'delete'] as const)('%s enquanto aguarda aprovação', async (action) => {
+    const { deps } = makeDeps()
+    const store = new DiscussionStore()
+    let signalApprovalGate!: () => void
+    const atApprovalGate = new Promise<void>((resolve) => { signalApprovalGate = resolve })
+    let nextId = 0
+    const discussion = new DiscussionRunner({
+      store,
+      makeAdapter: () => new MockAdapter((req) => req.role === 'orchestrator'
+        ? '{"kind":"decision","title":"Tab policy","body":"Use spaces"}'
+        : 'Use spaces for indentation'),
+      projectProfileIds: () => [],
+      projectRoot: () => null,
+      isTrusted: () => true,
+      emit: (_id, event) => {
+        if (event.type === 'status' && event.status === 'awaiting-approval') signalApprovalGate()
+      },
+      now: () => 1,
+      ids: () => `discussion-fixture-${nextId++}`,
+    })
+    registerIpc({ ...deps, discussion, discussionStore: store })
+    const { id } = await invoke<{ id: string }>('discussion:start', {
+      topic: 'Indentation', templateKind: 'decision', orchestratorProfileId: 'moderator',
+      participantProfileIds: ['pro', 'con'], autonomous: false,
+    })
+    await atApprovalGate
+
+    await invoke(`discussion:${action}`, { id })
+    await discussion.waitFor(id)
+
+    // Cancelar preserva o histórico. Excluir deve removê-lo mesmo depois de o runner terminar.
+    if (action === 'abort') expect(store.get(id)?.status).toBe('aborted')
+    else expect(store.get(id)).toBeNull()
+  })
 })
 
 const ptyCreateBase = {

@@ -9,6 +9,23 @@ function fakeStore() {
 }
 
 describe('DiscussionRunner', () => {
+  it('settles an abort raised while publishing the approval gate', async () => {
+    const store = fakeStore()
+    let seq = 0
+    const runner = new DiscussionRunner({
+      store,
+      makeAdapter: () => new MockAdapter(() => '{"kind":"decision","title":"t","body":"b"}'),
+      projectProfileIds: () => [], projectRoot: () => null, isTrusted: () => true,
+      emit: (id, event) => { if (event.type === 'awaiting-approval') runner.abort(id) },
+      now: () => 1, ids: () => String(++seq),
+    })
+    const { id } = await runner.start({
+      topic: 'fixture', templateKind: 'decision', orchestratorProfileId: 'a', participantProfileIds: ['a', 'b'], autonomous: false,
+    })
+    await runner.waitFor(id)
+    // A canceled approval gate is terminal and must not wait for another response.
+    expect(store.get(id)?.status).toBe('aborted')
+  })
   it('start roda engine e persiste com cards; emite eventos', async () => {
     const store = fakeStore()
     const events: { id: string; type: string }[] = []

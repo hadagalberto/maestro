@@ -3,7 +3,7 @@ import { captureOnce, type CaptureResult } from '../discussion/captureOnce'
 import { parsePorcelain, parseNumstat } from './parse'
 import type { GitStatus, GitFile, GitResult, PrResult } from '@shared/git'
 
-type Capture = (o: { command: string; args?: string[]; cwd: string; stdin?: string; timeoutMs?: number }) => Promise<CaptureResult>
+type Capture = (o: { command: string; args?: string[]; cwd: string; stdin?: string; timeoutMs?: number; stripEscapes?: boolean }) => Promise<CaptureResult>
 
 export class GitService {
   private gitPath: string | null = null
@@ -16,7 +16,7 @@ export class GitService {
   }
 
   private async run(binName: 'git' | 'gh', args: string[], cwd: string, stdin?: string): Promise<CaptureResult> {
-    return this.cap({ command: this.bin(binName), args, cwd, stdin, timeoutMs: 30_000 })
+    return this.cap({ command: this.bin(binName), args, cwd, stdin, timeoutMs: 30_000, stripEscapes: false })
   }
   private result(r: CaptureResult): GitResult { return r.code === 0 ? { ok: true } : { ok: false, message: (r.stderr || r.stdout).trim() } }
 
@@ -28,12 +28,12 @@ export class GitService {
     if (!(await this.isRepo(root))) return { isRepo: false, branch: null, ahead: 0, behind: 0, staged: [], unstaged: [], hasRemote: false }
     const [porc, nsU, nsS, remotes] = await Promise.all([
       this.run('git', ['status', '--porcelain=v1', '-b', '-z'], root),
-      this.run('git', ['diff', '--numstat'], root),
-      this.run('git', ['diff', '--cached', '--numstat'], root),
+      this.run('git', ['diff', '--no-ext-diff', '--no-textconv', '--numstat', '-z'], root),
+      this.run('git', ['diff', '--no-ext-diff', '--no-textconv', '--cached', '--numstat', '-z'], root),
       this.run('git', ['remote'], root),
     ])
     const { branch, files } = parsePorcelain(porc.stdout)
-    const numU = parseNumstat(nsU.stdout); const numS = parseNumstat(nsS.stdout)
+    const numU = parseNumstat(nsU.stdout, true); const numS = parseNumstat(nsS.stdout, true)
     const mk = (e: typeof files[number], staged: boolean): GitFile => ({ path: e.path, status: e.status, staged, added: (staged ? numS : numU)[e.path]?.added ?? 0, deleted: (staged ? numS : numU)[e.path]?.deleted ?? 0 })
     return {
       isRepo: true, branch: branch.branch, ahead: branch.ahead, behind: branch.behind,
@@ -44,11 +44,11 @@ export class GitService {
   }
 
   async diff(root: string, file: string, staged: boolean): Promise<string> {
-    const args = staged ? ['diff', '--cached', '--', file] : ['diff', '--', file]
+    const args = ['--literal-pathspecs', 'diff', '--no-ext-diff', '--no-textconv', ...(staged ? ['--cached'] : []), '--', file]
     return (await this.run('git', args, root)).stdout
   }
-  async stage(root: string, file: string): Promise<GitResult> { return this.result(await this.run('git', ['add', '--', file], root)) }
-  async unstage(root: string, file: string): Promise<GitResult> { return this.result(await this.run('git', ['restore', '--staged', '--', file], root)) }
+  async stage(root: string, file: string): Promise<GitResult> { return this.result(await this.run('git', ['--literal-pathspecs', 'add', '--', file], root)) }
+  async unstage(root: string, file: string): Promise<GitResult> { return this.result(await this.run('git', ['--literal-pathspecs', 'restore', '--staged', '--', file], root)) }
   async commit(root: string, message: string): Promise<GitResult> { return this.result(await this.run('git', ['commit', '-m', message], root)) }
   async push(root: string): Promise<GitResult> { return this.result(await this.run('git', ['push'], root)) }
 
@@ -61,7 +61,7 @@ export class GitService {
   }
 
   async suggestCommit(root: string, aiCommand: string, aiArgs: string[], viaStdin = false): Promise<string> {
-    const diff = await this.run('git', ['diff', '--cached'], root)
+    const diff = await this.run('git', ['diff', '--no-ext-diff', '--no-textconv', '--cached'], root)
     const text = diff.stdout.trim()
     if (!text) return ''
     const capped = text.split('\n').slice(0, 12_000).join('\n')

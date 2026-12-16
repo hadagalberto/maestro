@@ -52,6 +52,49 @@ function sessionFile(): string {
 }
 
 describe('TelemetryService — integração (roots fake)', () => {
+  it('finds yesterday’s Codex rollout on the day daylight saving time ends', () => {
+    vi.stubEnv('TZ', 'America/New_York')
+    try {
+      // Nov 1, 2026 has 25 local hours in New York. At 23:30 EST, subtracting
+      // 24 elapsed hours stays on Nov 1 (00:30 EDT). The previous date is Oct 31.
+      t = Date.parse('2026-11-01T23:30:00-05:00')
+      const sessions = join(dir, 'codex-sessions')
+      const previous = join(sessions, '2026', '10', '31')
+      mkdirSync(previous, { recursive: true })
+      const file = join(previous, 'session.jsonl')
+      write(file, JSON.stringify({ type: 'session_meta', payload: { cwd, session_id: 'fixture' } }) + '\n')
+      const svc = new TelemetryService({ enabled: () => true, emit: vi.fn(), now: () => t, env: { MAESTRO_TELEMETRY_CODEX_ROOT: sessions } })
+      svc.paneOpened({ id: 'codex', command: 'codex', cwd })
+      const poll = () => { svc.paneOutput('codex', 10); svc.poll() }
+      poll()
+      for (const input of [1, 8]) {
+        t += 2500
+        append(file, JSON.stringify({ type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { input_tokens: input, output_tokens: 3 } } } }) + '\n')
+        poll()
+      }
+      expect(svc.snapshot().codex).toMatchObject({ source: 'codex', sessionFile: file, tokensIn: 8, tokensOut: 3 })
+    } finally { vi.unstubAllEnvs() }
+  })
+
+  it('ignores a rollout whose discovery metadata exceeds the header budget', () => {
+    const date = new Date(t)
+    const month = String(date.getMonth() + 1).padStart(2, '0')
+    const day = String(date.getDate()).padStart(2, '0')
+    const sessions = join(dir, 'codex-sessions')
+    const today = join(sessions, String(date.getFullYear()), month, day)
+    mkdirSync(today, { recursive: true })
+    const file = join(today, 'session.jsonl')
+    write(file, JSON.stringify({ type: 'session_meta', payload: { cwd, session_id: 'fixture', padding: 'x'.repeat(64 * 1024) } }) + '\n')
+    const svc = new TelemetryService({ enabled: () => true, emit: vi.fn(), now: () => t, env: { MAESTRO_TELEMETRY_CODEX_ROOT: sessions } })
+    svc.paneOpened({ id: 'codex', command: 'codex', cwd })
+    for (let i = 0; i < 3; i++) {
+      t += 2500
+      append(file, '{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":5,"output_tokens":2}}}}\n')
+      svc.paneOutput('codex', 10)
+      svc.poll()
+    }
+    expect(svc.snapshot().codex.source).toBe('none')
+  })
   it('pane claude fake ganha snapshot real via bind + parse', () => {
     const { svc } = makeSvc()
     const file = sessionFile()

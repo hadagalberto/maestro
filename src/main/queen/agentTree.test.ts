@@ -6,6 +6,22 @@ const node = (id: string, over: Partial<AgentNode> = {}): AgentNode => ({ id, na
 const fakePersist = (initial: AgentNode[] = []) => ({ loadAgents: vi.fn(() => initial), saveAgents: vi.fn() })
 
 describe('AgentTree', () => {
+  it('settles every concurrent waiter on exit or removal', async () => {
+    vi.useFakeTimers()
+    try {
+      const tree = new AgentTree()
+      open(tree, 'exit')
+      open(tree, 'close')
+      const exit = [tree.awaitExit('exit', 50), tree.awaitExit('exit', 50)]
+      const close = [tree.awaitExit('close', 50), tree.awaitExit('close', 50)]
+      tree.markExited('exit', 7)
+      tree.close('close')
+      vi.advanceTimersByTime(50)
+      // Both callers observe the same lifecycle event, regardless of registration order.
+      expect(await Promise.all(exit)).toEqual([{ exitCode: 7 }, { exitCode: 7 }])
+      expect(await Promise.all(close)).toEqual(['gone', 'gone'])
+    } finally { vi.useRealTimers() }
+  })
   it('tree() monta raízes e filhos', () => {
     const t = new AgentTree(() => 1)
     open(t, 'root'); open(t, 'child', 'root'); open(t, 'gchild', 'child')

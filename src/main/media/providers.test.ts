@@ -1,14 +1,14 @@
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import { mkdtempSync, rmSync, existsSync, readFileSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { generateImage, generateVideo, generateAudio, type FetchImpl } from './providers'
 
 function jsonRes(body: unknown, ok = true): Response {
-  return { ok, status: ok ? 200 : 500, json: async () => body, text: async () => JSON.stringify(body) } as unknown as Response
+  return Response.json(body, { status: ok ? 200 : 500 })
 }
 function binRes(bytes: string, ok = true): Response {
-  return { ok, status: ok ? 200 : 500, arrayBuffer: async () => new TextEncoder().encode(bytes).buffer, text: async () => bytes } as unknown as Response
+  return new Response(bytes, { status: ok ? 200 : 500 })
 }
 
 describe('media/providers', () => {
@@ -75,7 +75,7 @@ describe('media/providers', () => {
     const fetchImpl: FetchImpl = (async (url: string) => {
       calls.push(String(url))
       if (String(url).includes('/models/bytedance/seedance-1-lite/predictions')) {
-        return jsonRes({ status: 'succeeded', output: 'https://cdn.example/vid.mp4' })
+        return jsonRes({ status: 'succeeded', output: 'https://replicate.delivery/vid.mp4' })
       }
       return binRes('fake-mp4')
     }) as FetchImpl
@@ -83,7 +83,7 @@ describe('media/providers', () => {
     const { path } = await generateVideo({ provider: 'videoReplicate', prompt: 'um carro', apiKey: 'k', outDir: dir }, fetchImpl)
     expect(readFileSync(path).toString()).toBe('fake-mp4')
     expect(path.endsWith('.mp4')).toBe(true)
-    expect(calls).toContain('https://cdn.example/vid.mp4')
+    expect(calls).toContain('https://replicate.delivery/vid.mp4')
   })
 
   it('generateVideo(videoReplicate) faz poll até succeeded via urls.get', async () => {
@@ -96,7 +96,7 @@ describe('media/providers', () => {
       if (u.includes('/poll')) {
         polled++
         if (polled < 2) return jsonRes({ status: 'processing', urls: { get: 'https://api.replicate.com/v1/predictions/poll' } })
-        return jsonRes({ status: 'succeeded', output: 'https://cdn.example/vid2.mp4' })
+        return jsonRes({ status: 'succeeded', output: 'https://fixture.replicate.delivery/vid2.mp4' })
       }
       return binRes('fake-mp4-2')
     }) as FetchImpl
@@ -112,7 +112,7 @@ describe('media/providers', () => {
       const u = String(url)
       if (u.includes('/predictions')) {
         calledUrl = u
-        return jsonRes({ status: 'succeeded', output: 'https://cdn.example/vid3.mp4' })
+        return jsonRes({ status: 'succeeded', output: 'https://replicate.delivery/vid3.mp4' })
       }
       return binRes('fake-mp4-3')
     }) as FetchImpl
@@ -124,7 +124,42 @@ describe('media/providers', () => {
   it('generateVideo(videoReplicate) status failed → rejeita', async () => {
     const fetchImpl: FetchImpl = (async () => jsonRes({ status: 'failed', error: 'modelo indisponível' })) as FetchImpl
     await expect(generateVideo({ provider: 'videoReplicate', prompt: 'x', apiKey: 'k', outDir: outDir() }, fetchImpl))
-      .rejects.toThrow(/modelo indisponível/)
+      .rejects.toThrow(/geração falhou/)
+  })
+
+  it.each([
+    { status: 'starting', urls: { get: 'https://poll.example.invalid/v1/predictions/fixture' } },
+    { status: 'succeeded', output: 'https://replicate.delivery.example.invalid/fixture.mp4' },
+    { status: 'succeeded', output: 'http://127.0.0.1:9999/fixture.mp4' },
+  ])('rejects prediction links outside the documented endpoints', async (prediction) => {
+    // https://replicate.com/docs/reference/http/#predictions.get
+    // https://replicate.com/docs/topics/predictions/output-files/#output-file-domains
+    const fetchImpl = vi.fn(async () => jsonRes(prediction))
+    const dir = outDir()
+    await expect(generateVideo({ provider: 'videoReplicate', prompt: 'fixture', apiKey: 'fixture-key', outDir: dir }, fetchImpl))
+      .rejects.toThrow(/URL inesperada/)
+    expect(fetchImpl).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^https:\/\/api\.replicate\.com\//),
+      expect.objectContaining({ redirect: 'error', signal: expect.any(AbortSignal) }))
+    expect(existsSync(dir)).toBe(false)
+  })
+
+  it('cancels an advertised oversized download without writing an artifact', async () => {
+    const cancel = vi.fn()
+    const fetchImpl = vi.fn(async () => new Response(new ReadableStream({ cancel }), {
+      headers: { 'content-length': String(32 * 1024 * 1024 + 1) },
+    }))
+    const dir = outDir()
+    await expect(generateAudio({ provider: 'audioElevenlabs', text: 'fixture', apiKey: 'fixture-key', outDir: dir }, fetchImpl))
+      .rejects.toThrow(/limite/)
+    expect(cancel).toHaveBeenCalledOnce()
+    expect(existsSync(dir)).toBe(false)
+  })
+
+  it('keeps a provider error body out of the caller-facing error', async () => {
+    const key = 'fixture-provider-key'
+    await expect(generateAudio({ provider: 'audioElevenlabs', text: 'fixture', apiKey: key, outDir: outDir() },
+      async () => new Response('unexpected credential ' + key, { status: 403 })))
+      .rejects.toThrow(/^ElevenLabs HTTP 403$/)
   })
 
   it('generateAudio(audioElevenlabs) grava mp3 a partir do arrayBuffer', async () => {

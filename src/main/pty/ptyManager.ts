@@ -15,14 +15,14 @@ export class PtyManager {
   constructor(private sinks: PtySinks) {}
 
   spawn(o: SpawnOpts): void {
-    const { file, args } = resolveLauncher(o.command, o.args ?? [])
     try {
+      const { file, args, windowsVerbatimArguments } = resolveLauncher(o.command, o.args ?? [])
       // Cores da TUI (Claude Code etc.): truecolor + force chalk; remove NO_COLOR se
       // o ambiente do Electron herdou (senão a TUI sai monotônica / “tudo branco”).
       const baseEnv: Record<string, string | undefined> = { ...process.env }
       delete baseEnv.NO_COLOR
       delete baseEnv.no_color
-      const p = pty.spawn(file, args, {
+      const p = pty.spawn(file, windowsVerbatimArguments ? args.join(' ') : args, {
         name: 'xterm-256color',
         cols: o.cols,
         rows: o.rows,
@@ -37,12 +37,15 @@ export class PtyManager {
         useConptyDll: true,
         handleFlowControl: true,
       })
-      p.onData((d) => this.sinks.onData(o.id, d))
+      const previous = this.ptys.get(o.id)
+      this.ptys.set(o.id, p)
+      p.onData((d) => { if (this.ptys.get(o.id) === p) this.sinks.onData(o.id, d) })
       p.onExit(({ exitCode }) => {
+        if (this.ptys.get(o.id) !== p) return
         this.ptys.delete(o.id)
         this.sinks.onExit(o.id, exitCode, undefined)
       })
-      this.ptys.set(o.id, p)
+      previous?.kill()
     } catch (err) {
       this.sinks.onExit(o.id, 1, err instanceof Error ? err.message : String(err))
     }

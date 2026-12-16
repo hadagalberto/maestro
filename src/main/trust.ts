@@ -8,7 +8,6 @@ export function canonical(p: string): string {
   let resolved: string
   try { resolved = fs.realpathSync.native(path.resolve(p)) }
   catch { resolved = path.resolve(p) }
-  resolved = resolved.replace(/[\\/]+$/, '')
   return process.platform === 'win32' ? resolved.toLowerCase() : resolved
 }
 
@@ -18,7 +17,7 @@ export function isUnder(child: string, root: string): boolean {
   const r = canonical(root)
   if (c === r) return true
   const rel = path.relative(r, c)
-  return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel)
+  return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel)
 }
 
 export function isTrusted(target: string, trust: TrustConfig): boolean {
